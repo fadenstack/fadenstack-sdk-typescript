@@ -36,8 +36,11 @@ export function useDismiss(open: () => boolean, close: () => void, anchor: Reado
   }, { immediate: true, flush: "post" });
 }
 
-/** `v-keep-inside` on a menu: keeps it inside its panel (it opens to the side that has room), measured when it opens and after each update. */
-export const vKeepInside: Directive<HTMLElement> = {
-  mounted: (el) => keepMenuInside(el),
-  updated: (el) => keepMenuInside(el),
+/**
+ * `v-keep-inside` on a menu: keeps it inside its panel (it opens to the side that has room), measured when it opens and after each update.
+ * `v-keep-inside="shown"` measures only while `shown` is true ("Stop everything"'s line, which is there even while it is empty).
+ */
+export const vKeepInside: Directive<HTMLElement, boolean | undefined> = {
+  mounted: (el, binding) => { if (binding.value !== false) keepMenuInside(el); },
+  updated: (el, binding) => { if (binding.value !== false) keepMenuInside(el); },
 };

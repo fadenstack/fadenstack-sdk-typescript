@@ -26,6 +26,11 @@ describe("Stop everything in a narrow host header", () => {
     const line = computedRules(view.container.querySelector<HTMLElement>(".fdn-stop-everything-result")!);
     expect(line.get("overflow-wrap")).toBe("normal"); // never per letter ("St/op/pe/d/1/ch/at.")
     expect(line.get("word-break")).toBe("normal");
+    // Below the button and out of the row's flow, so a narrow header keeps its title and its height (Chrome's 420 px panel, rc.1).
+    expect(rules.get("position")).toBe("relative");
+    expect(line.get("position")).toBe("absolute");
+    expect(line.get("top")).toBe("calc(100% + 4px)");
+    expect(line.get("inset-inline-end")).toBe("0");
     expect(line.get("min-width")).toBe("0");
     expect(computedRules(view.container.querySelector<HTMLElement>(".fdn-stop-everything-button")!).get("flex")).toBe("none");
   });

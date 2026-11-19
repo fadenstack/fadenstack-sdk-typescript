@@ -1189,6 +1189,7 @@
 /* The control's root also carries .fdn-chat (for the theme tokens), which is a column that fills its parent with the panel's
    background. In a host's header it must be a row with nothing of its own, so the result line sits beside the button. */
 .fdn-chat.fdn-stop-everything {
+  position: relative;
   flex-direction: row;
   height: auto;
   min-height: 0;
@@ -1203,22 +1204,35 @@
   color: var(--fdn-danger);
 }
 
+/* The line that says what it did: below the button and over what follows it, like a menu, so a header keeps its height and its
+   title however narrow it is (beside the button, a 420 px side panel lost its title and grew by a line). The skins keep it
+   inside the panel (keepMenuInside). */
 .fdn-stop-everything-result {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  inset-inline-end: 0;
+  width: max-content;
+  min-width: 0;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 6px 10px;
+  border-radius: var(--fdn-radius);
+  background: var(--fdn-surface);
+  box-shadow: var(--fdn-shadow);
   font-size: 12.5px;
-  /* Breaks between words only, never letter by letter; a narrow header shrinks the line, it does not shred it. */
+  /* Breaks between words only, never letter by letter. */
   overflow-wrap: normal;
   word-break: normal;
-  min-width: 0;
-  max-width: 320px;
 }
 
-/* Empty (the line cleared itself): out of the layout, so a narrow header keeps its title, but still a live region. */
+/* Empty (the line cleared itself): nothing to see and no room taken, but still a live region. */
 .fdn-stop-everything-result:empty {
-  position: absolute;
   width: 1px;
   height: 1px;
+  padding: 0;
   overflow: hidden;
   clip-path: inset(50%);
+  box-shadow: none;
 }
 
 /* While content logging is on (8.1): the warning look, because prompts and answers are being written to the logs. */

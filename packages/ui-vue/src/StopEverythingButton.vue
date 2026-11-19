@@ -8,7 +8,7 @@ import { computed } from "vue";
 
 import type { StopEverythingViewModel } from "@fadenstack/ui";
 
-import { useViewModel } from "./composables.js";
+import { useViewModel, vKeepInside } from "./composables.js";
 import Icon from "./Icon.vue";
 import type { ChatTheme } from "./types.js";
 
@@ -30,7 +30,8 @@ const s = computed(() => vm.value.strings);
       <Icon name="stop" :size="16" />
     </button>
     <!-- The live region is always there and only its text comes and goes, so a screen reader announces the line politely when it
-         appears (WCAG 4.1.3 status messages); empty, it takes no room. -->
-    <span class="fdn-stop-everything-result" role="status" aria-live="polite" dir="auto">{{ vm.resultText }}</span>
+         appears (WCAG 4.1.3 status messages); empty, it takes no room. It shows below the button, not beside it, kept inside
+         the panel like a menu. -->
+    <span v-keep-inside="vm.resultText.length > 0" class="fdn-stop-everything-result" role="status" aria-live="polite" dir="auto">{{ vm.resultText }}</span>
   </div>
 </template>

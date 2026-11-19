@@ -43,7 +43,7 @@ export function dismissOnOutside(anchor: HTMLElement, close: () => void): () => 
 }
 
 /**
- * Keeps an open menu inside its panel. A menu opens towards the start edge from its anchor (`inset-inline-end: 0`); a button near the
+ * Keeps an open menu (or "Stop everything"'s line, which shows below its button the same way) inside its panel. A menu opens towards the start edge from its anchor (`inset-inline-end: 0`); a button near the
  * panel's start edge (the tool mode in a narrow panel) would push it out. This measures the menu against the nearest `.fdn-chat` (or
  * the window) and, if it does not fit, opens it towards the other side, caps its width to the panel's, and as a last resort shifts it.
  * It sets inline styles only, so a host's own rule for the menu is the fallback, and calling it again re-measures from the start.
@@ -55,7 +55,8 @@ export function keepMenuInside(menu: HTMLElement, margin = 8): void {
   style.maxWidth = "";
   style.minWidth = "";
   style.transform = "";
-  const panel = menu.closest<HTMLElement>(".fdn-chat");
+  // "Stop everything"'s own root carries .fdn-chat only for the theme tokens: the panel is the one around it, if any.
+  const panel = menu.closest<HTMLElement>(".fdn-chat:not(.fdn-stop-everything)");
   const view = menu.ownerDocument.defaultView;
   const area = panel ? panel.getBoundingClientRect() : { left: 0, right: view?.innerWidth ?? 0, width: view?.innerWidth ?? 0 };
   const room = area.width - 2 * margin;
