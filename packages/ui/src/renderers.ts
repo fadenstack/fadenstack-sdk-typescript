@@ -1,6 +1,7 @@
 import { RECEIPT_EVENT, eventKind, type FadenstackEvent } from "@fadenstack/client";
 
 import { CitationsPart, NoticePart, type Citation, type PartContext } from "./parts.js";
+import type { UiStrings } from "./strings.js";
 import type { TurnViewModel } from "./turn.js";
 
 /**
@@ -41,16 +42,23 @@ export const piiRenderer: AgentEventRenderer = {
     if (eventKind(event) !== "faden.pii") return false;
     const entities = obj(obj(event.value)?.["entities"]);
     const found = Object.entries(entities ?? {})
-      .map(([type, count]) => ({ type: type.replace(/_/g, " ").toLowerCase(), count: typeof count === "number" ? count : 0 }))
+      .map(([type, count]) => ({ type, count: typeof count === "number" ? count : 0 }))
       .filter((f) => f.count > 0);
     if (found.length) {
       const total = found.reduce((n, f) => n + f.count, 0);
-      const list = found.map((f) => `${f.count} ${f.type}`).join(", ");
-      turn.addPart(NoticePart.localized(context, "info", (s) => ({ title: s.piiTitle, message: s.piiMessage(total, list) })));
+      // Built per language, so the kinds follow the panel's language too.
+      const list = (s: UiStrings) => found.map((f) => s.piiItem(piiLabel(s, f.type), f.count)).join(s.piiListSeparator);
+      turn.addPart(NoticePart.localized(context, "info", (s) => ({ title: s.piiTitle, message: s.piiMessage(total, list(s)) })));
     }
     return true;
   },
 };
+
+/** A PII entity type in the panel's words (`UiStrings.piiTypes`), else its key in lower case with spaces. */
+function piiLabel(s: UiStrings, type: string): string {
+  const key = type.toUpperCase();
+  return Object.prototype.hasOwnProperty.call(s.piiTypes, key) ? s.piiTypes[key]! : type.replace(/_/g, " ").toLowerCase();
+}
 
 const unmarkedShown = new WeakSet<TurnViewModel>();
 

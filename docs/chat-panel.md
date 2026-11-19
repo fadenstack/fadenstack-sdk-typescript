@@ -138,7 +138,8 @@ Call `chat.dispose()` when you remove the panel. It stops a running turn and sto
   `ApprovalPart.titleParts`, `sourceLine`, `hasSourceLine` and `reason`.
 - **Refusals and limits are notices.** A refused prompt is marked "Not sent", with Edit and resend.
 - **Reasoning and citations** are collapsible. A PII notice says how many values of which kind were kept from the
-  model.
+  model, in the panel's language ("85 values kept from the model: location (38), person (21)"). `UiStrings.piiTypes` names the
+  types the server's PII check knows; a host adds its own there, and any other type shows as its key in lower case.
 - **The header** has the agent's name, the tool mode, the thinking pill (how long the agent thinks: see
   [Thinking](#thinking)), the history (open or delete a chat), a new chat, and your own buttons. The tool-mode menu ends with Reset approvals, which forgets what was allowed for this chat and always
   (`chat.resetApprovals()`).

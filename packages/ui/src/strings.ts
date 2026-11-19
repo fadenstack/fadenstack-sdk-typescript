@@ -85,7 +85,17 @@ export interface UiStrings {
   tryAgainIn(seconds: number): string;
   decision(id: string): string;
   piiTitle: string;
+  /** "85 values kept from the model: location (38), person (21)": `list` is the `piiItem`s joined by `piiListSeparator`. */
   piiMessage(total: number, list: string): string;
+  /**
+   * The PII detector's entity types in words, by its key ("PERSON", "IP_ADDRESS"): the ones the server's PII check knows. A key
+   * without a word here shows in lower case with spaces ("employee id"); a host adds its own through its strings.
+   */
+  piiTypes: Readonly<Record<string, string>>;
+  /** One kind in that list, with no plural to get wrong: "location (38)". */
+  piiItem(label: string, count: number): string;
+  /** Between the kinds: ", ". */
+  piiListSeparator: string;
   /** The notice for an answer without a machine-readable AI mark (`faden.unmarked`), shown only when the person turned it on. */
   unmarkedTitle: string;
   unmarkedMessage: string;
@@ -1068,6 +1078,51 @@ export const englishStrings: UiStrings = {
   decision: (id) => `Decision ${id}`,
   piiTitle: "Personal data protected",
   piiMessage: (total, list) => `${total} value${total === 1 ? "" : "s"} kept from the model: ${list}`,
+  piiTypes: {
+    PERSON: "person",
+    LOCATION: "location",
+    EMAIL_ADDRESS: "email address",
+    PHONE_NUMBER: "phone number",
+    IP_ADDRESS: "IP address",
+    URL: "URL",
+    DATE_TIME: "date or time",
+    CREDIT_CARD: "credit card number",
+    IBAN_CODE: "IBAN",
+    CRYPTO: "crypto wallet address",
+    NRP: "nationality or affiliation",
+    MEDICAL_LICENSE: "medical licence number",
+    US_SSN: "US social security number",
+    US_DRIVER_LICENSE: "US driving licence number",
+    US_PASSPORT: "US passport number",
+    US_BANK_NUMBER: "US bank account number",
+    UK_NHS: "NHS number",
+    AU_ABN: "Australian business number",
+    AU_ACN: "Australian company number",
+    AU_TFN: "Australian tax file number",
+    AU_MEDICARE: "Australian Medicare number",
+    POSTAL_CODE: "postcode",
+    NATIONAL_ID: "ID card number",
+    PASSPORT: "passport number",
+    DRIVER_LICENSE: "driving licence number",
+    TAX_ID: "tax number",
+    SOCIAL_SECURITY_NUMBER: "social security number",
+    AGE: "age",
+    GENDER: "gender",
+    TITLE: "title",
+    HEALTH_DATA: "health data",
+    ETHNICITY: "ethnic origin",
+    POLITICAL_OPINION: "political opinion",
+    RELIGION: "religion or belief",
+    TRADE_UNION: "trade union membership",
+    GENETIC_DATA: "genetic data",
+    BIOMETRIC_DATA: "biometric data",
+    SEXUAL_ORIENTATION: "sexual orientation",
+    SEX_LIFE: "sex life",
+    CRIMINAL_RECORD: "criminal record",
+    ONLINE_IDENTIFIER: "online identifier",
+  },
+  piiItem: (label, count) => `${label} (${count})`,
+  piiListSeparator: ", ",
   unmarkedTitle: "Answer without an AI mark",
   unmarkedMessage: "This answer carries no machine-readable AI mark. Your organisation allowed this model to answer without one.",
   settingsUnmarked: "Tell me when an answer carries no AI mark",
