@@ -2494,39 +2494,81 @@
 
 .fdn-wizard .fdn-tp-bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px 10px;
+  gap: 6px;
 }
 
-.fdn-wizard .fdn-tp-tabs {
+.fdn-wizard .fdn-tp-bar .fdn-tp-filter {
+  flex: 1 1 96px;
+  min-width: 0;
+}
+
+.fdn-wizard .fdn-tp-toggles {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px 14px;
+  gap: 4px;
 }
 
-.fdn-wizard .fdn-tp-tab {
-  padding: 4px 0;
-  border: 0;
-  border-block-end: 2px solid transparent;
+/* A place of the bar: an icon only, the count a small badge at its corner; pressed is the accent tint. */
+.fdn-wizard .fdn-tp-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--fdn-control-border);
+  border-radius: var(--fdn-radius-control);
   background: none;
-  color: var(--fdn-text-muted);
-  font-weight: 500;
+  color: var(--fdn-text);
   cursor: pointer;
 }
 
-.fdn-wizard .fdn-tp-tab[aria-selected="true"] {
-  border-block-end-color: var(--fdn-accent);
-  color: var(--fdn-text);
+.fdn-wizard .fdn-tp-toggle:hover {
+  background: var(--fdn-surface-hover);
 }
 
-.fdn-wizard .fdn-tp-policy {
+.fdn-wizard .fdn-tp-toggle[aria-pressed="true"] {
+  border-color: var(--fdn-accent);
+  background: var(--fdn-accent-soft);
+}
+
+.fdn-wizard .fdn-tp-count {
+  position: absolute;
+  inset-block-start: -6px;
+  inset-inline-end: -6px;
+  min-width: 16px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: var(--fdn-accent-soft);
+  color: var(--fdn-on-accent-soft);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* The policy as a shield: a status, not a control. */
+.fdn-wizard .fdn-tp-shield {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  border: 1px solid var(--fdn-hairline);
+  justify-content: center;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 14px;
+  background: var(--fdn-surface);
   color: var(--fdn-success);
+}
+
+.fdn-wizard .fdn-tp-shield.fdn-tp-policy-warning {
+  color: var(--fdn-warning);
+}
+
+/* Home with servers: the dashed add area at the end of the list. */
+.fdn-wizard .fdn-tp-add-area {
+  padding: 8px;
+  border: 1px dashed var(--fdn-control-border);
+  border-radius: 12px;
 }
 
 .fdn-wizard .fdn-tp-policy-warning {
@@ -2902,7 +2944,7 @@
 
 @media (forced-colors: active) {
   /* A control with no line of its own in the palette gets one in the system's colours, so it can be told from the text around it. */
-  .fdn-wizard .fdn-tp-tab,
+  .fdn-wizard .fdn-tp-toggle,
   .fdn-wizard .fdn-tp-open,
   .fdn-wizard .fdn-tp-group-toggle {
     padding: 2px 6px;
@@ -2910,16 +2952,12 @@
     border-radius: var(--fdn-radius-control);
   }
 
-  .fdn-wizard .fdn-tp-tab[aria-selected="true"] {
+  .fdn-wizard .fdn-tp-toggle[aria-pressed="true"] {
     border-color: Highlight;
   }
 
   .fdn-wizard .fdn-tp-chip-warn,
   .fdn-wizard .fdn-tp-warning {
     border-color: Mark;
-  }
-
-  .fdn-wizard .fdn-tp-tab[aria-selected="true"] {
-    border-block-end-color: Highlight;
   }
 }

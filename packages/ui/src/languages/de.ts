@@ -687,6 +687,7 @@ export const germanStrings: UiStrings = {
   toolsTabApp: (count) => `In dieser App · ${count}`,
   toolsAppNone: "Diese App stellt dem Assistenten keine eigenen Tools bereit.",
   toolsFilterPlaceholder: "Werkzeuge filtern",
+  toolsShowAll: "Alle anzeigen",
   toolsAddServer: "Server hinzufügen",
   toolsSectionServers: "MCP-Server",
   toolsSectionServersHelp: "Server im Web oder in Ihrem Netzwerk, die Werkzeuge anbieten. Der Assistent sucht sie bei Bedarf heraus, und jeder Aufruf fragt Sie zuerst.",

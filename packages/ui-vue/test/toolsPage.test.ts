@@ -62,15 +62,23 @@ describe("every state renders", () => {
   });
 });
 
-describe("the tabs and the cards", () => {
-  it("switches between the tabs, with the arrow keys too, and filters", async () => {
+describe("the place toggles and the cards", () => {
+  it("presses a place, lets go when pressed again, goes home with Show all, and filters", async () => {
     const { tools } = await at("cloud");
     tools.selectTab("computer");
     draw(tools);
-    const local = screen.getByRole("tab", { name: /On this computer/ });
-    expect(local.getAttribute("aria-selected")).toBe("true");
-    await fireEvent.keyDown(local, { key: "ArrowRight" });
+    const local = screen.getByRole("button", { name: /On this computer/ });
+    expect(local.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: englishStrings.toolsShowAll })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: /On your server/ }));
     expect(tools.showsServer).toBe(true);
+    await fireEvent.click(screen.getByRole("button", { name: /On your server/ })); // pressed again lets go
+    expect(tools.isFiltered).toBe(false);
+    expect(screen.queryByRole("button", { name: englishStrings.toolsShowAll })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: /On your server/ }));
+    await fireEvent.click(screen.getByRole("button", { name: englishStrings.toolsShowAll }));
+    expect(tools).toMatchObject({ isFiltered: false, tab: "computer" });
+    await fireEvent.click(screen.getByRole("button", { name: /On your server/ }));
     await fireEvent.input(screen.getByRole("textbox", { name: englishStrings.toolsFilterPlaceholder }), { target: { value: "search" } });
     expect(tools.cloudGroups.map((g) => g.server)).toEqual(["wiki"]);
   });
@@ -245,13 +253,13 @@ describe("the tab In this app and the server tab", () => {
     wrappers.push(w);
     return { h, w, root: w.element as HTMLElement };
   }
-  const tabs = (root: HTMLElement) => Array.from(root.querySelectorAll("[role=tab]")).map((t) => t.textContent);
+  const tabs = (root: HTMLElement) => Array.from(root.querySelectorAll(".fdn-tp-toggle")).map((t) => t.getAttribute("aria-label"));
 
   it("draws the app's tools with their class and the empty line", async () => {
     const { h, root } = drawn((c) => { c.appTools = [{ name: "read_page", description: "Reads the page", toolClass: "read" }]; });
     h.page.selectTab("app");
     await flushPromises();
-    expect(root.querySelector("[role=tab][aria-selected=true]")!.textContent).toBe("In this app · 1");
+    expect(root.querySelector(".fdn-tp-toggle[aria-pressed=true]")!.getAttribute("aria-label")).toBe("In this app · 1");
     expect(root.textContent).toContain("read_page");
     expect(root.textContent).toContain("Reads the page");
     expect(root.textContent).toContain(englishStrings.approvalClass.read);

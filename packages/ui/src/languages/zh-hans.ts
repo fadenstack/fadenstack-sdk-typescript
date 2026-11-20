@@ -683,6 +683,7 @@ export const chineseSimplifiedStrings: UiStrings = {
   toolsTabApp: (count) => `在此应用中 · ${count}`,
   toolsAppNone: "此应用没有为助手提供自带的工具。",
   toolsFilterPlaceholder: "筛选工具",
+  toolsShowAll: "显示全部",
   toolsAddServer: "添加服务器",
   toolsSectionServers: "MCP 服务器",
   toolsSectionServersHelp: "网络或您所在局域网中提供工具的服务器。助手需要时会查找它们，每次调用都会先征求您的同意。",

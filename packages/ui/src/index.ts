@@ -250,7 +250,7 @@ export {
   type SkillDraftOptions,
 } from "./skills/skillDraft.js";
 // The Tools view (sdk/51 F05). .NET: Fadenstack.UI.Tools.
-export { ToolsPageViewModel, type ToolsPageOptions, type ToolsSheet } from "./localTools/toolsPage.js";
+export { ToolsPageViewModel, type ToolsPageOptions, type ToolsSheet, type ToolsTab } from "./localTools/toolsPage.js";
 export { LocalServerViewModel, ServerStatusKind, originName, refusalText, toolCountText, type ToolChipViewModel } from "./localTools/serverCards.js";
 export { CloudGroupViewModel, type CloudToolViewModel } from "./localTools/toolsCloud.js";
 export {

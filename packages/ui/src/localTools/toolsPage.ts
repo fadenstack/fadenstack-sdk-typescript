@@ -41,8 +41,9 @@ export interface AppToolRow {
 }
 
 /**
- * The Tools view (sdk/51 F05): a header with Add, a bar with the two places tools run (on this computer, on your server), the policy
- * chip and a filter. *On this computer* shows the person's MCP servers as cards (the details open on a card, with the trust mark, each
+ * The Tools view (sdk/51 F05): a bar of one row (the filter, the place toggles with their counts, the policy as a shield and, while a place
+ * or a search narrows the list, the back button "Show all"); no Scan or Add at the top, the add area is the home view. The places are
+ * toggles: pressed picks a place (the page is "filtered"), pressed again goes home (the computer's list with the add area at its end). *On this computer* shows the person's MCP servers as cards (the details open on a card, with the trust mark, each
  * tool's class and the plain-http switch); the empty state replaces the cards while there are none. *On your server* shows the
  * organisation's tools by server, read only. Adding and editing a server and the paste-import are sheets. Everything comes from the
  * app's `LocalToolsCatalog`; every change goes back through it. .NET: `ToolsViewModel`, without Scan and the program kind.
@@ -66,9 +67,12 @@ export class ToolsPageViewModel extends Observable implements ToolsHost {
   #abort: AbortController | undefined;
   #filter = "";
   #tab: ToolsTab = "computer";
+  #placePicked = false;
   #appRows: readonly AppToolRow[] = [];
   #appCount = 0;
   #appTab = "";
+  #localCount = 0;
+  #serverCount = 0;
   #governed = false;
   #needsSignIn = true;
   #policyText = "";
@@ -179,10 +183,52 @@ export class ToolsPageViewModel extends Observable implements ToolsHost {
     return this.#governed ? ["app", "computer", "server"] : ["app", "computer"];
   }
 
+  /** Picks a place (the page is then filtered by it). .NET: `ShowsApp` / `ShowsLocal` / `ShowsServer` set true. */
   selectTab(tab: ToolsTab): void {
-    if (tab === this.#tab || (tab === "server" && !this.#governed)) return;
+    if ((tab === this.#tab && this.#placePicked) || (tab === "server" && !this.#governed)) return;
     this.#tab = tab;
+    this.#placePicked = true;
     this.notify();
+  }
+
+  /** A place toggle was pressed: it picks its place, or, if it was the picked one, goes home. .NET: `IsAppPicked` and the others. */
+  togglePlace(tab: ToolsTab): void {
+    if (this.#placePicked && this.#tab === tab) this.showAll();
+    else this.selectTab(tab);
+  }
+
+  /** The place toggle of this tab is pressed. */
+  isPicked(tab: ToolsTab): boolean {
+    return this.#placePicked && this.#tab === tab;
+  }
+
+  /** A place is picked or a search narrows the list: the back button shows and the add area is hidden. */
+  get isFiltered(): boolean {
+    return this.#placePicked || this.#filter.trim() !== "";
+  }
+
+  /** Back to home: the computer's list, an empty search, no place pressed. */
+  showAll(): void {
+    this.#tab = "computer";
+    this.#placePicked = false;
+    this.#filter = "";
+    this.#rebuild();
+    this.#buildApp();
+    this.#buildCloud();
+    this.notify();
+  }
+
+  /** The counts the toggles' badges show (the tab texts carry them too, for the tooltips and names). */
+  get appCount(): number {
+    return this.#appCount;
+  }
+
+  get localCount(): number {
+    return this.#localCount;
+  }
+
+  get serverCount(): number {
+    return this.#serverCount;
   }
 
   /** The policy chip belongs to the computer's tab. */
@@ -214,11 +260,6 @@ export class ToolsPageViewModel extends Observable implements ToolsHost {
     this.#buildApp();
     this.#buildCloud();
     this.notify();
-  }
-
-  /** The header's Add server: on the computer's tab only (the server's tab is read only). */
-  get showsAddButton(): boolean {
-    return this.#tab === "computer";
   }
 
   // ---- in this app --------------------------------------------------------------------------------------------------
@@ -307,6 +348,11 @@ export class ToolsPageViewModel extends Observable implements ToolsHost {
   }
 
   // ---- on this computer ---------------------------------------------------------------------------------------------
+
+  /** Home with servers: the add area (Add server, Import) sits at the end of the list; a picked place or a search hides it. */
+  get showsAddArea(): boolean {
+    return this.#all.length > 0 && !this.isFiltered;
+  }
 
   /** The servers the filter lets through, as cards. */
   get servers(): readonly LocalServerViewModel[] {
@@ -474,7 +520,10 @@ export class ToolsPageViewModel extends Observable implements ToolsHost {
     const catalog = this.catalog;
     this.#needsSignIn = !catalog.signedIn;
     this.#governed = catalog.governed;
-    if (!this.#governed && this.#tab === "server") this.#tab = "computer";
+    if (!this.#governed && this.#tab === "server") {
+      this.#tab = "computer";
+      this.#placePicked = false;
+    }
     this.#buildApp();
     void this.#readWebSearch();
     this.#plainHttp = catalog.plainHttpPermitted;
@@ -501,7 +550,8 @@ export class ToolsPageViewModel extends Observable implements ToolsHost {
     this.#rebuild();
 
     this.#listNote = catalog.serversUnreadable ? s.toolsListUnreadable : !catalog.serversKeptOnDisk ? s.toolsKeptInMemory : "";
-    this.#localTab = s.toolsTabLocal(this.#all.reduce((sum, x) => sum + x.toolTotal, 0));
+    this.#localCount = this.#all.reduce((sum, x) => sum + x.toolTotal, 0);
+    this.#localTab = s.toolsTabLocal(this.#localCount);
 
     const details = this.#details;
     if (details) {
@@ -509,7 +559,10 @@ export class ToolsPageViewModel extends Observable implements ToolsHost {
       if (!card) this.closeDetails();
       else details.refresh(card);
     }
-    if (!this.#cloud) this.#serverTab = s.toolsTabServer(0);
+    if (!this.#cloud) {
+      this.#serverTab = s.toolsTabServer(0);
+      this.#serverCount = 0;
+    }
     this.notify();
 
     if (!this.#needsSignIn && this.#governed && !this.#cloudLoaded && !this.#loadingCloud) void this.loadCloud();
@@ -530,6 +583,7 @@ export class ToolsPageViewModel extends Observable implements ToolsHost {
       this.#cloudMessage = "";
       this.#canRetry = false;
       this.#serverTab = this.strings.toolsTabServer(0);
+      this.#serverCount = 0;
       this.notify();
       return;
     }
@@ -564,6 +618,7 @@ export class ToolsPageViewModel extends Observable implements ToolsHost {
     if (!result) {
       this.#cloudGroups = [];
       this.#serverTab = s.toolsTabServer(0);
+      this.#serverCount = 0;
       return;
     }
     this.#canRetry = result.status === CloudToolsStatus.Unavailable;
@@ -571,6 +626,7 @@ export class ToolsPageViewModel extends Observable implements ToolsHost {
       : result.status === CloudToolsStatus.Unavailable ? s.toolsCloudUnavailable
         : result.status === CloudToolsStatus.Listed && result.tools.length === 0 ? s.toolsCloudNone : "";
     this.#serverTab = s.toolsTabServer(result.tools.length);
+    this.#serverCount = result.tools.length;
     const byServer = new Map<string, typeof result.tools[number][]>();
     for (const tool of result.tools) byServer.set(tool.server, [...(byServer.get(tool.server) ?? []), tool]);
     const groups: CloudGroupViewModel[] = [];

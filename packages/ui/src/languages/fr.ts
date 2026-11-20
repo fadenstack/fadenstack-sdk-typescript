@@ -688,6 +688,7 @@ export const frenchStrings: UiStrings = {
   toolsTabApp: (count) => `Dans cette application · ${count}`,
   toolsAppNone: "Cette application ne fournit aucun outil propre à l'assistant.",
   toolsFilterPlaceholder: "Filtrer les outils",
+  toolsShowAll: "Tout afficher",
   toolsAddServer: "Ajouter un serveur",
   toolsSectionServers: "Serveurs MCP",
   toolsSectionServersHelp: "Des serveurs sur le web ou sur votre réseau qui proposent des outils. L’assistant les cherche quand il en a besoin, et chaque appel vous demande d’abord.",
