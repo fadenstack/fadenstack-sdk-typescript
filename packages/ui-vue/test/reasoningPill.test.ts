@@ -49,7 +49,11 @@ describe("the thinking pill (Vue)", () => {
     expect(button.attributes("aria-haspopup")).toBe("menu");
     expect(button.attributes("aria-expanded")).toBe("false");
     expect(button.attributes("title")).toBe("How long it thinks\nThinking: Auto. The agent's own setting.");
-    expect(button.element.parentElement!.previousElementSibling!.querySelector(".fdn-mode-button")!.getAttribute("aria-label")).toMatch(/^Tool mode: /);
+    // In the composer's bottom row, after the tool mode (not in the header).
+    const mode = button.element.closest(".fdn-composer-bar")!.querySelector(".fdn-mode-button")!;
+    expect(mode.getAttribute("aria-label")).toMatch(/^Tool mode: /);
+    expect(mode.compareDocumentPosition(button.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(button.element.closest(".fdn-header")).toBeNull();
     expect(menuExists(wrapper)).toBe(false);
   });
 

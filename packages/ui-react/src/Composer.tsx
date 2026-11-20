@@ -3,11 +3,13 @@ import { useEffect, useId, useLayoutEffect, useRef, type ClipboardEvent, type Dr
 import type { AgentChatViewModel, AttachmentViewModel, SkillPickerViewModel, UiStrings } from "@fadenstack/ui";
 import { composerKey, fitToContent, focusAtEnd, picturesIn, readPicture } from "@fadenstack/ui-web";
 
+import { ModeMenu } from "./Header.js";
 import { useViewModel } from "./hooks.js";
 import { Icon } from "./icons.js";
+import { ReasoningMenu } from "./ReasoningMenu.js";
 
 /**
- * The message box: context chips, the text, send or stop. Enter sends, Shift+Enter is a new line, Esc stops. `$`
+ * The message box: context chips, the text, and the bottom row: the host's controls, the tool mode, the thinking pill, send or stop. Enter sends, Shift+Enter is a new line, Esc stops. `$`
  * opens the skills to pick for the message; a pasted or dropped picture goes with it, for a model that sees pictures.
  */
 export function Composer({ chat, accessory, placeholder }: {
@@ -111,6 +113,9 @@ export function Composer({ chat, accessory, placeholder }: {
       {notice && <span id={noticeId} hidden>{notice}</span>}
       <div className="fdn-composer-bar">
         <div className="fdn-composer-accessory">{accessory}</div>
+        <ModeMenu chat={chat} />
+        <div className="fdn-composer-end">
+        {chat.offersReasoning && <ReasoningMenu chat={chat} />}
         {chat.isBusy ? (
           <button type="button" className="fdn-send fdn-stop" aria-label={strings.stop} title={`${strings.stop} (Esc)`} onClick={() => chat.stop()}>
             <Icon name="stop" />
@@ -120,6 +125,7 @@ export function Composer({ chat, accessory, placeholder }: {
             <Icon name="send" />
           </button>
         )}
+        </div>
       </div>
     </div>
   );

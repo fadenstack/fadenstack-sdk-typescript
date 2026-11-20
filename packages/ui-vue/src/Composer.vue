@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The message box: context chips, the text, send or stop. Enter sends, Shift+Enter is a new line, Esc stops. `$`
+ * The message box: context chips, the text, and the bottom row (the host's controls, the tool mode, the thinking pill, send or stop). Enter sends, Shift+Enter is a new line, Esc stops. `$`
  * opens the skills to pick for the message; a pasted or dropped picture goes with it, for a model that sees
  * pictures. The default slot holds the host's controls under the text (attach the page, the selection).
  */
@@ -12,6 +12,8 @@ import { composerKey, fitToContent, focusAtEnd, picturesIn, readPicture } from "
 import AttachmentChip from "./AttachmentChip.vue";
 import { useViewModel } from "./composables.js";
 import Icon from "./Icon.vue";
+import ModeMenu from "./ModeMenu.vue";
+import ReasoningMenu from "./ReasoningMenu.vue";
 import SkillPicker from "./SkillPicker.vue";
 
 const props = defineProps<{ chat: AgentChatViewModel; placeholder?: string | undefined }>();
@@ -114,6 +116,9 @@ function onDrop(e: DragEvent): void {
     <span v-if="chat.strings.aiNotice" :id="noticeId" hidden>{{ chat.strings.aiNotice }}</span>
     <div class="fdn-composer-bar">
       <div class="fdn-composer-accessory"><slot /></div>
+      <ModeMenu :chat="chat" />
+      <div class="fdn-composer-end">
+      <ReasoningMenu v-if="chat.offersReasoning" :chat="chat" />
       <button
         v-if="chat.isBusy"
         type="button"
@@ -127,6 +132,7 @@ function onDrop(e: DragEvent): void {
       <button v-else type="button" class="fdn-send" :aria-label="chat.strings.send" :title="chat.strings.send" :disabled="!chat.canSend" @click="send">
         <Icon name="send" />
       </button>
+      </div>
     </div>
   </div>
 </template>
