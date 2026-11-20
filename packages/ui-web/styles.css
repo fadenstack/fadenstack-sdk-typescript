@@ -2185,6 +2185,17 @@
   font-weight: 500;
 }
 
+/* A greeting or a choice (the first page): its texts are centred; the column is at most 420 (as every page). The switch is this class on the
+   column (the views add it on the Choose step): "centre every page" is `.fdn-wizard-column` for this selector, "as before" is deleting this rule. */
+.fdn-wizard-welcome {
+  text-align: center;
+}
+
+.fdn-wizard-welcome .fdn-wizard-choice {
+  align-items: center;
+  text-align: center;
+}
+
 .fdn-wizard-busy {
   display: flex;
   align-items: center;

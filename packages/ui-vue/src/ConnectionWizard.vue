@@ -199,7 +199,7 @@ function submitKey(): void {
 
 <template>
   <div v-if="vm.step !== S.Finished" class="fdn-chat fdn-wizard" :data-theme="theme" :lang="s.language" :dir="s.direction" @keydown="onKeyDown">
-    <div ref="column" class="fdn-wizard-column" tabindex="-1" :aria-busy="vm.isBusy">
+    <div ref="column" class="fdn-wizard-column" :class="{ 'fdn-wizard-welcome': vm.step === S.Choose }" tabindex="-1" :aria-busy="vm.isBusy">
       <h2 v-if="title() !== undefined" class="fdn-wizard-title" tabindex="-1" data-wizard-title dir="auto">{{ title() }}</h2>
       <template v-if="!busyView">
         <p v-if="vm.storeFailed" class="fdn-wizard-error" role="alert" dir="auto">{{ s.wizardStoreFailed }}</p>

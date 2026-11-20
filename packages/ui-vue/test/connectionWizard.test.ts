@@ -15,6 +15,7 @@ import {
 import { ConnectionWizard } from "@fadenstack/ui-vue";
 
 import { DEFAULT_OPTIONS, FakeStep, policyOf } from "../../ui/test/wizardFakes.js";
+import { computedRules } from "../../ui-web/test/panelLayout.js";
 import { ADDRESS, ALL_STEPS, Harness, reach } from "../../ui-react/test/wizardHarness.js";
 
 // The same checks as @fadenstack/ui-react's connectionWizard.test.tsx, on the Vue skin (parity), against a real view model on fakes.
@@ -384,5 +385,27 @@ describe("ConnectionWizard: the language changes", () => {
     await flushPromises();
     expect(w.get('[role="alert"]').text()).toBe(germanStrings.wizardProblem[vm.problem!]);
     expect(vm.step).toBe(WizardStep.OwnFailed);
+  });
+});
+
+describe("ConnectionWizard (Vue): the first page is centred", () => {
+  it("centres the choice page: its title and the choices' texts, in a column", async () => {
+    const { vm } = await at(WizardStep.Choose);
+    const w = draw(vm);
+    const col = column(w).element as HTMLElement;
+    expect(col.classList.contains("fdn-wizard-welcome")).toBe(true);
+    expect(computedRules(col).get("text-align")).toBe("center");
+    expect(computedRules(col).get("max-width")).toBe("420px");
+    for (const choice of col.querySelectorAll<HTMLElement>(".fdn-wizard-choice")) {
+      expect(computedRules(choice).get("align-items")).toBe("center");
+      expect(computedRules(choice).get("width")).toBe("100%");
+    }
+  });
+
+  it.each(ALL_STEPS.filter((s) => s !== WizardStep.Choose && s !== WizardStep.Finished))("leaves %s left", async (step) => {
+    const { vm } = await at(step);
+    const w = draw(vm);
+    expect(column(w).classes()).not.toContain("fdn-wizard-welcome");
+    expect(computedRules(column(w).element as HTMLElement).get("text-align")).toBeUndefined();
   });
 });
