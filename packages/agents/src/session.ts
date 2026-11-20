@@ -1369,7 +1369,9 @@ class Turn {
     // work grant settled belongs to that grant.
     let unanswered = true;
     // The hooks speak last, after the policy: a hook can make the call stricter (ask, deny) and nothing else. Its answer is never read
-    // as an approval: `rule` only ever goes from false to true here, and a deny returns before the call can run (ASVS 5.0 V8).
+    // as an approval: `rule` only ever goes from false to true here, and a deny returns before the call can run (ASVS 5.0 V8). A hook's
+    // ask is a rule of its own whatever the policy said (0.3.1): the person is asked about this very call, and nothing standing
+    // answers it (no "for this chat", no "always", no grant).
     let hookAsks: { reason: string | undefined } | undefined;
     const policySays: ToolPolicyDecision = rule || decision === "ask" || policy?.decision.decision === "ask" ? "asks" : "runs";
     if (!this.#commandOrigin) {
@@ -1379,7 +1381,7 @@ class Turn {
         this.#auditNote.decision = AuditDecisions.ruleDenied;
         return { result: `'${tool.name}' was declined by the app (${hooked.reason ?? "declined by the app"}).`, outcome: "denied", waited: 0 };
       }
-      if (hooked.ask && policySays === "runs") {
+      if (hooked.ask) {
         rule = true;
         hookAsks = { reason: hooked.reason };
       }

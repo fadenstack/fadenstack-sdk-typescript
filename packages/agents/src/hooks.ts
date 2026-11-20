@@ -106,8 +106,10 @@ export const toolHook = Object.freeze({
   /** Go on as the policy decided. */
   continue: (notes?: Record<string, string>): ToolHookVerdict => Object.freeze({ action: "continue", ...(notes ? { notes } : {}) }),
   /**
-   * Ask the user first: a call the policy would run unasked shows the approval card (once only: no earlier "allow" and no grant
-   * answers it). A call the policy already asks about is asked as before.
+   * Ask the person about this very call, in every tool mode: the approval card shows with `reason` (cut to 500 characters) and
+   * offers allow once and deny only. Nothing standing answers it: no "allow for this chat", no "always", no grant for a time, for a
+   * stretch of work or Bypass. Without an approval handler (headless) the call is declined. Since 0.3.1: before, a call the policy
+   * already asked about was asked as before, so a standing approval or a grant could answer it without a card.
    */
   ask: (reason?: string, notes?: Record<string, string>): ToolHookVerdict =>
     Object.freeze({ action: "ask", ...(reason !== undefined ? { reason } : {}), ...(notes ? { notes } : {}) }),
