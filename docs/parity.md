@@ -84,6 +84,7 @@ This table is for SDK 0.3.0, against Fadenstack server 0.7.1. TypeScript names a
 | Details on an approval card | `ApprovalPart.TitleInlines`, `SourceLine`, `HasSourceLine`, `Reason` | `ApprovalPart.titleParts`, `sourceLine`, `hasSourceLine`, `reason` | |
 | AG-UI events | `AgUiEvents.From(events, options)`, `AgUiJson` ([Interop](interop.md)) | `agUiEvents(events, options)`, `agUiJson`; our own types following AG-UI 1.0.4 | |
 | Hooks | `IAgentHooks`, `AgentHooks`, `AddHooks(hooks, order)`, `ToolHookVerdict` | `AgentHooks`, `addHooks(hooks, order)`, `toolHook` | |
+| Hooks: the approval card (0.3.1) | `IAgentApprovalHooks` (`ApprovalRequestedAsync`, `ApprovalDecidedAsync`; `AgentHooks` implements it), `ToolApprovalContext`, `ToolApprovalResult`, `ApprovalOutcome` | `AgentHooks.approvalRequested`, `approvalDecided`, `ToolApprovalHookContext`, `ToolApprovalHookResult`, `ApprovalOutcome` | .NET also tells a delegation's caller that a hook's ask asks every time; this SDK has no delegation. |
 | OpenTelemetry | `UseOpenTelemetry(...)`, opt-in | Later | |
 | SDK ids for empty or repeated call ids | `fs-{turn}-{round}-{index}` | `fs-{turn}-{round}-{index}` | |
 

@@ -34,7 +34,7 @@ const readPage = defineTool<{ page: number }>({
 | `openWorld` | The tool reaches outside the organisation. Below `auto`, a call to it asks ([Open-world tools](#open-world-tools)). |
 | `makesPictures` | The tool asks the server's image model for a picture (an app's `insert_image` or `add_image`). The agent hides it while `agent.imagesAvailable` is false ([Tools that make pictures](#tools-that-make-pictures)). |
 | `output` | What the tool writes for people to read: `{ argument, mediaType, edit }`. See [Content people read](#content-people-read). |
-| `describe(args, signal)` | What a call acts on, in the user's words (`button "Send" on mail.example.com`), for the approval card. Called only when the user is asked; may return a promise. A failure, nothing, or no answer within 3 seconds leaves the card with the arguments. |
+| `describe(args, signal)` | What a call acts on, in the user's words (`button "Send" on mail.example.com`), for the approval card. Called only when the user is asked (the SDK hands the call to the approval handler), once per card, before the card; never for a call that runs unasked or that a standing approval or a grant answers. May return a promise. A failure, nothing, or no answer within 3 seconds leaves the card with the arguments. It gets the arguments alone: to know which call a card is for, use the hooks' `approvalRequested` and `approvalDecided` ([Hooks](interop.md#the-approval-card)), which carry the session and the call's id. |
 | `run(args, context)` | The tool's body. Required. |
 
 The type parameter (`{ page: number }` above) types the arguments `run` receives. It is not checked at run time

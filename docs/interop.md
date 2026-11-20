@@ -51,7 +51,7 @@ Details that matter to a client:
 
 ## Hooks
 
-Hooks are the app's own code that runs before and after each model call and each tool call. Use them to audit, to keep your own log, to annotate a call, or to make a tool call stricter than the policy made it. They are documented and stable; they build on `addChatStage` and `addToolStage`. The .NET SDK has the same hooks (`IAgentHooks`, `AgentHooks`, `AddHooks`) with the same semantics.
+Hooks are the app's own code that runs before and after each model call and each tool call. Use them to audit, to keep your own log, to annotate a call, or to make a tool call stricter than the policy made it. They are documented and stable; they build on `addChatStage` and `addToolStage`. The .NET SDK has the same hooks (`IAgentHooks`, `AgentHooks`, `AddHooks`; the approval card's points on `IAgentApprovalHooks`) with the same semantics.
 
 ```ts
 import { FadenstackAgent, toolHook, type AgentHooks } from "@fadenstack/agents";
@@ -107,10 +107,32 @@ A tool call that the policy refused (the tool mode hides it, the gateway or the 
 `beforeToolCall` runs **after** the policy decided (OWASP ASVS 5.0 V8: authorization is enforced in a trusted layer, and app code cannot widen it). Its answer can only be:
 
 - `toolHook.continue()` (or nothing): go on as the policy decided.
-- `toolHook.ask(reason)`: ask the person. A call the policy would run unasked then shows the approval card, once only: no earlier "allow always", no grant answers it. A call the policy already asks about is asked as before.
+- `toolHook.ask(reason)`: ask the person about this very call, in every tool mode. The approval card shows with the reason (cut to 500 characters) and offers allow once and deny only. Nothing standing answers it: no earlier "allow for this chat" or "allow always", no grant for a time, a stretch of work or Bypass. With no approval handler (headless) the call is declined. **Behaviour change in 0.3.1:** before, a call the policy already asked about (in ask mode, a destructive call, a call under a grant) was "asked as before", so an earlier "allow for this chat", an "always" or a grant answered it without a card.
 - `toolHook.deny(reason)`: refuse. The reason is cut to 500 characters and reaches the model as a declined call (`'name' was declined by the app (reason).`). The turn ends as `tool_denied`.
 
 There is no answer that approves a call the policy would ask about or refuse. The type of a verdict has three actions, and the SDK reads only `ask` and `deny` as changes; any other value (`{ action: "approve" }` from untyped code, for instance) counts as "go on". The context a hook gets is frozen, so a hook cannot lower or change a tool's class or the policy's decision. A destructive or unclassified call still shows its card after any hook; a hook that throws counts as "go on". The tests in `hooks.test.ts` pin each of these.
+
+### The approval card
+
+Two more optional points (0.3.1) tell a hook when the person is asked about a call the hooks saw, and how they answered, with the ids of that call:
+
+| Point | Method | What the hook sees |
+|---|---|---|
+| The person is asked | `approvalRequested(context, signal)` | `agentName`, `sessionId`, `turnId`, `toolName`, `source`, `server`, `toolClass`, `callId` (the one `beforeToolCall` saw), `askedByHook` (a hook's `ask` made this card: allow once or deny only). No arguments, no target, no reason. |
+| The card was decided | `approvalDecided(result, signal)` | The same, plus `outcome` (`allowed`, `denied`, `timed_out`, `cancelled`) and, for an allowed call, `scope` (`once`, `chat`, `always`, `grant`). |
+
+- **Which call.** A tool's `describe` gets the arguments alone, so two chats making the identical call cannot be told apart by it. Use `sessionId` and `callId` together: a call's id is unique only within its session.
+- **Order.** A call that asks goes: `beforeToolCall`, the tool's `describe`, `approvalRequested`, the approval handler (the card), `approvalDecided`, the tool (only when the outcome is `allowed`), `afterToolCall`. `approvalRequested` runs in the before-hooks' order, `approvalDecided` in the after-hooks' order.
+- **When.** Only when the person is asked: a call that runs unasked, or that a standing approval or a grant answers, gets neither. A hook's `ask` always gets both. Every `approvalRequested` is followed by exactly one `approvalDecided`; `cancelled` means the asking ended without an answer (the turn was stopped, or the approval handler failed), `denied` includes the SDK's own handler when the app set none. A call the gateway holds for the person (a gateway tool) and a person's own command are not hooked.
+- **They only watch.** What they return is ignored. One that throws or rejects is logged (2060, as below) and changes nothing: the person's answer stands, a call they did not allow does not run, and the run goes on.
+
+```ts
+const shown = new Set<string>();
+const lane: AgentHooks = {
+  approvalRequested(card) { shown.add(`${card.sessionId}\n${card.callId}`); },
+  approvalDecided(card) { if (card.outcome !== "allowed") shown.delete(`${card.sessionId}\n${card.callId}`); },
+};
+```
 
 ### Notes
 
