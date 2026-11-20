@@ -221,6 +221,7 @@ export {
   IndexedDbAppRecords, MemoryAppRecords, appDisplayName, appNameOf, cleanDisplayNames, listMyDataApps, planMyData,
   type AppDisplayNames, type AppLanguage, type AppRecord, type AppRecords, type DataScope, type MyDataApp, type MyDataOptions, type MyDataPlan,
 } from "./myData.js";
+export type { HostDataRemoval, MyDataIdentity } from "./myDataIdentities.js";
 // What the skill editor and the skills module share (sdk/51 F04): the contracts, the limits and the strict SKILL.md reader and writer.
 export {
   DEFAULT_SKILL_PRIORITY,

@@ -55,6 +55,18 @@ function onKeydown(e: KeyboardEvent): void {
       <div :id="`${id}-text`">
         <p v-for="(line, i) in vm.confirmLines" :key="i" dir="auto">{{ line }}</p>
       </div>
+      <div v-if="vm.hasOtherIdentities" role="group" :aria-labelledby="`${id}-others`" data-other-identities>
+        <h4 :id="`${id}-others`" dir="auto">{{ vm.othersHeading }}</h4>
+        <p class="fdn-wizard-note" dir="auto">{{ vm.othersIntro }}</p>
+        <div v-for="choice in vm.otherIdentities" :key="choice.id" class="fdn-wizard-check">
+          <input :id="`${id}-${choice.id}`" type="checkbox" :checked="choice.checked" :aria-describedby="`${id}-${choice.id}-detail`"
+            @change="vm.setIdentityChecked(choice.id, ($event.target as HTMLInputElement).checked)" />
+          <label :for="`${id}-${choice.id}`" dir="auto">{{ choice.name }}</label>
+          <p :id="`${id}-${choice.id}-detail`" class="fdn-wizard-note" dir="auto">{{ choice.detail }}</p>
+        </div>
+        <!-- What stays of them: a live line that is always there and only changes its text. -->
+        <p class="fdn-wizard-note" role="status" data-stays dir="auto">{{ vm.staysText }}</p>
+      </div>
       <div class="fdn-wizard-actions">
         <button type="button" class="fdn-button" data-wizard-focus :aria-label="s.myDataCancelName" dir="auto" @click="vm.cancel()">{{ s.myDataCancel }}</button>
         <button type="button" class="fdn-button fdn-primary" :aria-label="vm.confirmName" dir="auto" @click="vm.confirm()">{{ vm.confirmLabel }}</button>

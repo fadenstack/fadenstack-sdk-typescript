@@ -1,4 +1,4 @@
-import { appDisplayName, planMyData, type AppDisplayNames, type AuditVerification, type DataDeletion, type DataScope, type FadenstackAgent, type MyDataApp, type MyDataExport } from "@fadenstack/agents";
+import { appDisplayName, planMyData, type AppDisplayNames, type AuditVerification, type DataDeletion, type DataScope, type FadenstackAgent, type MyDataApp, type MyDataExport, type MyDataIdentity } from "@fadenstack/agents";
 
 import { formatNumber } from "../format.js";
 import { Observable } from "../observable.js";
@@ -32,6 +32,27 @@ export interface MyDataSource {
   export(scope: DataScope): Promise<MyDataExport>;
   /** Removes the person's data in `scope`. */
   remove(scope: DataScope): Promise<DataDeletion>;
+  /**
+   * The device's other identities (the person's own AI, earlier server accounts) with data in `scope`, for the confirmation; a source
+   * without it leaves the list out (owner, 20 Nov 2026). The agent's source has it. .NET: `IMyDataIdentitySource.IdentitiesAsync`.
+   */
+  identities?(scope: DataScope): Promise<readonly MyDataIdentity[]>;
+  /** Removes the person's data in `scope`, and the same scope's data of `alsoFor` (the ticked ones). .NET: `IMyDataIdentitySource.DeleteAsync`. */
+  delete?(scope: DataScope, alsoFor: readonly MyDataIdentity[]): Promise<DataDeletion>;
+}
+
+/**
+ * One of the other identities in the removal's confirmation: its name ("Your own AI", the server's host, or "An earlier server
+ * connection"; never a user name or id), its chats and when it was last used, and its tick. None is ticked when the confirmation opens
+ * (owner, 21 Nov 2026): the device cannot tell whether it is the same person. .NET: `MyDataIdentityChoice`.
+ */
+export interface MyDataIdentityChoice {
+  /** Names the choice for `setIdentityChecked`; stable while the confirmation is open. */
+  readonly id: string;
+  readonly name: string;
+  /** "Chats: 85 · last used 20/11/2026", the date as the texts' language writes it. */
+  readonly detail: string;
+  readonly checked: boolean;
 }
 
 export interface MyDataSettingsOptions {
@@ -76,6 +97,7 @@ export class MyDataSettingsViewModel extends Observable {
   readonly #handlers = new Set<(request: MyDataSaveRequest) => void>();
   #phase: MyDataPhase = "idle";
   #apps: MyDataApp[] = [];
+  #others: { identity: MyDataIdentity; checked: boolean }[] = [];
   #statusKind: "none" | "exported" | "removedThisApp" | "removedAll" | "exportFailed" | "removeFailed" = "none";
   #file = "";
   #deletion: DataDeletion | undefined;
@@ -223,6 +245,43 @@ export class MyDataSettingsViewModel extends Observable {
     return planMyData(this.#apps).keptAgents;
   }
 
+  /** The device's other identities in the open question, each with its tick (none ticked at first); none outside a question. */
+  get otherIdentities(): readonly MyDataIdentityChoice[] {
+    if (!this.showConfirm) return [];
+    return this.#others.map((o, i) => ({ id: `identity-${i}`, name: this.#identityName(o.identity), detail: this.#identityDetail(o.identity), checked: o.checked }));
+  }
+
+  get hasOtherIdentities(): boolean {
+    return this.otherIdentities.length > 0;
+  }
+
+  /** "Your other connections on this device", over the list; empty without one. */
+  get othersHeading(): string {
+    return this.hasOtherIdentities ? this.strings.myDataOthersHeading : "";
+  }
+
+  /** "Their data stays unless you tick them:"; empty without a list. */
+  get othersIntro(): string {
+    return this.hasOtherIdentities ? this.strings.myDataOthersIntro : "";
+  }
+
+  /** What stays of them: "Stays on this device: Your own AI, ai.example.test."; empty when all are ticked or there are none. A live line: its text changes, the line stays. */
+  get staysText(): string {
+    if (!this.showConfirm) return "";
+    const staying = this.#others.filter((o) => !o.checked);
+    return staying.length > 0 ? this.strings.myDataStays(this.#list(staying.map((o) => this.#identityName(o.identity)))) : "";
+  }
+
+  /** Ticks or unticks one of the other identities (`otherIdentities`' `id`); an unknown id changes nothing. */
+  setIdentityChecked(id: string, checked: boolean): void {
+    if (!this.showConfirm) return;
+    const index = Number(/^identity-(\d+)$/.exec(id)?.[1] ?? -1);
+    const other = this.#others[index];
+    if (!other || other.checked === checked) return;
+    other.checked = checked;
+    this.notify();
+  }
+
   /** The names of every app a removal of all the data affects. */
   get affectedApps(): string[] {
     return this.#apps.map((a) => a.name);
@@ -274,11 +333,12 @@ export class MyDataSettingsViewModel extends Observable {
       case "exported": return s.myDataExported(this.#file);
       case "exportFailed": return s.myDataExportFailed;
       case "removeFailed": return s.myDataRemoveFailed;
-      case "removedAll": return [s.myDataRemovedAll, ...this.#hostNote()].join(" ");
+      case "removedAll": return [s.myDataRemovedAll, ...(this.#deletion && this.#deletion.otherIdentitiesRemoved > 0 ? [s.myDataRemovedOthers(formatNumber(this.#deletion.otherIdentitiesRemoved, s.language))] : []), ...this.#hostNote()].join(" ");
       case "removedThisApp": {
         const parts = [s.myDataRemoved(this.appLabel)];
         const deletion = this.#deletion;
         if (deletion && deletion.otherApps.length > 0) parts.push(s.myDataRemovedKept(this.#appList(deletion.otherApps)));
+        if (deletion && deletion.otherIdentitiesRemoved > 0) parts.push(s.myDataRemovedOthers(formatNumber(deletion.otherIdentitiesRemoved, s.language)));
         if (deletion && deletion.agentsKept.length > 0) parts.push(s.myDataRemovedAgentsKept(this.#list(deletion.agentsKept)));
         return [...parts, ...this.#hostNote()].join(" ");
       }
@@ -326,13 +386,16 @@ export class MyDataSettingsViewModel extends Observable {
     this.#phase = "busy";
     this.notify();
     try {
-      this.#deletion = await this.#source.remove(scope);
+      // Only what the person ticked goes with their own data; nothing of another identity without its tick.
+      const ticked = this.#others.filter((o) => o.checked).map((o) => o.identity);
+      this.#deletion = ticked.length > 0 && this.#source.delete ? await this.#source.delete(scope, ticked) : await this.#source.remove(scope);
       this.#statusKind = scope === "allApps" ? "removedAll" : "removedThisApp";
       this.#phase = "done";
     } catch {
       this.#statusKind = "removeFailed"; // never the exception's text
       this.#phase = "error";
     }
+    this.#others = [];
     await this.#readApps();
     await this.#readAudit(); // a removal may have taken the record
     this.notify();
@@ -355,6 +418,7 @@ export class MyDataSettingsViewModel extends Observable {
     if (!this.canAct) return;
     this.#statusKind = "none";
     await this.#readApps();
+    this.#others = await this.#readIdentities(phase === "confirmAll" ? "allApps" : "thisApp");
     this.#phase = phase;
     this.notify();
   }
@@ -390,6 +454,39 @@ export class MyDataSettingsViewModel extends Observable {
       this.#audit = undefined;
       this.#auditUnreadable = true;
     }
+  }
+
+  /** The other identities for the question, none ticked; a source without them, or one that fails, shows none. */
+  async #readIdentities(scope: DataScope): Promise<{ identity: MyDataIdentity; checked: boolean }[]> {
+    if (!this.#source.identities) return [];
+    try {
+      return (await this.#source.identities(scope)).map((identity) => ({ identity, checked: false }));
+    } catch {
+      return [];
+    }
+  }
+
+  /** "Your own AI", the server's host (and port, when not the default), or "An earlier server connection". Never a user name or id. */
+  #identityName(identity: MyDataIdentity): string {
+    const s = this.strings;
+    if (identity.isOwnAi) return s.myDataOwnAi;
+    if (identity.server) {
+      try {
+        return new URL(identity.server).host || s.myDataEarlierServer;
+      } catch {
+        // not an address: named as an earlier connection
+      }
+    }
+    return s.myDataEarlierServer;
+  }
+
+  /** "Chats: 85 · last used 20/11/2026": the date as the texts' language writes it. */
+  #identityDetail(identity: MyDataIdentity): string {
+    const s = this.strings;
+    const chats = formatNumber(identity.chats, s.language);
+    const seen = identity.lastSeen ? new Date(identity.lastSeen) : undefined;
+    if (!seen || Number.isNaN(seen.getTime())) return s.myDataIdentityChats(chats);
+    return s.myDataIdentityChatsUsed(chats, new Intl.DateTimeFormat(s.language, { dateStyle: "short" }).format(seen));
   }
 
   async #readApps(): Promise<void> {
@@ -443,6 +540,8 @@ function agentSource(agent: FadenstackAgent): MyDataSource {
     apps: () => agent.myDataApps(),
     export: (scope) => agent.exportMyData({ scope }),
     remove: (scope) => agent.deleteMyData({ scope }),
+    identities: (scope) => agent.myDataIdentities(scope),
+    delete: (scope, alsoFor) => agent.deleteMyData({ scope, alsoFor }),
     audit: { verify: () => agent.verifyAudit(), export: () => agent.exportAudit("html") },
   };
 }

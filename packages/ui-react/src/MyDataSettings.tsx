@@ -45,6 +45,22 @@ export function MyDataSettings(props: MyDataSettingsProps): ReactElement {
           <div id={`${id}-text`}>
             {vm.confirmLines.map((line, i) => <p key={i} dir="auto">{line}</p>)}
           </div>
+          {vm.hasOtherIdentities ? (
+            <div role="group" aria-labelledby={`${id}-others`} data-other-identities>
+              <h4 id={`${id}-others`} dir="auto">{vm.othersHeading}</h4>
+              <p className="fdn-wizard-note" dir="auto">{vm.othersIntro}</p>
+              {vm.otherIdentities.map((choice) => (
+                <div className="fdn-wizard-check" key={choice.id}>
+                  <input id={`${id}-${choice.id}`} type="checkbox" checked={choice.checked} aria-describedby={`${id}-${choice.id}-detail`}
+                    onChange={(e) => vm.setIdentityChecked(choice.id, e.target.checked)} />
+                  <label htmlFor={`${id}-${choice.id}`} dir="auto">{choice.name}</label>
+                  <p id={`${id}-${choice.id}-detail`} className="fdn-wizard-note" dir="auto">{choice.detail}</p>
+                </div>
+              ))}
+              {/* What stays of them: a live line that is always there and only changes its text. */}
+              <p className="fdn-wizard-note" role="status" data-stays dir="auto">{vm.staysText}</p>
+            </div>
+          ) : null}
           <Actions>
             <Button onClick={() => vm.cancel()} focus label={s.myDataCancelName}>{s.myDataCancel}</Button>
             <Button primary onClick={() => { void vm.confirm(); }} label={vm.confirmName}>{vm.confirmLabel}</Button>

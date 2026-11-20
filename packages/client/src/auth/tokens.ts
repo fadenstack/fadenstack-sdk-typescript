@@ -100,6 +100,24 @@ export class MemoryTokenStore implements TokenStore {
   }
 }
 
+/**
+ * Forgets the sign-in kept on this device for `agent` at `server` in `store` (the key `AgentTokenProvider` keeps it under: the
+ * backend's address and the agent). Only the device's copy: the server ends the sign-in when it expires or at a sign-out. For a host
+ * whose person removed another identity's data (`HostDataRemoval`, 0.3.1); `server` is the address `MyDataIdentity.server` names.
+ * .NET: `AgentTokenProvider.ForgetAsync`.
+ */
+export async function forgetSignIn(store: TokenStore, server: string | URL, agent: string): Promise<void> {
+  if (!store) throw new TypeError("A token store is required.");
+  let address: URL;
+  try {
+    address = new URL(server);
+  } catch {
+    throw new TypeError("An absolute address is needed.");
+  }
+  if (typeof agent !== "string" || !agent.trim()) throw new TypeError("An agent is needed.");
+  await store.delete(AgentTokenProvider.storeKey(address, agent));
+}
+
 /** Renew this long before the access token expires. */
 const EARLY_MS = 30_000;
 

@@ -240,7 +240,7 @@ describe("my data on this device", () => {
       const result = await anna.deleteMyData();
       expect(result).toEqual({
         storesCleared: 5, hostSessionStoreLeft: false, hostApprovalStoreLeft: false, hostStoresLeft: false,
-        scope: "thisApp", otherApps: [], sharedDataKept: false, agentsKept: [], // the only app: it takes the shared data too
+        scope: "thisApp", otherApps: [], sharedDataKept: false, agentsKept: [], otherIdentitiesRemoved: 0, // the only app: it takes the shared data too
       });
       expect(await names()).toEqual(["fadenstack-approvals:tenant-1:user-2", "fadenstack-keys:tenant-1:user-2", "fadenstack-sessions:tenant-1:user-2"]);
       expect(await anna.listSessions()).toEqual([]);
