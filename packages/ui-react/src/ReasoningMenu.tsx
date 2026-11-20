@@ -9,7 +9,7 @@ import { Icon } from "./icons.js";
 /**
  * The thinking pill: how long the agent thinks before it answers (Auto, Off, and the levels up to the server's maximum), with
  * what each level means. Enter or Space opens the menu, the arrows move, Enter or Space picks, Escape closes; the focus returns
- * to the pill. .NET: the pill beside the tool mode in `ChatView`.
+ * to the pill. In the composer's bottom row, just before Send/Stop. .NET: the same place in `ChatView`.
  */
 export function ReasoningMenu({ chat }: { chat: AgentChatViewModel }): ReactElement {
   useViewModel(chat);

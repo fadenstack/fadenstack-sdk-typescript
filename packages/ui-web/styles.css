@@ -229,8 +229,17 @@
   border-bottom: 1px solid var(--fdn-hairline);
 }
 
-.fdn-header-title {
+/* The title and the host's badge after it: the title trims first, the badge keeps its size. */
+.fdn-header-heading {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fdn-header-title {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -297,6 +306,10 @@
 /* The thinking pill beside the tool mode: the same pill, its level cut short when the panel is narrow. */
 .fdn-reasoning-button > span {
   max-width: 150px;
+}
+
+.fdn-mode-button > span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1793,11 +1806,49 @@
 }
 
 .fdn-composer-accessory {
-  flex: 1;
-  min-width: 0;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+/* The tool mode and the thinking pill (the composer's bottom row: host buttons, mode, space, thinking, send). In a narrow panel the
+   mode's label trims first (a far higher shrink weight), then the thinking pill's; nothing is pushed out. Their menus open upwards. */
+.fdn-composer-bar > .fdn-menu-anchor {
+  flex: 0 1000 auto;
+  min-width: 0;
+  display: flex;
+}
+
+.fdn-composer-end {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fdn-composer-end > .fdn-menu-anchor {
+  min-width: 0;
+  display: flex;
+}
+
+.fdn-composer-bar .fdn-mode-button {
+  min-width: 0;
+}
+
+.fdn-composer-bar .fdn-send {
+  flex: none;
+}
+
+.fdn-composer-bar .fdn-menu {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+.fdn-composer-bar > .fdn-menu-anchor > .fdn-menu {
+  inset-inline: 0 auto;
 }
 
 .fdn-send {

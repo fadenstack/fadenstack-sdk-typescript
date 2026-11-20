@@ -6,22 +6,28 @@ import { AboutPanel } from "./About.js";
 import { ApprovalsSection } from "./Grants.js";
 import { useDismiss, useKeepInside, useViewModel } from "./hooks.js";
 import { Icon } from "./icons.js";
-import { ReasoningMenu } from "./ReasoningMenu.js";
 import { ReportProblemSheet } from "./ReportProblem.js";
 import { ToolsPanel } from "./Tools.js";
 
 /**
- * The panel's top bar: the agent, the tool mode, the history, a new chat, the host's own buttons, and the settings
- * (the language, the host's own items: `settingsExtra`, and About).
+ * The panel's top bar: the agent's title, the host's small badge right after it (`titleExtra`, e.g. an icon-only chip), the
+ * history, a new chat, the host's own buttons, and the settings (the language, the host's own items: `settingsExtra`, and
+ * About). The tool mode and the thinking pill are in the composer's bottom row.
  */
-export function ChatHeader({ chat, extra, settingsExtra }: { chat: AgentChatViewModel; extra?: ReactNode; settingsExtra?: ReactNode }): ReactElement {
+export function ChatHeader({ chat, extra, titleExtra, settingsExtra }: {
+  chat: AgentChatViewModel;
+  extra?: ReactNode;
+  titleExtra?: ReactNode;
+  settingsExtra?: ReactNode;
+}): ReactElement {
   useViewModel(chat);
   const s = chat.strings;
   return (
     <header className="fdn-header">
-      <div className="fdn-header-title" title={chat.title} dir="auto">{chat.title}</div>
-      <ModeMenu chat={chat} />
-      {chat.offersReasoning && <ReasoningMenu chat={chat} />}
+      <div className="fdn-header-heading">
+        <div className="fdn-header-title" title={chat.title} dir="auto">{chat.title}</div>
+        {titleExtra}
+      </div>
       <HistoryMenu chat={chat} />
       <button type="button" className="fdn-icon-button" title={s.newChat} aria-label={s.newChat} disabled={!chat.isReady || chat.isBusy}
         onClick={() => chat.newChat()}>
@@ -33,7 +39,8 @@ export function ChatHeader({ chat, extra, settingsExtra }: { chat: AgentChatView
   );
 }
 
-function ModeMenu({ chat }: { chat: AgentChatViewModel }): ReactElement {
+/** The tool-mode picker, in the composer's bottom row after the host's own buttons; its menu opens upwards. */
+export function ModeMenu({ chat }: { chat: AgentChatViewModel }): ReactElement {
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => chat.setModeMenuOpen(false), [chat]);
   useDismiss(chat.isModeMenuOpen, close, ref);

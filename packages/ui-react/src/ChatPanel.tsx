@@ -23,6 +23,8 @@ export interface ChatPanelProps {
   theme?: ChatTheme;
   /** The host's buttons in the header. */
   headerExtra?: ReactNode;
+  /** A small badge right after the title (e.g. an icon-only "Standalone" chip). .NET: `ChatView.TitleBadge`. */
+  titleExtra?: ReactNode;
   /** The host's own items in the panel's settings, below the language (sign out, its own options). */
   settingsExtra?: ReactNode;
   /** The host's controls in the composer (attach the page, the selection). */
@@ -52,7 +54,7 @@ export function ChatPanel(props: ChatPanelProps): ReactElement {
   return (
     <div className={`fdn-chat${props.className ? ` ${props.className}` : ""}`} data-theme={theme} lang={chat.strings.language}
       dir={chat.strings.direction}>
-      <ChatHeader chat={chat} extra={props.headerExtra} settingsExtra={props.settingsExtra} />
+      <ChatHeader chat={chat} extra={props.headerExtra} titleExtra={props.titleExtra} settingsExtra={props.settingsExtra} />
       {chat.signInRequired && props.signIn ? (
         <div className="fdn-body fdn-body-center">{props.signIn}</div>
       ) : (

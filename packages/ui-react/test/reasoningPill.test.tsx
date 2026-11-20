@@ -41,7 +41,11 @@ describe("the thinking pill (React)", () => {
     expect(button.getAttribute("aria-haspopup")).toBe("menu");
     expect(button.getAttribute("aria-expanded")).toBe("false");
     expect(button.getAttribute("title")).toBe("How long it thinks\nThinking: Auto. The agent's own setting.");
-    expect(button.parentElement!.previousElementSibling!.querySelector(".fdn-mode-button")!.getAttribute("aria-label")).toMatch(/^Tool mode: /);
+    // In the composer's bottom row, after the tool mode (not in the header).
+    const mode = button.closest(".fdn-composer-bar")!.querySelector(".fdn-mode-button")!;
+    expect(mode.getAttribute("aria-label")).toMatch(/^Tool mode: /);
+    expect(mode.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(button.closest(".fdn-header")).toBeNull();
     expect(screen.queryByRole("menu", { name: "How long it thinks" })).toBeNull();
   });
 

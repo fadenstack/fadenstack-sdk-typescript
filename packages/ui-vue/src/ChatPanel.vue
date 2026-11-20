@@ -29,6 +29,8 @@ const props = withDefaults(defineProps<{
 const slots = defineSlots<{
   /** The host's buttons in the header. */
   "header-extra"?(): unknown;
+  /** A small badge right after the title (e.g. an icon-only "Standalone" chip). .NET: `ChatView.TitleBadge`. */
+  "title-extra"?(): unknown;
   /** The host's own items in the panel's settings, below the language (sign out, its own options). */
   "settings-extra"?(): unknown;
   /** The host's controls in the composer (attach the page, the selection). */
@@ -47,6 +49,7 @@ const chat = useViewModel(() => props.chat);
   <div class="fdn-chat" :data-theme="theme" :lang="chat.strings.language" :dir="chat.strings.direction">
     <ChatHeader :chat="chat">
       <slot name="header-extra" />
+      <template v-if="slots['title-extra']" #title-extra><slot name="title-extra" /></template>
       <template v-if="slots['settings-extra']" #settings><slot name="settings-extra" /></template>
     </ChatHeader>
     <div v-if="chat.signInRequired && slots['sign-in']" class="fdn-body fdn-body-center"><slot name="sign-in" /></div>
