@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +17,7 @@ import {
 import { ConnectionWizard } from "@fadenstack/ui-react";
 
 import { DEFAULT_OPTIONS, FakeStep, policyOf } from "../../ui/test/wizardFakes.js";
+import { computedRules } from "../../ui-web/test/panelLayout.js";
 import { ADDRESS, ALL_STEPS, Harness, reach } from "./wizardHarness.js";
 
 const harnesses: Harness[] = [];
@@ -376,5 +380,54 @@ describe("ConnectionWizard: the language changes", () => {
     act(() => vm.retext(germanStrings));
     expect(screen.getByRole("alert").textContent).toBe(germanStrings.wizardProblem[vm.problem!]);
     expect(vm.step).toBe(WizardStep.OwnFailed);
+  });
+});
+
+describe("ConnectionWizard: the first page is centred", () => {
+  // Owner, 20 Nov 2026: the welcome page's content aligned left. The class fdn-wizard-welcome (ui-web/styles.css) is the switch.
+  it("centres the choice page: its title and the choices' texts, in a column", async () => {
+    const { vm } = await at(WizardStep.Choose);
+    const { container } = draw(vm);
+    const col = column(container);
+    expect(col.classList.contains("fdn-wizard-welcome")).toBe(true);
+    expect(computedRules(col).get("text-align")).toBe("center");
+    expect(computedRules(col).get("max-width")).toBe("420px");
+    for (const choice of container.querySelectorAll<HTMLElement>(".fdn-wizard-choice")) {
+      expect(computedRules(choice).get("align-items")).toBe("center");
+      expect(computedRules(choice).get("width")).toBe("100%");
+    }
+  });
+
+  it.each(ALL_STEPS.filter((s) => s !== WizardStep.Choose && s !== WizardStep.Finished))("leaves %s left", async (step) => {
+    const { vm } = await at(step);
+    const { container } = draw(vm);
+    expect(column(container).classList.contains("fdn-wizard-welcome")).toBe(false);
+    expect(computedRules(column(container)).get("text-align")).toBeUndefined();
+  });
+});
+
+describe("ConnectionWizard: the pictures for the mockup", () => {
+  // FADEN_WIZARD_RENDERS names a folder: the first page (as built, as before, centred on every page) and a form page are written there as
+  // HTML pages with styles.css inlined, to be photographed by a browser at the pane's width.
+  const folder = process.env.FADEN_WIZARD_RENDERS;
+  it.skipIf(!folder)("writes the pages", async () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "ui-web", "styles.css"), "utf8");
+    mkdirSync(folder!, { recursive: true });
+    for (const [language, strings] of [["en", englishStrings], ["de", germanStrings]] as const) {
+      for (const [name, step, change] of [
+        ["welcome", WizardStep.Choose, (_c: HTMLElement) => undefined],
+        ["today", WizardStep.Choose, (c: HTMLElement) => c.classList.remove("fdn-wizard-welcome")],
+        ["every", WizardStep.Choose, (c: HTMLElement) => c.classList.add("fdn-wizard-welcome")],
+        ["form", WizardStep.ServerAddress, (_c: HTMLElement) => undefined],
+        ["form-every", WizardStep.ServerAddress, (c: HTMLElement) => c.classList.add("fdn-wizard-welcome")],
+      ] as const) {
+        const { vm } = await at(step, strings);
+        const { container, unmount } = draw(vm, { theme: "light" });
+        change(column(container));
+        writeFileSync(join(folder!, `web-${name}-${language}.html`),
+          `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><style>${css}</style><style>html,body{margin:0;height:100%}body{display:flex}.fdn-wizard{flex:1}</style></head><body>${container.innerHTML}</body></html>`);
+        unmount();
+      }
+    }
   });
 });

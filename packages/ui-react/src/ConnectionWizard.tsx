@@ -56,7 +56,7 @@ export function ConnectionWizard(props: ConnectionWizardProps): ReactElement | n
   return (
     <div className={`fdn-chat fdn-wizard${props.className ? ` ${props.className}` : ""}`} data-theme={theme} lang={vm.strings.language}
       dir={vm.strings.direction} onKeyDown={onKeyDown}>
-      <div className="fdn-wizard-column" ref={column} tabIndex={-1} aria-busy={vm.isBusy}>
+      <div className={`fdn-wizard-column${step === WizardStep.Choose ? " fdn-wizard-welcome" : ""}`} ref={column} tabIndex={-1} aria-busy={vm.isBusy}>
         <StepView vm={vm} appName={appName} renderAppStep={renderAppStep} onOpenTerms={onOpenTerms} />
       </div>
     </div>
