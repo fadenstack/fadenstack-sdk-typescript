@@ -131,6 +131,44 @@ app chooses where it goes. The control also shows a line about the person's reco
 since 01/08/2026, intact", or "damaged at entry 8") and "Export the record of tool calls…", which raises `onSaveRequest` with the
 record as one web page (`kind: "audit"`, `text/html`).
 
+### The other identities of this browser profile (0.3.1)
+
+A browser profile may hold more than one identity: the person's own AI (the standalone principal) and one or more accounts on servers,
+each in databases of its own (`<base>:<tenant>:<user>`). A removal takes only the identity in use, so the others' chats stayed
+(owner, 20 Nov 2026: the own AI's 85 chats were left after a removal while Word was signed in to a server). Both confirmations
+now list the **other identities with data in the scope** (`thisApp`: those where this app ran or its agent has data; `allApps`: every
+one with any database) and the person ticks the ones whose data goes too. **None is ticked**: the device cannot tell whether another
+identity is the same person, and nothing of it goes without its tick.
+
+- **Listed** (`agent.myDataIdentities(scope)`): the page's databases (`indexedDB.databases()`) whose names are exactly one of the
+  SDK's twelve bases with a tenant and a user as `userStoreName` writes them; anything else is ignored. The identity in use is never
+  listed. Where the browser cannot list its databases, none are found. Each `MyDataIdentity` says `isOwnAi`, `server` (an http or https
+  address, from this app's record there, else any app's; absent for the own AI and for data from before 0.3.1), `chats` (the
+  sessions of this app's agents, or of every agent for `allApps`, counted by their keys; nothing is decrypted), `lastSeen` (the latest
+  of its records' `lastSeen`) and `agents` (this app's agents with data there). The own AI comes first, then the newest used first.
+- **Names, never ids:** the panel says "Your own AI", the server's host (and port, when not the default) or "An earlier server
+  connection" (no address was recorded), with "Chats: 85 · last used 20/11/26". A `MyDataIdentity` holds no tenant or user id: the
+  principal is kept apart inside the SDK, so a panel cannot show it, and a copy of the object (a spread, JSON) is not accepted back.
+  The app record now keeps `server` (`fadenstack-apps`, `{ app, displayNames?, agents, firstSeen, lastSeen, server? }`): the address the
+  agent's client connects to; none for the own AI.
+- **Removed** (`agent.deleteMyData({ scope, alsoFor })`): each identity must be one a **fresh listing** still holds (by tenant and user),
+  never the identity in use, or the call throws a `TypeError` before anything is deleted. Then the same scope's data of each goes as for
+  the identity in use: `allApps`, its databases (its key with them) and its `localStorage` keys; `thisApp`, the same plan from its own
+  records (its agents' chats, "Allow always", thinking levels, its record and its log; the shared data and the key only when no other
+  app uses them there). The stores are opened for that identity without a key: nothing is decrypted and no key is created. The result
+  says `otherIdentitiesRemoved`, and `storesCleared` counts what went. A database that stays open in another tab of that identity
+  blocks its deletion, as for the identity in use.
+- **What stays:** every identity that was not ticked; another app's data of a ticked identity (`thisApp`); what the server keeps; a
+  kept sign-in (see below).
+- **Hosts:** `HostData.remove(scope, signal, removal)` gets `removal.otherIdentities` (their `server` and `agents`; empty for a plain
+  removal), so a host that keeps something per identity removes it too. A sign-in kept in a token store is the host's:
+  `forgetSignIn(store, server, agent)` (`@fadenstack/client`) deletes the device's copy under the key `AgentTokenProvider` keeps it
+  under (the server ends a sign-in when it expires). Pass the address the sign-in was made at: when an app signs in at an `apiUrl`
+  other than the `serverUrl`, the key is that of `apiUrl`.
+- **The control:** `MyDataSettingsViewModel.otherIdentities` (`name`, `detail`, `checked`), `setIdentityChecked`, `othersHeading`,
+  `othersIntro`, `staysText` ("Stays on this device: …", a live line the skins always render), and "Other connections removed: N." in
+  the result; five languages. A `MyDataSource` that has `identities` and `delete` offers them; the agent's source does.
+
 ## What your app keeps
 
 - **The sign-in.** The SDK keeps it in memory only (`MemoryTokenStore`). To keep it longer, your app passes a

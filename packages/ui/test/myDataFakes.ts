@@ -1,5 +1,6 @@
 import { planMyData, type AuditVerification, type DataDeletion, type DataScope, type MyDataApp, type MyDataExport } from "@fadenstack/agents";
 import type { MyDataAuditSource, MyDataSource } from "@fadenstack/ui";
+import type { MyDataIdentity } from "@fadenstack/agents";
 
 // The states of the "Your data" control and a source that keeps what was asked: for the view model's and the skins' tests.
 
@@ -17,6 +18,14 @@ export const SCENARIOS = {
 } as const satisfies Record<string, MyDataApp[]>;
 
 export type ScenarioName = keyof typeof SCENARIOS;
+
+/** The own AI (85 chats, used 20 Nov), a server account (5 chats, 12 Nov), a server on a port, and an earlier connection with no address (200 chats). */
+export const IDENTITIES: MyDataIdentity[] = [
+  { isOwnAi: true, chats: 85, lastSeen: "2026-11-20T11:00:00.000Z", agents: ["docs"] },
+  { isOwnAi: false, server: "https://ai.example.test/", chats: 5, lastSeen: "2026-11-12T11:00:00.000Z", agents: ["docs"] },
+  { isOwnAi: false, server: "https://lab.example.test:8443/", chats: 1, agents: ["docs"] },
+  { isOwnAi: false, chats: 200, lastSeen: "2026-10-03T11:00:00.000Z", agents: ["docs"] },
+];
 
 /** A source with a list of apps; it records what was exported and removed, and can be made to fail or to wait. */
 export class FakeMyData implements MyDataSource {
@@ -70,7 +79,23 @@ export class FakeMyData implements MyDataSource {
       counts: { agents: 0, sessions: 0, approvals: 0, unreadable: 0 }, notIncluded: [], scope };
   }
 
-  async remove(scope: DataScope): Promise<DataDeletion> {
+  /** The device's other identities, as the agent lists them (none by default; a source that lists none shows no list). */
+  identities_: MyDataIdentity[] = [];
+  /** Each removal that took other identities too: the scope and how many of them went. */
+  readonly identityScopes: DataScope[] = [];
+  readonly deletedWith: { scope: DataScope; others: MyDataIdentity[] }[] = [];
+
+  identities(scope: DataScope): Promise<readonly MyDataIdentity[]> {
+    this.identityScopes.push(scope);
+    return Promise.resolve(this.identities_);
+  }
+
+  delete(scope: DataScope, alsoFor: readonly MyDataIdentity[]): Promise<DataDeletion> {
+    this.deletedWith.push({ scope, others: [...alsoFor] });
+    return this.remove(scope, alsoFor.length);
+  }
+
+  async remove(scope: DataScope, also = 0): Promise<DataDeletion> {
     this.calls.push(`remove:${scope}`);
     await this.gate;
     if (this.failRemove) throw new Error("boom: secret detail of the removal");
@@ -78,7 +103,7 @@ export class FakeMyData implements MyDataSource {
     const result: DataDeletion = {
       storesCleared: 1, hostSessionStoreLeft: this.hostStoresLeft, hostApprovalStoreLeft: false, hostStoresLeft: this.hostStoresLeft, scope,
       otherApps: scope === "thisApp" ? plan.otherApps.map((a) => a.name) : [], sharedDataKept: scope === "thisApp" && !plan.sharedGoes,
-      agentsKept: scope === "thisApp" ? plan.keptAgents : [],
+      agentsKept: scope === "thisApp" ? plan.keptAgents : [], otherIdentitiesRemoved: also,
     };
     this.apps_ = scope === "allApps" ? [] : this.apps_.filter((a) => !a.isThisApp);
     return result;

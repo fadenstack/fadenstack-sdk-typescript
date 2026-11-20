@@ -218,7 +218,7 @@ export {
   type SkillEditorOptions,
 } from "./skills/skillEditor.js";
 export {
-  MyDataSettingsViewModel, type MyDataPhase, type MyDataAuditSource, type MyDataSaveRequest, type MyDataSettingsOptions, type MyDataSource,
+  MyDataSettingsViewModel, type MyDataPhase, type MyDataAuditSource, type MyDataSaveRequest, type MyDataSettingsOptions, type MyDataSource, type MyDataIdentityChoice,
 } from "./settings/myData.js";
 export { DEFAULT_STOP_RESULT_MS, StopEverythingViewModel, describeStopResult, type StopEverythingOptions } from "./settings/stopEverything.js";
 export {

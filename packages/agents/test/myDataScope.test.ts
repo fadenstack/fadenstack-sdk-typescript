@@ -347,7 +347,7 @@ describe("my data per app", () => {
     const [record] = await rows(db("fadenstack-apps"), "apps");
 
     expect(record).toMatchObject({ app: APP_A, agents: [AGENT_A] });
-    expect(Object.keys(record!).sort()).toEqual(["agents", "app", "firstSeen", "lastSeen"]);
+    expect(Object.keys(record!).sort()).toEqual(["agents", "app", "firstSeen", "lastSeen", "server"]); // the server: an address only
   });
 
   it("an app that is not described is named by its agent", async () => {

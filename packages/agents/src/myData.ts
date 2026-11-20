@@ -1,3 +1,4 @@
+import type { MyDataIdentity } from "./myDataIdentities.js";
 import { request, transact } from "./storeSupport.js";
 
 /**
@@ -15,6 +16,11 @@ export type DataScope = "thisApp" | "allApps";
 export interface MyDataOptions {
   /** What the call covers. Default `thisApp` (since 0.3.0; before, the calls took everything: pass `allApps` for that). */
   scope?: DataScope;
+  /**
+   * `deleteMyData` only: other identities of this device whose data in the same scope goes too (the ones the person ticked; from
+   * `FadenstackAgent.myDataIdentities`). Each must be one a fresh listing still holds, or nothing is removed (a `TypeError`). .NET: `alsoFor`.
+   */
+  alsoFor?: readonly MyDataIdentity[];
   signal?: AbortSignal;
 }
 
@@ -53,6 +59,22 @@ export interface AppRecord {
   agents: string[];
   firstSeen: string;
   lastSeen: string;
+  /**
+   * The server the person's identity uses (the address the agent's client connects to, 0.3.1 and later; absent for the person's own AI
+   * and for a record from before): how another identity's "Remove my data" names this one. Only an http or https address is kept.
+   */
+  server?: string;
+}
+
+/** The address as the records keep it: an http or https URL, normalised; undefined for anything else. */
+export function cleanServerUrl(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value) return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The languages the panel's texts come in. */
@@ -89,7 +111,7 @@ export function appDisplayName(name: string, displayNames: AppDisplayNames | und
 /** Where the app records live. */
 export interface AppRecords {
   /** Records that `app` ran `agent` for the person (a new record, or the agent added and the time moved). */
-  record(app: string, agent: string, now: string, displayNames?: AppDisplayNames): Promise<void>;
+  record(app: string, agent: string, now: string, displayNames?: AppDisplayNames, server?: string): Promise<void>;
   list(): Promise<AppRecord[]>;
   /** Forgets the app's record; whether there was one. */
   remove(app: string): Promise<boolean>;
@@ -99,9 +121,9 @@ export interface AppRecords {
 export class MemoryAppRecords implements AppRecords {
   readonly #records = new Map<string, AppRecord>();
 
-  record(app: string, agent: string, now: string, displayNames?: AppDisplayNames): Promise<void> {
+  record(app: string, agent: string, now: string, displayNames?: AppDisplayNames, server?: string): Promise<void> {
     const old = this.#records.get(app);
-    this.#records.set(app, merged(old, app, agent, now, displayNames));
+    this.#records.set(app, merged(old, app, agent, now, displayNames, server));
     return Promise.resolve();
   }
 
@@ -114,11 +136,12 @@ export class MemoryAppRecords implements AppRecords {
   }
 }
 
-function merged(old: AppRecord | undefined, app: string, agent: string, now: string, displayNames?: AppDisplayNames): AppRecord {
+function merged(old: AppRecord | undefined, app: string, agent: string, now: string, displayNames?: AppDisplayNames, server?: string): AppRecord {
   const agents = old && Array.isArray(old.agents) ? old.agents.filter((a): a is string => typeof a === "string") : [];
   if (!agents.includes(agent)) agents.push(agent);
   const names = cleanDisplayNames(displayNames); // the latest start says what the app calls itself now
-  return { app, ...(names ? { displayNames: names } : {}), agents, firstSeen: typeof old?.firstSeen === "string" ? old.firstSeen : now, lastSeen: now };
+  const address = cleanServerUrl(server) ?? cleanServerUrl(old?.server); // a start without a server keeps what an earlier start recorded
+  return { app, ...(names ? { displayNames: names } : {}), agents, firstSeen: typeof old?.firstSeen === "string" ? old.firstSeen : now, lastSeen: now, ...(address ? { server: address } : {}) };
 }
 
 const APPS = "apps";
@@ -147,14 +170,14 @@ export class IndexedDbAppRecords implements AppRecords {
     this.#factory = factory;
   }
 
-  async record(app: string, agent: string, now: string, displayNames?: AppDisplayNames): Promise<void> {
+  async record(app: string, agent: string, now: string, displayNames?: AppDisplayNames, server?: string): Promise<void> {
     const db = await this.#open();
     // Read and write in one transaction, so two apps starting together never lose each other's agent.
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction([APPS], "readwrite");
       const store = tx.objectStore(APPS);
       const read = store.get(app);
-      read.onsuccess = () => { store.put(merged(read.result as AppRecord | undefined, app, agent, now, displayNames)); };
+      read.onsuccess = () => { store.put(merged(read.result as AppRecord | undefined, app, agent, now, displayNames, server)); };
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error("IndexedDB transaction failed."));
       tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted."));
@@ -175,12 +198,14 @@ export class IndexedDbAppRecords implements AppRecords {
       if (typeof r.app !== "string") continue;
       // A damaged record still names its app, with no agents.
       const displayNames = cleanDisplayNames(r.displayNames);
+      const server = cleanServerUrl(r.server);
       records.push({
         app: r.app,
         ...(displayNames ? { displayNames } : {}),
         agents: Array.isArray(r.agents) ? r.agents.filter((a): a is string => typeof a === "string") : [],
         firstSeen: typeof r.firstSeen === "string" ? r.firstSeen : "",
         lastSeen: typeof r.lastSeen === "string" ? r.lastSeen : "",
+        ...(server ? { server } : {}),
       });
     }
     return records;

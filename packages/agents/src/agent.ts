@@ -24,6 +24,8 @@ import {
 import type { PermissionMode } from "./approvals.js";
 import { type ApprovalStore, type StoredApproval } from "./approvalStore.js";
 import { ARGUMENTS_SHA256_FEATURE, AuditRetention, MemoryAuditLog, type AuditExportFormat, type AuditLog, type AuditVerification } from "./audit.js";
+import { pageLocalStorage } from "./userData.js";
+import { confirmIdentities, listIdentityEntries, removeIdentity, type IdentityContext, type MyDataIdentity } from "./myDataIdentities.js";
 import { DefaultStores, buildExport, deleteHostData, deleteUserDatabases, deleteUserLocalStorage, userDatabaseNames, type DataDeletion, type MyDataExport } from "./dataRights.js";
 import {
   IndexedDbAppRecords, MemoryAppRecords, appNameOf, cleanDisplayNames, listMyDataApps, planMyData,
@@ -1189,6 +1191,24 @@ export class FadenstackAgent implements AgentSwitch {
     return this.#myDataApps();
   }
 
+  /**
+   * The other identities of this browser profile that keep data in `scope`: the person's own AI, and accounts on servers (owner, 20 Nov
+   * 2026). "Remove my data" offers them, none ticked: the device cannot tell whether they are the same person. `thisApp`: those where this
+   * app ran; `allApps`: every one with data. The identity in use is not among them. A panel names each by `isOwnAi` or `server`, never
+   * by a user name or id (the object holds none). Where the browser cannot list its databases (`indexedDB.databases()`), none are found.
+   * .NET: `MyDataIdentitiesAsync`.
+   */
+  async myDataIdentities(scope: DataScope, signal?: AbortSignal): Promise<MyDataIdentity[]> {
+    await this.start(signal);
+    return (await listIdentityEntries(this.#identityContext(), scope)).map((e) => e.identity);
+  }
+
+  #identityContext(): IdentityContext {
+    const principal = this.profile.principal;
+    return { factory: globalThis.indexedDB, current: principal ? { tenantId: principal.tenantId, userId: principal.userId } : undefined,
+      thisApp: this.appName, thisAgent: this.slug, displayNames: this.appDisplayNames, storage: pageLocalStorage() };
+  }
+
   /** The app's name for the person's data: what the host described (`describeApp`), else the slug. .NET: `AppName`. */
   get appName(): string {
     return appNameOf(this.app?.name, this.slug);
@@ -1232,7 +1252,8 @@ export class FadenstackAgent implements AgentSwitch {
   async #recordApp(principal: AgentPrincipal | undefined): Promise<void> {
     if (!principal || (this.settings.sessions && this.settings.approvalStore)) return;
     try {
-      await this.#appRecords?.record(this.appName, this.slug, new Date(this.clock()).toISOString(), this.appDisplayNames);
+      // The server too, so another identity's "Remove my data" can name this one by its address (0.3.1); none for the own AI.
+      await this.#appRecords?.record(this.appName, this.slug, new Date(this.clock()).toISOString(), this.appDisplayNames, this.serverClient?.options.serverUrl?.toString());
     } catch {
       // inferred from its data instead
     }
@@ -1253,17 +1274,26 @@ export class FadenstackAgent implements AgentSwitch {
    * .NET: `DeleteMyDataAsync`.
    */
   async deleteMyData(options?: AbortSignal | MyDataOptions): Promise<DataDeletion> {
-    const { scope, signal } = myDataOptions(options);
+    const { scope, signal, alsoFor } = myDataOptions(options);
     await this.start(signal);
     const principal = this.profile.principal;
+    // Checked against the browser before anything goes: only identities a fresh listing holds, never the identity in use. TypeError otherwise.
+    const others = await confirmIdentities(this.#identityContext(), scope, alsoFor);
     const hostSessionStoreLeft = this.settings.sessions !== undefined;
     const hostApprovalStoreLeft = this.settings.approvalStore !== undefined;
     // The host's own data (`useHostData`) goes after the SDK's, whichever the scope, so a host's removal that fails never keeps the
     // SDK's data; it is counted with the SDK's own. .NET: the same order.
-    const result = async (storesCleared: number, extra: Pick<DataDeletion, "scope" | "otherApps" | "agentsKept">): Promise<DataDeletion> => ({
-      storesCleared: storesCleared + await deleteHostData(this.settings.hostData, scope, signal), hostSessionStoreLeft, hostApprovalStoreLeft, hostStoresLeft: hostSessionStoreLeft || hostApprovalStoreLeft,
-      scope: extra.scope, otherApps: extra.otherApps, sharedDataKept: extra.otherApps.length > 0, agentsKept: extra.agentsKept,
-    });
+    const result = async (storesCleared: number, extra: Pick<DataDeletion, "scope" | "otherApps" | "agentsKept">): Promise<DataDeletion> => {
+      // The ticked identities' data goes after the person's own and before the host's, which is told which went. .NET: the same order.
+      let ofOthers = 0;
+      for (const entry of others) ofOthers += await removeIdentity(this.#identityContext(), scope, entry);
+      return {
+        storesCleared: storesCleared + ofOthers + await deleteHostData(this.settings.hostData, scope, signal, undefined, undefined, others.map((e) => e.identity)),
+        hostSessionStoreLeft, hostApprovalStoreLeft, hostStoresLeft: hostSessionStoreLeft || hostApprovalStoreLeft,
+        scope: extra.scope, otherApps: extra.otherApps, sharedDataKept: extra.otherApps.length > 0, agentsKept: extra.agentsKept,
+        otherIdentitiesRemoved: others.length,
+      };
+    };
     if (scope === "allApps") return result(await this.#deleteEverything(principal, true), { scope, otherApps: [], agentsKept: [] });
     if (!principal) {
       return result(await this.#deleteOwn(this.#noUserPlan()) + await this.#deleteLog(undefined), { scope, otherApps: [], agentsKept: [] });
@@ -1394,9 +1424,9 @@ function manifestOutput(output: ToolOutput): NonNullable<ManifestTool["output"]>
 }
 
 /** Reads `exportMyData` and `deleteMyData`'s argument: an options object, or (as before 0.3.0) an `AbortSignal` alone. The default scope is this app's. */
-function myDataOptions(options: AbortSignal | MyDataOptions | undefined): { scope: DataScope; signal: AbortSignal | undefined } {
-  if (options === undefined) return { scope: "thisApp", signal: undefined };
-  if (typeof (options as AbortSignal).aborted === "boolean") return { scope: "thisApp", signal: options as AbortSignal };
+function myDataOptions(options: AbortSignal | MyDataOptions | undefined): { scope: DataScope; signal: AbortSignal | undefined; alsoFor: readonly MyDataIdentity[] } {
+  if (options === undefined) return { scope: "thisApp", signal: undefined, alsoFor: [] };
+  if (typeof (options as AbortSignal).aborted === "boolean") return { scope: "thisApp", signal: options as AbortSignal, alsoFor: [] };
   const given = options as MyDataOptions;
-  return { scope: given.scope === "allApps" ? "allApps" : "thisApp", signal: given.signal };
+  return { scope: given.scope === "allApps" ? "allApps" : "thisApp", signal: given.signal, alsoFor: given.alsoFor ?? [] };
 }

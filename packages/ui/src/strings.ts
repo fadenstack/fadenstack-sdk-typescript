@@ -988,6 +988,15 @@ export interface UiStrings {
   myDataRemovedKept(apps: string): string;
   myDataRemovedAgentsKept(agents: string): string;
   myDataRemovedAll: string;
+  /** The other identities of this device in the removal's confirmation (owner, 20 Nov 2026; .NET `MyDataOthersHeading` and the like). */
+  myDataOthersHeading: string;
+  myDataOthersIntro: string;
+  myDataOwnAi: string;
+  myDataEarlierServer: string;
+  myDataIdentityChats(count: string): string;
+  myDataIdentityChatsUsed(count: string, date: string): string;
+  myDataStays(names: string): string;
+  myDataRemovedOthers(count: string): string;
   myDataHostStoresLeft: string;
   myDataExportFailed: string;
   myDataRemoveFailed: string;
@@ -1938,6 +1947,14 @@ export const englishStrings: UiStrings = {
   myDataRemovedKept: (apps) => `Skills, MCP servers, keys and provenance records stayed, because they are also used by ${apps}.`,
   myDataRemovedAgentsKept: (agents) => `The chats and approvals of ${agents} stayed, because another app uses them too.`,
   myDataRemovedAll: "All your Fadenstack data in this browser was removed.",
+  myDataOthersHeading: "Your other connections on this device",
+  myDataOthersIntro: "Their data stays unless you tick them:",
+  myDataOwnAi: "Your own AI",
+  myDataEarlierServer: "An earlier server connection",
+  myDataIdentityChats: (count) => `Chats: ${count}`,
+  myDataIdentityChatsUsed: (count, date) => `Chats: ${count} · last used ${date}`,
+  myDataStays: (names) => `Stays on this device: ${names}.`,
+  myDataRemovedOthers: (count) => `Other connections removed: ${count}.`,
   myDataHostStoresLeft: "Data in stores your app keeps itself was not removed; the app has to remove that.",
   myDataExportFailed: "Your data could not be exported. Try again.",
   myDataRemoveFailed: "Your data could not be removed completely. Close other tabs of this app and try again.",

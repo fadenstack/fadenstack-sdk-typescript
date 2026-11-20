@@ -21,6 +21,7 @@ export {
 export {
   AgentTokenProvider,
   MemoryTokenStore,
+  forgetSignIn,
   StaticTokenProvider,
   loginWithPassword,
   readTokenSet,

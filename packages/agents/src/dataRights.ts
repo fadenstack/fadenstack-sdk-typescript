@@ -8,6 +8,7 @@ import { deleteDatabase, listsAgents, type StoreProblemHandler } from "./storeSu
 import type { TranscriptEntry } from "./transcript.js";
 import { readPersonalDatabases, type PersonalDatabases } from "./personalData.js";
 import type { DataScope, MyDataApp, MyDataPlan } from "./myData.js";
+import type { HostDataRemoval, MyDataIdentity } from "./myDataIdentities.js";
 import { deletePersonalLocalEntries, pageLocalStorage, personalLocalEntries, userStoreName, type StorePrincipal } from "./userData.js";
 
 /**
@@ -38,6 +39,8 @@ export interface DataDeletion {
   sharedDataKept: boolean;
   /** This app's agents whose data stayed because another app uses the same agent. */
   agentsKept: string[];
+  /** How many other identities' data the removal took as well: the ones the person ticked (`alsoFor`; `MyDataIdentity`); absent counts as none. 0.3.1. .NET: `OtherIdentitiesRemoved`. */
+  otherIdentitiesRemoved?: number;
 }
 
 /**
@@ -51,8 +54,13 @@ export interface HostData {
   indexedDb?: readonly string[];
   /** Prefixes of `localStorage` keys to delete; one count per key. */
   localStoragePrefixes?: readonly string[];
-  /** The host's own removal, for what the lists above cannot name: returns how many things it removed. Runs after the lists. */
-  remove?(scope: DataScope, signal?: AbortSignal): Promise<number>;
+  /**
+   * The host's own removal, for what the lists above cannot name: returns how many things it removed. Runs after the lists. `removal`
+   * (0.3.1) also says which other identities the person ticked, whose data the SDK removed (`otherIdentities`: none for a plain
+   * removal), so the host removes what it keeps for them (`forgetSignIn`); a callback written for two arguments works as before.
+   * .NET: `UseHostDataRemoval`.
+   */
+  remove?(scope: DataScope, signal?: AbortSignal, removal?: HostDataRemoval): Promise<number>;
 }
 
 /**
@@ -62,6 +70,7 @@ export interface HostData {
 export async function deleteHostData(
   host: HostData | undefined, scope: DataScope, signal?: AbortSignal,
   factory: IDBFactory | undefined = globalThis.indexedDB, storage: Storage | undefined = pageLocalStorage(),
+  otherIdentities: readonly MyDataIdentity[] = [],
 ): Promise<number> {
   if (!host) return 0;
   let removed = 0;
@@ -80,7 +89,7 @@ export async function deleteHostData(
       }
     }
   }
-  if (host.remove) removed += await host.remove(scope, signal);
+  if (host.remove) removed += await host.remove(scope, signal, { scope, otherIdentities: [...otherIdentities] });
   return removed;
 }
 
