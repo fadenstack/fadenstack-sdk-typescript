@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   CloudToolsStatus,
@@ -15,6 +15,8 @@ import {
 } from "@fadenstack/agents";
 
 import {
+  COPIED_MILLISECONDS,
+  MemoryClipboard,
   ImportSheetViewModel,
   PLAIN_HTTP_WARNING_VERSION,
   ServerSheetViewModel,
@@ -23,6 +25,7 @@ import {
   builtInStrings,
   englishStrings,
   germanStrings,
+  type Clipboard,
   type UiStrings,
 } from "../src/index.js";
 import { FakeCatalog, SECRET, cloudTool, refused, serverInfo, tool } from "./toolsFakes.js";
@@ -744,5 +747,97 @@ describe("the tab In this app and the server tab only when governed", () => {
     expect(vm.appTools[0]!.classLabel).toBe(germanStrings.approvalClass.read);
     expect(vm.appEmptyText).toBe(germanStrings.toolsAppNone);
     expect(germanStrings.toolsAppNone).not.toBe(englishStrings.toolsAppNone);
+  });
+});
+
+describe("Copy on a test's line", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  async function sheetWith(clipboard: Clipboard | undefined, catalog = new FakeCatalog()) {
+    const vm = new ToolsPageViewModel({ catalog, strings: () => englishStrings, clipboard });
+    vm.addServer();
+    const sheet = vm.sheet as ServerSheetViewModel;
+    sheet.label = "files";
+    sheet.url = "https://files.example.com/mcp";
+    return sheet;
+  }
+
+  it("copies the line and says Copied, on the sheet", async () => {
+    const clipboard = new MemoryClipboard();
+    const sheet = await sheetWith(clipboard);
+    expect(sheet.canCopyTest).toBe(false);
+    await sheet.test();
+    expect(sheet.canCopyTest).toBe(true);
+    await sheet.copyTest();
+    expect(clipboard.lastText).toBe("Started. Tools: echo");
+    expect(sheet.copyStatus).toBe(englishStrings.copied);
+  });
+
+  it("copies the line and says Copied, in a server's details", async () => {
+    const clipboard = new MemoryClipboard();
+    const catalog = new FakeCatalog([serverInfo("files")]);
+    const vm = new ToolsPageViewModel({ catalog, strings: () => englishStrings, clipboard });
+    await vm.open();
+    vm.servers[0]!.open();
+    const details = vm.details!;
+    expect(details.canCopyTest).toBe(false);
+    await details.test();
+    await details.copyTest();
+    expect(clipboard.lastText).toBe("Started. Tools: echo");
+    expect(details.copyStatus).toBe(englishStrings.copied);
+    await details.restart();
+    expect(details.copyStatus).toBe("");
+  });
+
+  it("takes Copied away after the time, and a second copy keeps its own time", async () => {
+    vi.useFakeTimers();
+    const sheet = await sheetWith(new MemoryClipboard());
+    await sheet.test();
+    await sheet.copyTest();
+    await vi.advanceTimersByTimeAsync(COPIED_MILLISECONDS - 1000);
+    await sheet.copyTest();
+    await vi.advanceTimersByTimeAsync(COPIED_MILLISECONDS - 1000);
+    expect(sheet.copyStatus).toBe(englishStrings.copied); // the first copy's time is over, the second one's is not
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sheet.copyStatus).toBe("");
+  });
+
+  it("clears Copied when a new line comes", async () => {
+    const sheet = await sheetWith(new MemoryClipboard());
+    await sheet.test();
+    await sheet.copyTest();
+    expect(sheet.copyStatus).toBe(englishStrings.copied);
+    const running = sheet.test();
+    expect(sheet.copyStatus).toBe("");
+    await running;
+  });
+
+  it("has no button and copies nothing without a clipboard", async () => {
+    const sheet = await sheetWith(undefined);
+    await sheet.test();
+    expect(sheet.hasTest).toBe(true);
+    expect(sheet.canCopyTest).toBe(false);
+    await sheet.copyTest();
+    expect(sheet.copyStatus).toBe("");
+  });
+
+  it("does not say Copied for an old line when a new line comes while the clipboard copies", async () => {
+    let done: () => void = () => {};
+    const slow: Clipboard = { setText: () => new Promise<void>((resolve) => { done = resolve; }) };
+    const sheet = await sheetWith(slow);
+    await sheet.test();
+    const copying = sheet.copyTest();
+    await sheet.test(); // a new line while the clipboard still takes the old one
+    done();
+    await copying;
+    expect(sheet.copyStatus).toBe("");
+  });
+
+  it("does not say Copied when the clipboard refuses", async () => {
+    const refusing: Clipboard = { setText: () => Promise.reject(new Error("denied")) };
+    const sheet = await sheetWith(refusing);
+    await sheet.test();
+    await sheet.copyTest();
+    expect(sheet.copyStatus).toBe("");
   });
 });

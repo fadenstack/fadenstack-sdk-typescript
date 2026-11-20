@@ -2860,6 +2860,35 @@
   width: 100%;
 }
 
+.fdn-wizard .fdn-tp-resultline {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.fdn-wizard .fdn-tp-resultline .fdn-tp-result {
+  flex: 1;
+  min-width: 0;
+}
+
+.fdn-wizard .fdn-tp-resultline .fdn-icon-button {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.fdn-wizard .fdn-tp-copied {
+  margin: 0;
+}
+
+/* Empty, the "Copied" status takes no room (no gap in the sheet) but stays a live region, so its text is announced when it comes. */
+.fdn-wizard .fdn-tp-copied:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 .fdn-wizard .fdn-tp-result {
   display: flex;
   align-items: flex-start;

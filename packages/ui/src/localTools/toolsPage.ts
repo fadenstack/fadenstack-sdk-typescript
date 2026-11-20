@@ -1,6 +1,7 @@
 import { CloudToolsStatus, ToolsPolicy, newServerDraft, type CloudToolsResult, type LocalToolsCatalog, type WebSearchSettings, type WebSearchStore } from "@fadenstack/agents";
 
 import { Observable } from "../observable.js";
+import type { Clipboard } from "../services.js";
 import { plain } from "../tools.js";
 import { englishStrings, type UiStrings } from "../strings.js";
 import type { ToolsHost } from "./contracts.js";
@@ -18,6 +19,8 @@ export interface ToolsPageOptions {
   strings?: () => UiStrings;
   /** The person's web search settings: with it "In this app" has a "Web search" row that opens the settings sheet; without it there is no row. */
   webSearch?: WebSearchStore;
+  /** The app's clipboard (.NET: `ToolsViewModel.Clipboard`): with it a test's line on the sheet and in a server's details has a Copy button; without one there is none. */
+  clipboard?: Clipboard;
 }
 
 /** The add or edit sheet, the import sheet, or the web search settings sheet. */
@@ -81,8 +84,12 @@ export class ToolsPageViewModel extends Observable implements ToolsHost {
   #sheet: ToolsSheet | undefined;
   #disposed = false;
 
+  /** The app's clipboard, or undefined: the sheets and details copy a test's line through it. */
+  readonly clipboard: Clipboard | undefined;
+
   constructor(options: ToolsPageOptions) {
     super();
+    this.clipboard = options.clipboard;
     this.catalog = options.catalog;
     this.#strings = options.strings ?? (() => englishStrings);
     this.#stop = this.catalog.onChanged(() => {

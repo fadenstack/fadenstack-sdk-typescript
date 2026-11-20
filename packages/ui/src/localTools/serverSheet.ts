@@ -3,6 +3,7 @@ import { ServerProblem, TestOutcome, clearServerSecrets, type SecretPairDraft, t
 import { Observable } from "../observable.js";
 import type { UiStrings } from "../strings.js";
 import type { ToolsHost } from "./contracts.js";
+import { LineCopier } from "./lineCopier.js";
 import { refusalText } from "./serverCards.js";
 
 /** What is wrong with a draft, in the person's language. */
@@ -134,6 +135,8 @@ export class ServerSheetViewModel extends Observable {
   #headers: SecretRowViewModel[] = [];
   #error = "";
   #test = "";
+  #copied = "";
+  readonly #copier = new LineCopier();
   #busy = false;
   #disposed = false;
 
@@ -243,6 +246,34 @@ export class ServerSheetViewModel extends Observable {
     return this.#busy;
   }
 
+  /** There is a test line and the app gave the page a clipboard: the line has a Copy button. */
+  get canCopyTest(): boolean {
+    return this.#test !== "" && this.#page.clipboard !== undefined;
+  }
+
+  /** "Copied" for a few seconds after the line is copied, else empty. */
+  get copyStatus(): string {
+    return this.#copied;
+  }
+
+  /** Puts the test line on the clipboard and says "Copied"; does nothing without a line and a clipboard, and says nothing if the clipboard refuses. */
+  async copyTest(): Promise<void> {
+    const clipboard = this.#page.clipboard;
+    if (!this.canCopyTest || !clipboard) return;
+    await this.#copier.copy(clipboard, this.#test, this.strings.copied, this.#setCopied);
+  }
+
+  readonly #setCopied = (text: string): void => {
+    this.#copied = text;
+    this.notify();
+  };
+
+  /** A new test line: "Copied" was about the old one. */
+  #setTest(text: string): void {
+    this.#test = text;
+    this.#copier.forget((s) => { this.#copied = s; });
+  }
+
   /** The paste-import sheet instead (the link at the foot of the sheet). */
   importMore(): void {
     this.#page.importServers();
@@ -303,12 +334,12 @@ export class ServerSheetViewModel extends Observable {
     const draft = this.#draft();
     if (!draft) return;
     this.#busy = true;
-    this.#test = this.strings.toolsTestRunning;
+    this.#setTest(this.strings.toolsTestRunning);
     this.notify();
     try {
-      this.#test = testLine(this.strings, await this.#page.catalog.test(draft, this.#original));
+      this.#setTest(testLine(this.strings, await this.#page.catalog.test(draft, this.#original)));
     } catch {
-      this.#test = this.strings.toolsTestFailed(this.strings.toolsReasonUnknown);
+      this.#setTest(this.strings.toolsTestFailed(this.strings.toolsReasonUnknown));
     } finally {
       clearServerSecrets(draft);
       this.#busy = false;
@@ -324,6 +355,7 @@ export class ServerSheetViewModel extends Observable {
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
+    this.#copier.dispose();
     for (const row of this.#headers) row.forget();
   }
 }

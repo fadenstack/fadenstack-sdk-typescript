@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LocalServerState } from "@fadenstack/agents";
-import { ServerSheetViewModel, englishStrings, germanStrings, type UiStrings } from "@fadenstack/ui";
+import { MemoryClipboard, ServerSheetViewModel, ToolsPageViewModel, englishStrings, germanStrings, type UiStrings } from "@fadenstack/ui";
 import { ToolsPage } from "@fadenstack/ui-react";
 
 import { FakeCatalog, SECRET, serverInfo } from "../../ui/test/toolsFakes.js";
@@ -246,5 +246,43 @@ describe("the tab In this app and the server tab", () => {
     cleanup();
     drawn(() => undefined);
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["In this app · 0", "On this computer · 1", expect.stringContaining("On your server")]);
+  });
+});
+
+describe("Copy on a test's line", () => {
+  async function sheetPage(strings: UiStrings, clipboard: MemoryClipboard | undefined) {
+    const h = new ToolsHarness(strings);
+    harnesses.push(h);
+    const tools = new ToolsPageViewModel({ catalog: h.catalog, strings: () => strings, clipboard });
+    await tools.open();
+    tools.addServer();
+    return tools;
+  }
+
+  it.each([["en", englishStrings], ["de", germanStrings]] as const)("has a Copy button that copies and says Copied (%s)", async (_l, strings) => {
+    const clipboard = new MemoryClipboard();
+    const tools = await sheetPage(strings, clipboard);
+    render(<ToolsPage tools={tools} />);
+    expect(screen.queryByRole("button", { name: strings.copy })).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: strings.toolsTestButton })); });
+    await settle();
+    const button = screen.getByRole("button", { name: strings.copy });
+    expect(button.getAttribute("title")).toBe(strings.copy);
+    expect(button.textContent!.trim()).toBe("");
+    await act(async () => { fireEvent.click(button); });
+    await settle();
+    expect(clipboard.lastText).toBe(tools.sheet instanceof ServerSheetViewModel ? tools.sheet.testText : "");
+    expect(clipboard.lastText).not.toBe("");
+    const status = screen.getAllByRole("status").find((n) => n.textContent === strings.copied);
+    expect(status).toBeTruthy();
+  });
+
+  it("has no button without a clipboard", async () => {
+    const tools = await sheetPage(englishStrings, undefined);
+    render(<ToolsPage tools={tools} />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: englishStrings.toolsTestButton })); });
+    await settle();
+    expect(tools.sheet instanceof ServerSheetViewModel && tools.sheet.hasTest).toBe(true);
+    expect(screen.queryByRole("button", { name: englishStrings.copy })).toBeNull();
   });
 });

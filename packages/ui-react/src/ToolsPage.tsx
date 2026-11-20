@@ -323,7 +323,18 @@ function Details({ details: model }: { details: ServerDetailsViewModel }): React
         </div>
       )}
 
-      {details.hasTest && <p className="fdn-tp-result" role="status" dir="auto">{details.testText}</p>}
+      {details.hasTest && (
+        <div className="fdn-tp-resultline">
+          <p className="fdn-tp-result" role="status" dir="auto">{details.testText}</p>
+          {details.canCopyTest && (
+            <button type="button" className="fdn-icon-button fdn-small" title={s.copy} aria-label={s.copy} onClick={() => void details.copyTest()}>
+              <Icon name="copy" size={14} />
+            </button>
+          )}
+        </div>
+      )}
+      {/* Always there, only its text comes and goes, so a screen reader says "Copied" (WCAG 4.1.3; as Stop everything's line). */}
+      <p className="fdn-tp-copied" role="status" dir="auto">{details.copyStatus}</p>
       {details.isConfirmingRemove ? (
         <div className="fdn-card fdn-skills-ask" role="group" aria-labelledby={`${id}-remove`}>
           <h3 id={`${id}-remove`} role="alert" dir="auto">{details.removeConfirmText}</h3>
@@ -420,7 +431,18 @@ function ServerSheet({ sheet: model }: { sheet: ServerSheetViewModel }): ReactEl
       </div>
 
       {sheet.hasError && <Alert>{sheet.errorText}</Alert>}
-      {sheet.hasTest && <p className="fdn-tp-result" role="status" dir="auto">{sheet.testText}</p>}
+      {sheet.hasTest && (
+        <div className="fdn-tp-resultline">
+          <p className="fdn-tp-result" role="status" dir="auto">{sheet.testText}</p>
+          {sheet.canCopyTest && (
+            <button type="button" className="fdn-icon-button fdn-small" title={s.copy} aria-label={s.copy} onClick={() => void sheet.copyTest()}>
+              <Icon name="copy" size={14} />
+            </button>
+          )}
+        </div>
+      )}
+      {/* Always there, only its text comes and goes, so a screen reader says "Copied" (WCAG 4.1.3; as Stop everything's line). */}
+      <p className="fdn-tp-copied" role="status" dir="auto">{sheet.copyStatus}</p>
       <Actions>
         <Button primary submit disabled={sheet.isBusy}>{sheet.primaryText}</Button>
         <Button disabled={sheet.isBusy} onClick={() => void sheet.test()}>{s.toolsTestButton}</Button>

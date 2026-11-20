@@ -10,6 +10,7 @@ import { computed, nextTick, ref, useId, watch } from "vue";
 import type { ServerDetailsViewModel } from "@fadenstack/ui";
 
 import { useViewModel } from "./composables.js";
+import Icon from "./Icon.vue";
 import ToolsToolRow from "./ToolsToolRow.vue";
 
 const props = defineProps<{ details: ServerDetailsViewModel }>();
@@ -95,7 +96,14 @@ function plainHttp(e: Event): void {
       </div>
     </div>
 
-    <p v-if="details.hasTest" class="fdn-tp-result" role="status" dir="auto">{{ details.testText }}</p>
+    <div v-if="details.hasTest" class="fdn-tp-resultline">
+      <p class="fdn-tp-result" role="status" dir="auto">{{ details.testText }}</p>
+      <button v-if="details.canCopyTest" type="button" class="fdn-icon-button fdn-small" :title="s.copy" :aria-label="s.copy" @click="details.copyTest()">
+        <Icon name="copy" :size="14" />
+      </button>
+    </div>
+    <!-- Always there, only its text comes and goes, so a screen reader says "Copied" (WCAG 4.1.3; as Stop everything's line). -->
+    <p class="fdn-tp-copied" role="status" dir="auto">{{ details.copyStatus }}</p>
     <div v-if="details.isConfirmingRemove" class="fdn-card fdn-skills-ask" role="group" :aria-labelledby="`${id}-remove`">
       <h3 :id="`${id}-remove`" role="alert" dir="auto">{{ details.removeConfirmText }}</h3>
       <div class="fdn-wizard-actions">

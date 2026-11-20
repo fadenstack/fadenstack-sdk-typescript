@@ -9,6 +9,7 @@ import { computed, useId } from "vue";
 import type { ServerSheetViewModel } from "@fadenstack/ui";
 
 import { useViewModel } from "./composables.js";
+import Icon from "./Icon.vue";
 import ToolsHeaderRow from "./ToolsHeaderRow.vue";
 
 const props = defineProps<{ sheet: ServerSheetViewModel }>();
@@ -52,7 +53,14 @@ const id = useId();
     </div>
 
     <p v-if="sheet.hasError" class="fdn-wizard-error" role="alert" dir="auto">{{ sheet.errorText }}</p>
-    <p v-if="sheet.hasTest" class="fdn-tp-result" role="status" dir="auto">{{ sheet.testText }}</p>
+    <div v-if="sheet.hasTest" class="fdn-tp-resultline">
+      <p class="fdn-tp-result" role="status" dir="auto">{{ sheet.testText }}</p>
+      <button v-if="sheet.canCopyTest" type="button" class="fdn-icon-button fdn-small" :title="s.copy" :aria-label="s.copy" @click="sheet.copyTest()">
+        <Icon name="copy" :size="14" />
+      </button>
+    </div>
+    <!-- Always there, only its text comes and goes, so a screen reader says "Copied" (WCAG 4.1.3; as Stop everything's line). -->
+    <p class="fdn-tp-copied" role="status" dir="auto">{{ sheet.copyStatus }}</p>
     <div class="fdn-wizard-actions">
       <button type="submit" class="fdn-button fdn-primary" :disabled="sheet.isBusy" dir="auto">{{ sheet.primaryText }}</button>
       <button type="button" class="fdn-button" :disabled="sheet.isBusy" dir="auto" @click="sheet.test()">{{ s.toolsTestButton }}</button>

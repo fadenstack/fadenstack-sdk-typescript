@@ -4,6 +4,7 @@ import { Observable } from "../observable.js";
 import { PLAIN_HTTP_WARNING_VERSION, type UiStrings } from "../strings.js";
 import { containsText, type ToolsHost } from "./contracts.js";
 import type { LocalServerViewModel } from "./serverCards.js";
+import { LineCopier } from "./lineCopier.js";
 import { problemText, testLine } from "./serverSheet.js";
 
 /** One choice of a tool's raise picker: none, read or write. */
@@ -168,6 +169,8 @@ export class ServerDetailsViewModel extends Observable {
   #warningOpen = false;
   #plainHttpError = "";
   #testText = "";
+  #copied = "";
+  readonly #copier = new LineCopier();
   #busy = false;
   #confirmingRemove = false;
 
@@ -236,6 +239,34 @@ export class ServerDetailsViewModel extends Observable {
 
   get hasTest(): boolean {
     return this.#testText !== "";
+  }
+
+  /** There is a test line and the app gave the page a clipboard: the line has a Copy button. */
+  get canCopyTest(): boolean {
+    return this.#testText !== "" && this.#page.clipboard !== undefined;
+  }
+
+  /** "Copied" for a few seconds after the line is copied, else empty. */
+  get copyStatus(): string {
+    return this.#copied;
+  }
+
+  /** Puts the test line on the clipboard and says "Copied"; does nothing without a line and a clipboard, and says nothing if the clipboard refuses. */
+  async copyTest(): Promise<void> {
+    const clipboard = this.#page.clipboard;
+    if (!this.canCopyTest || !clipboard) return;
+    await this.#copier.copy(clipboard, this.#testText, this.strings.copied, this.#setCopied);
+  }
+
+  readonly #setCopied = (text: string): void => {
+    this.#copied = text;
+    this.notify();
+  };
+
+  /** A new test line: "Copied" was about the old one. */
+  #setTest(text: string): void {
+    this.#testText = text;
+    this.#copier.forget((s) => { this.#copied = s; });
   }
 
   get isBusy(): boolean {
@@ -391,12 +422,12 @@ export class ServerDetailsViewModel extends Observable {
     const draft = await this.#page.catalog.getDraft(this.label);
     if (!draft) return;
     this.#busy = true;
-    this.#testText = this.strings.toolsTestRunning;
+    this.#setTest(this.strings.toolsTestRunning);
     this.notify();
     try {
-      this.#testText = testLine(this.strings, await this.#page.catalog.test(draft, this.label));
+      this.#setTest(testLine(this.strings, await this.#page.catalog.test(draft, this.label)));
     } catch {
-      this.#testText = this.strings.toolsTestFailed(this.strings.toolsReasonUnknown);
+      this.#setTest(this.strings.toolsTestFailed(this.strings.toolsReasonUnknown));
     } finally {
       this.#busy = false;
     }
@@ -408,9 +439,9 @@ export class ServerDetailsViewModel extends Observable {
     this.notify();
     try {
       await this.#page.catalog.restart(this.label);
-      this.#testText = this.strings.toolsRestartedLine;
+      this.#setTest(this.strings.toolsRestartedLine);
     } catch {
-      this.#testText = this.strings.toolsTestFailed(this.strings.toolsReasonUnknown);
+      this.#setTest(this.strings.toolsTestFailed(this.strings.toolsReasonUnknown));
     } finally {
       this.#busy = false;
     }

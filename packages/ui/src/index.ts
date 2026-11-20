@@ -264,3 +264,4 @@ export { SecretRowViewModel, ServerSheetViewModel, problemText, testLine } from 
 export { ImportRowViewModel, ImportSheetViewModel, type SkippedRowViewModel } from "./localTools/importSheet.js";
 export { WebSearchSettingsViewModel, webSearchStateText, type WebSearchChoice, type WebSearchSettingsOptions } from "./localTools/webSearchSettings.js";
 export { containsText, type ToolsHost } from "./localTools/contracts.js";
+export { COPIED_MILLISECONDS, LineCopier } from "./localTools/lineCopier.js";

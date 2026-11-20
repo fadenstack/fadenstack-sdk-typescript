@@ -1,5 +1,6 @@
 import type { LocalToolsCatalog } from "@fadenstack/agents";
 
+import type { Clipboard } from "../services.js";
 import type { UiStrings } from "../strings.js";
 
 // The Tools view's view models (sdk/51 F05). .NET: Fadenstack.UI.Tools. They are built on `LocalToolsCatalog` (`@fadenstack/agents`, which
@@ -13,6 +14,8 @@ export interface ToolsHost {
   readonly strings: UiStrings;
   /** Plain http on the local network is permitted here (the profile and this computer's policy): the switch is offered. */
   readonly plainHttpPermitted: boolean;
+  /** The app's clipboard; without one a test's line has no Copy button. */
+  readonly clipboard: Clipboard | undefined;
   /** Reads the catalog again and brings the bar and the lists up to date in place. */
   refresh(): void;
   /** Runs a catalog call; one that rejects is not an unhandled rejection, and the page reads the catalog again so nothing shows a change that did not happen. */
