@@ -70,16 +70,59 @@ describe("the page", () => {
     expect(vm.bannerText).toBe("This assistant may not use MCP servers on this computer.");
   });
 
-  it("counts the tools on the tabs, switches tabs, and shows Add on the computer's tab only", async () => {
+  it("counts the tools on the toggles, switches places, and keeps the add area to home", async () => {
     const catalog = new FakeCatalog([serverInfo("a", { tools: [tool("x"), tool("y")] }), serverInfo("b")]);
     catalog.cloud = { status: CloudToolsStatus.Listed, tools: [cloudTool("find", "crm"), cloudTool("save", "crm")] };
     const vm = page(catalog);
     await vm.open();
     expect(vm.localTabText).toBe("On this computer · 3");
     expect(vm.serverTabText).toBe("On your server · 2");
-    expect(vm.showsAddButton).toBe(true);
+    expect(vm).toMatchObject({ appCount: 0, localCount: 3, serverCount: 2, showsAddArea: true, isFiltered: false });
     vm.selectTab("server");
-    expect(vm).toMatchObject({ showsServer: true, showsAddButton: false, showsLocalChip: false });
+    expect(vm).toMatchObject({ showsServer: true, showsAddArea: false, showsLocalChip: false, isFiltered: true });
+  });
+
+  it("starts at home with no place pressed; a toggle picks its place, pressed again lets go, and Show all goes home", async () => {
+    const catalog = new FakeCatalog([serverInfo("a"), serverInfo("b")]);
+    const vm = page(catalog);
+    await vm.open();
+    expect(vm).toMatchObject({ isFiltered: false, tab: "computer", showsAddArea: true });
+    expect(["app", "computer", "server"].map((x) => vm.isPicked(x as "app"))).toEqual([false, false, false]);
+
+    vm.togglePlace("app");
+    expect(vm).toMatchObject({ tab: "app", isFiltered: true, showsAddArea: false });
+    expect(vm.isPicked("app")).toBe(true);
+    vm.togglePlace("computer"); // another toggle moves the pick
+    expect(vm.isPicked("app")).toBe(false);
+    expect(vm.isPicked("computer")).toBe(true);
+    expect(vm.showsAddArea).toBe(false); // the computer's own pick is a filter, although its list is the home list
+    vm.togglePlace("computer"); // pressed again lets go
+    expect(vm).toMatchObject({ isFiltered: false, showsAddArea: true });
+
+    vm.togglePlace("app");
+    vm.filter = "a";
+    vm.showAll();
+    expect(vm).toMatchObject({ filter: "", tab: "computer", isFiltered: false, showsAddArea: true });
+    expect(vm.servers).toHaveLength(2);
+  });
+
+  it("is filtered by a search alone, but not by blanks, and with no servers the empty card replaces the add area", () => {
+    const vm = page(new FakeCatalog([serverInfo("a")]));
+    vm.filter = "  ";
+    expect(vm.isFiltered).toBe(false);
+    vm.filter = "a";
+    expect(vm).toMatchObject({ isFiltered: true, showsAddArea: false });
+    const empty = page(new FakeCatalog());
+    expect(empty).toMatchObject({ showsEmpty: true, showsAddArea: false, isFiltered: false });
+  });
+
+  it("refuses the server toggle without a server tab and has the text of Show all", () => {
+    const catalog = new FakeCatalog([serverInfo("a")]);
+    catalog.governed = false;
+    const vm = page(catalog);
+    vm.togglePlace("server");
+    expect(vm).toMatchObject({ tab: "computer", isFiltered: false });
+    expect(englishStrings.toolsShowAll).toBe("Show all");
   });
 
   it("shows the empty state, the filter's no-match line, and the list note", () => {
@@ -699,7 +742,7 @@ describe("the tab In this app and the server tab only when governed", () => {
     const vm = page(new FakeCatalog());
     expect(vm).toMatchObject({ showsAppEmpty: true, appTabText: "In this app · 0", appEmptyText: "This app gives the assistant no tools of its own." });
     vm.selectTab("app");
-    expect(vm).toMatchObject({ showsApp: true, showsAddButton: false, showsLocalChip: false });
+    expect(vm).toMatchObject({ showsApp: true, showsAddArea: false, showsLocalChip: false });
   });
 
   it("has no server tab in standalone, never loads the cloud tools, and refuses to select it", async () => {

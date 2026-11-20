@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
- * The Tools view (sdk/51 F05) in the wizard's column: a header, the policy, the tabs "On this computer" and "On your server", a filter
+ * The Tools view (sdk/51 F05) in the wizard's column: one bar row (the filter, the place toggles "In this app", "On this computer" and "On your server" with their counts, the policy as a shield, and Show all while filtered)
  * and Add; the person's MCP servers as cards (a card's name opens its details, with the trust mark, each tool's class and the
  * plain-http switch under Advanced); the add and edit sheet and the paste-import sheet in place of the list; the organisation's tools
  * by server, read only. A header value is a password box that is cleared when the sheet is saved or closed; a saved one shows as dots
  * and Replace. Turning the plain-http switch on opens a warning that takes the focus on its Confirm. Esc closes the top layer.
  * Parity with `@fadenstack/ui-react`'s `ToolsPage`.
  */
-import { computed, nextTick, ref, useId } from "vue";
+import { computed, ref, useId } from "vue";
 
 import { ImportSheetViewModel, ServerSheetViewModel, WebSearchSettingsViewModel, type ToolsPageViewModel } from "@fadenstack/ui";
 
@@ -50,15 +50,6 @@ function onKeyDown(e: KeyboardEvent): void {
   e.stopPropagation();
 }
 
-function tabKeys(e: KeyboardEvent): void {
-  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-  const tabs = vm.value.tabs;
-  const step = (e.key === "ArrowLeft") !== (s.value.direction === "rtl") ? -1 : 1;
-  const to = tabs[Math.min(tabs.length - 1, Math.max(0, tabs.indexOf(vm.value.tab) + step))]!;
-  vm.value.selectTab(to);
-  e.preventDefault();
-  void nextTick(() => document.getElementById(`${id}-${to}-tab`)?.focus());
-}
 </script>
 
 <template>
@@ -74,24 +65,32 @@ function tabKeys(e: KeyboardEvent): void {
       <template v-if="vm.showsLists">
         <p v-if="vm.showsBanner" class="fdn-wizard-note" role="status" dir="auto">{{ vm.bannerText }}</p>
         <div class="fdn-tp-bar">
-          <div class="fdn-tp-tabs" role="tablist" :aria-label="s.toolsTitle" @keydown="tabKeys">
-            <button :id="`${id}-app-tab`" type="button" role="tab" class="fdn-tp-tab" :aria-selected="vm.showsApp" :aria-controls="`${id}-app`"
-              :tabindex="vm.showsApp ? 0 : -1" dir="auto" @click="vm.selectTab('app')">{{ vm.appTabText }}</button>
-            <button :id="`${id}-computer-tab`" type="button" role="tab" class="fdn-tp-tab" :aria-selected="vm.showsLocal" :aria-controls="`${id}-computer`"
-              :tabindex="vm.showsLocal ? 0 : -1" dir="auto" @click="vm.selectTab('computer')">{{ vm.localTabText }}</button>
-            <button v-if="vm.showsServerTab" :id="`${id}-server-tab`" type="button" role="tab" class="fdn-tp-tab" :aria-selected="vm.showsServer" :aria-controls="`${id}-server`"
-              :tabindex="vm.showsServer ? 0 : -1" dir="auto" @click="vm.selectTab('server')">{{ vm.serverTabText }}</button>
+          <div class="fdn-wizard-field fdn-tp-filter">
+            <input type="text" :aria-label="s.toolsFilterPlaceholder" :placeholder="s.toolsFilterPlaceholder" autocomplete="off" :value="vm.filter" dir="auto"
+              @input="vm.filter = ($event.target as HTMLInputElement).value">
           </div>
-          <span v-if="vm.showsLocalChip" class="fdn-badge fdn-tp-policy" :class="{ 'fdn-tp-policy-warning': vm.policyIsWarning }" :title="vm.policyTip" dir="auto">
-            <Icon :name="vm.policyIsWarning ? 'warning' : 'check'" :size="12" />{{ vm.policyText }}
+          <div class="fdn-tp-toggles" role="group" :aria-label="s.toolsTitle">
+            <button :id="`${id}-app-tab`" type="button" class="fdn-tp-toggle" :aria-pressed="vm.isPicked('app')" :aria-label="vm.appTabText" :title="vm.appTabText"
+              @click="vm.togglePlace('app')">
+              <Icon name="widgets" :size="18" /><span class="fdn-tp-count" aria-hidden="true">{{ vm.appCount }}</span>
+            </button>
+            <button :id="`${id}-computer-tab`" type="button" class="fdn-tp-toggle" :aria-pressed="vm.isPicked('computer')" :aria-label="vm.localTabText" :title="vm.localTabText"
+              @click="vm.togglePlace('computer')">
+              <Icon name="computer" :size="18" /><span class="fdn-tp-count" aria-hidden="true">{{ vm.localCount }}</span>
+            </button>
+            <button v-if="vm.showsServerTab" :id="`${id}-server-tab`" type="button" class="fdn-tp-toggle" :aria-pressed="vm.isPicked('server')" :aria-label="vm.serverTabText"
+              :title="vm.serverTabText" @click="vm.togglePlace('server')">
+              <Icon name="cloud" :size="18" /><span class="fdn-tp-count" aria-hidden="true">{{ vm.serverCount }}</span>
+            </button>
+          </div>
+          <span v-if="vm.showsLocalChip" class="fdn-tp-shield" :class="{ 'fdn-tp-policy-warning': vm.policyIsWarning }" role="img" :title="vm.policyTip" :aria-label="vm.policyTip">
+            <Icon :name="vm.policyIsWarning ? 'warning' : 'shield'" :size="16" />
           </span>
+          <button v-if="vm.isFiltered" type="button" class="fdn-icon-button" :title="s.toolsShowAll" :aria-label="s.toolsShowAll" @click="vm.showAll()">
+            <Icon name="showAll" :size="16" />
+          </button>
         </div>
-        <div class="fdn-wizard-field fdn-tp-filter">
-          <input type="text" :aria-label="s.toolsFilterPlaceholder" :placeholder="s.toolsFilterPlaceholder" autocomplete="off" :value="vm.filter" dir="auto"
-            @input="vm.filter = ($event.target as HTMLInputElement).value">
-        </div>
-
-        <div v-if="vm.showsApp" :id="`${id}-app`" class="fdn-tp-section" role="tabpanel" :aria-labelledby="`${id}-app-tab`">
+        <div v-if="vm.showsApp" :id="`${id}-app`" class="fdn-tp-section" role="region" :aria-labelledby="`${id}-app-tab`">
           <p v-if="vm.showsAppEmpty" class="fdn-muted" role="status" dir="auto">{{ vm.appEmptyText }}</p>
           <p v-if="vm.showsAppNoMatch" class="fdn-muted" role="status" dir="auto">{{ vm.appNoMatchText }}</p>
           <section v-if="vm.hasWebSearch" class="fdn-card" :aria-label="vm.webSearchName">
@@ -119,25 +118,31 @@ function tabKeys(e: KeyboardEvent): void {
           </section>
         </div>
 
-        <div v-else-if="vm.showsLocal" :id="`${id}-computer`" class="fdn-tp-section" role="tabpanel" :aria-labelledby="`${id}-computer-tab`">
+        <div v-else-if="vm.showsLocal" :id="`${id}-computer`" class="fdn-tp-section" role="region" :aria-labelledby="`${id}-computer-tab`">
           <h3 dir="auto">{{ s.toolsSectionServers }}</h3>
           <p class="fdn-muted" dir="auto">{{ s.toolsSectionServersHelp }}</p>
           <p v-if="vm.hasListNote" class="fdn-wizard-note" role="status" dir="auto">{{ vm.listNote }}</p>
-          <div class="fdn-wizard-actions">
-            <button type="button" class="fdn-button fdn-primary" dir="auto" @click="vm.addServer()"><Icon name="plus" :size="14" /> {{ s.toolsAddServer }}</button>
-            <button type="button" class="fdn-button fdn-quiet" dir="auto" @click="vm.importServers()">{{ s.toolsPasteMore }}</button>
-          </div>
           <div v-if="vm.showsEmpty" class="fdn-card fdn-tp-empty">
             <h3 dir="auto">{{ s.toolsEmptyTitle }}</h3>
             <p dir="auto">{{ s.toolsEmptyText }}</p>
+            <div class="fdn-wizard-actions">
+              <button type="button" class="fdn-button fdn-primary" dir="auto" @click="vm.addServer()"><Icon name="plus" :size="14" /> {{ s.toolsAddServer }}</button>
+              <button type="button" class="fdn-button fdn-quiet" dir="auto" @click="vm.importServers()">{{ s.toolsPasteMore }}</button>
+            </div>
           </div>
           <p v-if="vm.showsNoMatch" class="fdn-muted" role="status" dir="auto">{{ s.toolsNoToolsMatch }}</p>
           <ul v-if="vm.servers.length > 0" class="fdn-skills-list">
             <ToolsServerCard v-for="server in vm.servers" :key="server.label" :server="server" />
           </ul>
+          <div v-if="vm.showsAddArea" class="fdn-tp-add-area">
+            <div class="fdn-wizard-actions">
+              <button type="button" class="fdn-button fdn-primary" dir="auto" @click="vm.addServer()"><Icon name="plus" :size="14" /> {{ s.toolsAddServer }}</button>
+              <button type="button" class="fdn-button fdn-quiet" dir="auto" @click="vm.importServers()">{{ s.toolsPasteMore }}</button>
+            </div>
+          </div>
         </div>
 
-        <div v-else :id="`${id}-server`" class="fdn-tp-section" role="tabpanel" :aria-labelledby="`${id}-server-tab`">
+        <div v-else :id="`${id}-server`" class="fdn-tp-section" role="region" :aria-labelledby="`${id}-server-tab`">
           <p class="fdn-muted" dir="auto">{{ s.toolsCloudIntro }}</p>
           <p v-if="vm.isLoadingCloud" class="fdn-wizard-busy" role="status" dir="auto"><Spinner /><span>{{ s.toolsLoading }}</span></p>
           <p v-if="vm.hasCloudMessage" class="fdn-muted" role="status" dir="auto">{{ vm.cloudMessage }}</p>

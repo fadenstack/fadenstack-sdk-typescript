@@ -55,15 +55,23 @@ describe("every state renders", () => {
   });
 });
 
-describe("the tabs and the cards", () => {
-  it("switches between the tabs, with the arrow keys too, and filters", async () => {
+describe("the place toggles and the cards", () => {
+  it("presses a place, lets go when pressed again, goes home with Show all, and filters", async () => {
     const { tools } = await at("cloud");
     tools.selectTab("computer");
     render(<ToolsPage tools={tools} />);
-    const local = screen.getByRole("tab", { name: /On this computer/ });
-    expect(local.getAttribute("aria-selected")).toBe("true");
-    fireEvent.keyDown(local, { key: "ArrowRight" });
+    const local = screen.getByRole("button", { name: /On this computer/ });
+    expect(local.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: englishStrings.toolsShowAll })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /On your server/ }));
     expect(tools.showsServer).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /On your server/ })); // pressed again lets go
+    expect(tools.isFiltered).toBe(false);
+    expect(screen.queryByRole("button", { name: englishStrings.toolsShowAll })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /On your server/ }));
+    fireEvent.click(screen.getByRole("button", { name: englishStrings.toolsShowAll }));
+    expect(tools).toMatchObject({ isFiltered: false, tab: "computer" });
+    fireEvent.click(screen.getByRole("button", { name: /On your server/ }));
     fireEvent.change(screen.getByRole("textbox", { name: englishStrings.toolsFilterPlaceholder }), { target: { value: "search" } });
     expect(tools.cloudGroups.map((g) => g.server)).toEqual(["wiki"]);
   });
@@ -226,10 +234,12 @@ describe("the tab In this app and the server tab", () => {
     return { h, ...render(<ToolsPage tools={h.page} />) };
   }
 
+  const toggles = () => screen.getAllByRole("button").filter((b) => b.classList.contains("fdn-tp-toggle")).map((b) => b.getAttribute("aria-label"));
+
   it("draws the app's tools with their class and the empty line", () => {
     const { h } = drawn((c) => { c.appTools = [{ name: "read_page", description: "Reads the page", toolClass: "read" }]; });
     act(() => h.page.selectTab("app"));
-    expect(screen.getByRole("tab", { name: "In this app · 1" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("button", { name: "In this app · 1" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("read_page")).toBeTruthy();
     expect(screen.getByText("Reads the page")).toBeTruthy();
     expect(screen.getByText(englishStrings.approvalClass.read)).toBeTruthy();
@@ -241,11 +251,11 @@ describe("the tab In this app and the server tab", () => {
 
   it("shows no server tab in standalone and has it when governed, in order", () => {
     const standalone = drawn((c) => { c.governed = false; });
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["In this app · 0", "On this computer · 1"]);
+    expect(toggles()).toEqual(["In this app · 0", "On this computer · 1"]);
     expect(standalone.h.catalog.cloudCalls).toBe(0);
     cleanup();
     drawn(() => undefined);
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["In this app · 0", "On this computer · 1", expect.stringContaining("On your server")]);
+    expect(toggles()).toEqual(["In this app · 0", "On this computer · 1", expect.stringContaining("On your server")]);
   });
 });
 

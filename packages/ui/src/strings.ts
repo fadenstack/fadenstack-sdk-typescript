@@ -729,6 +729,7 @@ export interface UiStrings {
   /** Said on that tab when the app gives the assistant no tools. */
   toolsAppNone: string;
   toolsFilterPlaceholder: string;
+  toolsShowAll: string;
   toolsAddServer: string;
   toolsSectionServers: string;
   toolsSectionServersHelp: string;
@@ -1684,6 +1685,7 @@ export const englishStrings: UiStrings = {
   toolsTabApp: (count) => `In this app · ${count}`,
   toolsAppNone: "This app gives the assistant no tools of its own.",
   toolsFilterPlaceholder: "Filter tools",
+  toolsShowAll: "Show all",
   toolsAddServer: "Add server",
   toolsSectionServers: "MCP servers",
   toolsSectionServersHelp: "Servers on the web or your network that offer tools. The assistant looks them up when it needs them, and every call asks you first.",

@@ -11,10 +11,11 @@ import {
   type SecretRowViewModel,
   type ServerDetailsViewModel,
   type ToolsPageViewModel,
+  type ToolsTab,
   type UiStrings,
 } from "@fadenstack/ui";
 
-import { Icon, Spinner } from "./icons.js";
+import { Icon, Spinner, type IconName } from "./icons.js";
 import { useViewModel } from "./hooks.js";
 import { WebSearchSheet } from "./WebSearchSettings.js";
 import { Actions, Alert, Button, Field, Shell, Title, useFirstFocus, type SkillViewProps } from "./SkillParts.js";
@@ -25,7 +26,7 @@ export interface ToolsPageProps extends SkillViewProps {
 }
 
 /**
- * The Tools view (sdk/51 F05) in the wizard's column: a header, the policy, the tabs "On this computer" and "On your server", a filter
+ * The Tools view (sdk/51 F05) in the wizard's column: one bar row (the filter, the place toggles "In this app", "On this computer" and "On your server" with their counts, the policy as a shield, and Show all while filtered)
  * and Add; the person's MCP servers as cards (a card's name opens its details, with the trust mark, each tool's class and the
  * plain-http switch under Advanced); the add and edit sheet and the paste-import sheet in place of the list; the organisation's tools
  * by server, read only. A header value is a password box that is cleared when the sheet is saved or closed; a saved one shows as dots
@@ -61,15 +62,6 @@ export function ToolsPage(props: ToolsPageProps): ReactElement {
 
 function Main({ vm, s }: { vm: ToolsPageViewModel; s: UiStrings }): ReactElement {
   const id = useId();
-  const tabKeys = (e: KeyboardEvent) => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    const tabs = vm.tabs;
-    const step = (e.key === "ArrowLeft") !== (s.direction === "rtl") ? -1 : 1;
-    const to = tabs[Math.min(tabs.length - 1, Math.max(0, tabs.indexOf(vm.tab) + step))]!;
-    vm.selectTab(to);
-    e.preventDefault();
-    requestAnimationFrame(() => document.getElementById(`${id}-${to}-tab`)?.focus());
-  };
   return (
     <>
       <Title>{s.toolsTitle}</Title>
@@ -79,25 +71,25 @@ function Main({ vm, s }: { vm: ToolsPageViewModel; s: UiStrings }): ReactElement
         <>
           {vm.showsBanner && <p className="fdn-wizard-note" role="status" dir="auto">{vm.bannerText}</p>}
           <div className="fdn-tp-bar">
-            <div className="fdn-tp-tabs" role="tablist" aria-label={s.toolsTitle} onKeyDown={tabKeys}>
-              <button type="button" role="tab" id={`${id}-app-tab`} className="fdn-tp-tab" aria-selected={vm.showsApp} aria-controls={`${id}-app`}
-                tabIndex={vm.showsApp ? 0 : -1} onClick={() => vm.selectTab("app")} dir="auto">{vm.appTabText}</button>
-              <button type="button" role="tab" id={`${id}-computer-tab`} className="fdn-tp-tab" aria-selected={vm.showsLocal} aria-controls={`${id}-computer`}
-                tabIndex={vm.showsLocal ? 0 : -1} onClick={() => vm.selectTab("computer")} dir="auto">{vm.localTabText}</button>
-              {vm.showsServerTab && (
-                <button type="button" role="tab" id={`${id}-server-tab`} className="fdn-tp-tab" aria-selected={vm.showsServer} aria-controls={`${id}-server`}
-                  tabIndex={vm.showsServer ? 0 : -1} onClick={() => vm.selectTab("server")} dir="auto">{vm.serverTabText}</button>
-              )}
+            <div className="fdn-wizard-field fdn-tp-filter">
+              <input type="text" aria-label={s.toolsFilterPlaceholder} placeholder={s.toolsFilterPlaceholder} autoComplete="off" value={vm.filter}
+                onChange={(e) => { vm.filter = e.target.value; }} dir="auto" />
+            </div>
+            <div className="fdn-tp-toggles" role="group" aria-label={s.toolsTitle}>
+              <PlaceToggle vm={vm} tab="app" id={`${id}-app-tab`} text={vm.appTabText} count={vm.appCount} icon="widgets" />
+              <PlaceToggle vm={vm} tab="computer" id={`${id}-computer-tab`} text={vm.localTabText} count={vm.localCount} icon="computer" />
+              {vm.showsServerTab && <PlaceToggle vm={vm} tab="server" id={`${id}-server-tab`} text={vm.serverTabText} count={vm.serverCount} icon="cloud" />}
             </div>
             {vm.showsLocalChip && (
-              <span className={`fdn-badge fdn-tp-policy${vm.policyIsWarning ? " fdn-tp-policy-warning" : ""}`} title={vm.policyTip} dir="auto">
-                <Icon name={vm.policyIsWarning ? "warning" : "check"} size={12} />{vm.policyText}
+              <span className={`fdn-tp-shield${vm.policyIsWarning ? " fdn-tp-policy-warning" : ""}`} role="img" title={vm.policyTip} aria-label={vm.policyTip}>
+                <Icon name={vm.policyIsWarning ? "warning" : "shield"} size={16} />
               </span>
             )}
-          </div>
-          <div className="fdn-wizard-field fdn-tp-filter">
-            <input type="text" aria-label={s.toolsFilterPlaceholder} placeholder={s.toolsFilterPlaceholder} autoComplete="off" value={vm.filter}
-              onChange={(e) => { vm.filter = e.target.value; }} dir="auto" />
+            {vm.isFiltered && (
+              <button type="button" className="fdn-icon-button" title={s.toolsShowAll} aria-label={s.toolsShowAll} onClick={() => vm.showAll()}>
+                <Icon name="showAll" size={16} />
+              </button>
+            )}
           </div>
           {vm.showsApp
             ? <AppPanel vm={vm} panelId={`${id}-app`} tabId={`${id}-app-tab`} />
@@ -110,9 +102,19 @@ function Main({ vm, s }: { vm: ToolsPageViewModel; s: UiStrings }): ReactElement
   );
 }
 
+/** A place of the bar: an icon only, its count a badge; the words and the count are the name and the tooltip. Pressed again it lets go. */
+function PlaceToggle({ vm, tab, id, text, count, icon }: { vm: ToolsPageViewModel; tab: ToolsTab; id: string; text: string; count: number; icon: IconName }): ReactElement {
+  return (
+    <button type="button" id={id} className="fdn-tp-toggle" aria-pressed={vm.isPicked(tab)} aria-label={text} title={text} onClick={() => vm.togglePlace(tab)}>
+      <Icon name={icon} size={18} />
+      <span className="fdn-tp-count" aria-hidden="true">{count}</span>
+    </button>
+  );
+}
+
 function AppPanel({ vm, panelId, tabId }: { vm: ToolsPageViewModel; panelId: string; tabId: string }): ReactElement {
   return (
-    <div className="fdn-tp-section" role="tabpanel" id={panelId} aria-labelledby={tabId}>
+    <div className="fdn-tp-section" role="region" id={panelId} aria-labelledby={tabId}>
       {vm.showsAppEmpty && <p className="fdn-muted" role="status" dir="auto">{vm.appEmptyText}</p>}
       {vm.showsAppNoMatch && <p className="fdn-muted" role="status" dir="auto">{vm.appNoMatchText}</p>}
       {vm.hasWebSearch && (
@@ -150,18 +152,18 @@ function AppPanel({ vm, panelId, tabId }: { vm: ToolsPageViewModel; panelId: str
 
 function LocalPanel({ vm, s, panelId, tabId }: { vm: ToolsPageViewModel; s: UiStrings; panelId: string; tabId: string }): ReactElement {
   return (
-    <div className="fdn-tp-section" role="tabpanel" id={panelId} aria-labelledby={tabId}>
+    <div className="fdn-tp-section" role="region" id={panelId} aria-labelledby={tabId}>
       <h3 dir="auto">{s.toolsSectionServers}</h3>
       <p className="fdn-muted" dir="auto">{s.toolsSectionServersHelp}</p>
       {vm.hasListNote && <p className="fdn-wizard-note" role="status" dir="auto">{vm.listNote}</p>}
-      <Actions>
-        <Button primary onClick={() => vm.addServer()}><Icon name="plus" size={14} /> {s.toolsAddServer}</Button>
-        <Button quiet onClick={() => vm.importServers()}>{s.toolsPasteMore}</Button>
-      </Actions>
       {vm.showsEmpty && (
         <div className="fdn-card fdn-tp-empty">
           <h3 dir="auto">{s.toolsEmptyTitle}</h3>
           <p dir="auto">{s.toolsEmptyText}</p>
+          <Actions>
+            <Button primary onClick={() => vm.addServer()}><Icon name="plus" size={14} /> {s.toolsAddServer}</Button>
+            <Button quiet onClick={() => vm.importServers()}>{s.toolsPasteMore}</Button>
+          </Actions>
         </div>
       )}
       {vm.showsNoMatch && <p className="fdn-muted" role="status" dir="auto">{s.toolsNoToolsMatch}</p>}
@@ -169,6 +171,14 @@ function LocalPanel({ vm, s, panelId, tabId }: { vm: ToolsPageViewModel; s: UiSt
         <ul className="fdn-skills-list">
           {vm.servers.map((server) => <ServerCard key={server.label} server={server} />)}
         </ul>
+      )}
+      {vm.showsAddArea && (
+        <div className="fdn-tp-add-area">
+          <Actions>
+            <Button primary onClick={() => vm.addServer()}><Icon name="plus" size={14} /> {s.toolsAddServer}</Button>
+            <Button quiet onClick={() => vm.importServers()}>{s.toolsPasteMore}</Button>
+          </Actions>
+        </div>
       )}
     </div>
   );
@@ -208,7 +218,7 @@ function ServerCard({ server: model }: { server: LocalServerViewModel }): ReactE
 
 function ServerPanel({ vm, s, panelId, tabId }: { vm: ToolsPageViewModel; s: UiStrings; panelId: string; tabId: string }): ReactElement {
   return (
-    <div className="fdn-tp-section" role="tabpanel" id={panelId} aria-labelledby={tabId}>
+    <div className="fdn-tp-section" role="region" id={panelId} aria-labelledby={tabId}>
       <p className="fdn-muted" dir="auto">{s.toolsCloudIntro}</p>
       {vm.isLoadingCloud && <p className="fdn-wizard-busy" role="status" dir="auto"><Spinner /><span>{s.toolsLoading}</span></p>}
       {vm.hasCloudMessage && <p className="fdn-muted" role="status" dir="auto">{vm.cloudMessage}</p>}
