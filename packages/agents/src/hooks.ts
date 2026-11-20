@@ -1,5 +1,6 @@
 import { writeLog, type FadenstackLogger, type ToolClass } from "@fadenstack/client";
 
+import type { ApprovalScope } from "./approvals.js";
 import { AgentLog } from "./log.js";
 
 /** How a hooked call ended. */
@@ -92,6 +93,40 @@ export interface ToolCallHookResult {
 }
 
 /**
+ * How the approval card of a call the hooks saw ended (`AgentHooks.approvalDecided`): `allowed` (the person allowed it), `denied`
+ * (the person, or the SDK's own handler when the app set none, declined it), `timed_out` (no answer in time), `cancelled` (the turn
+ * was stopped while the card was open, or the app's approval handler failed). Only `allowed` lets the call go on.
+ */
+export type ApprovalOutcome = "allowed" | "denied" | "timed_out" | "cancelled";
+
+/**
+ * What a hook sees when the SDK asks the person about a call the hooks saw (`AgentHooks.approvalRequested`): the call's ids, so a hook
+ * knows which call the card is for, and nothing of the call's content (no arguments, no target, no reason). Frozen.
+ */
+export interface ToolApprovalHookContext {
+  readonly agentName: string;
+  /** The session (conversation) the call belongs to. A call's id is unique only within its session: use both. */
+  readonly sessionId: string;
+  readonly turnId: string;
+  readonly toolName: string;
+  /** Where the tool comes from: `host`, `mcp`, `gateway`, `skills` and so on. */
+  readonly source: string;
+  readonly server: string | undefined;
+  readonly toolClass: ToolClass;
+  /** The call's id: the one the hooks saw in `beforeToolCall`. */
+  readonly callId: string;
+  /** A hook asked for this card (`toolHook.ask`): it offers allow once and deny only, and carries the hook's reason. */
+  readonly askedByHook: boolean;
+}
+
+/** What a hook sees when the card of a call the hooks saw was decided (`AgentHooks.approvalDecided`). Frozen. */
+export interface ToolApprovalHookResult extends ToolApprovalHookContext {
+  readonly outcome: ApprovalOutcome;
+  /** For an allowed call, what the person allowed: `once`, `chat`, `always` or `grant` (for a time); undefined otherwise. */
+  readonly scope: ApprovalScope | undefined;
+}
+
+/**
  * A hook's answer before a tool call: go on, ask, or deny. There is no answer that approves (OWASP ASVS 5.0 V8: a hook may make a
  * call stricter, never looser), and any other value a hook returns counts as "go on". `notes` are short key/value notes kept in
  * the transcript's entry of this call and never sent to the server (at most 8 notes of 64 and 200 characters).
@@ -124,6 +159,14 @@ export const toolHook = Object.freeze({
  * The rule that keeps the floor (OWASP ASVS 5.0 V8): `beforeToolCall` runs after the policy decided, and its answer can only go on,
  * ask or deny. Order: before-hooks in ascending `order`, then in the order added; after-hooks in the reverse order. A hook that
  * throws never breaks the run: it is logged (event 2060: its name and the error's type, never its message) and counts as "go on".
+ *
+ * The approval card (0.3.1): for a call the hooks saw, `approvalRequested` runs just before the person is asked and
+ * `approvalDecided` once it is decided, with the call's `sessionId` and `callId`, so a hook knows which call a card is for. A call's
+ * order is: `beforeToolCall`, the tool's `describe`, `approvalRequested`, the approval handler, `approvalDecided`, the tool (only
+ * when allowed), `afterToolCall`. Each `approvalRequested` is followed by exactly one `approvalDecided`. A call that runs unasked, or
+ * that a standing approval or a grant answers, shows no card and gets neither. They only watch: what they return is ignored, and one
+ * that throws or rejects is logged (2060) and changes nothing: the person's answer stands, a call they did not allow does not run,
+ * and the run goes on.
  */
 export interface AgentHooks {
   /** A name for the log when a hook throws; the constructor's name when absent. */
@@ -132,6 +175,10 @@ export interface AgentHooks {
   afterModelCall?(result: ModelCallHookResult, signal: AbortSignal): void | Promise<void>;
   beforeToolCall?(context: ToolCallHookContext, signal: AbortSignal): ToolHookVerdict | void | Promise<ToolHookVerdict | void>;
   afterToolCall?(result: ToolCallHookResult, signal: AbortSignal): void | Promise<void>;
+  /** The person is about to be asked about a call the hooks saw (in the before-hooks' order). Since 0.3.1. */
+  approvalRequested?(context: ToolApprovalHookContext, signal: AbortSignal): void | Promise<void>;
+  /** The card of a call the hooks saw was decided, before the tool runs (in the after-hooks' order). Since 0.3.1. */
+  approvalDecided?(result: ToolApprovalHookResult, signal: AbortSignal): void | Promise<void>;
 }
 
 /** What the before-tool hooks said together: the strictest answer, and the notes. */
@@ -250,6 +297,32 @@ export class HookRunner {
       if (said.action === "ask" && !ask) [ask, askReason] = [true, reason];
     }
     return { ask, deny: false, reason: askReason, notes };
+  }
+
+  /** Tells each hook, in order, that the person is about to be asked about a call it saw. A throwing hook is logged; a stopped turn stops here. */
+  async approvalRequested(context: ToolApprovalHookContext, signal: AbortSignal): Promise<void> {
+    for (const hook of this.#hooks) {
+      if (!hook.approvalRequested) continue;
+      try {
+        await hook.approvalRequested(context, signal);
+      } catch (error) {
+        if (signal.aborted) throw signal.reason ?? error;
+        this.#failed(hook, error);
+      }
+    }
+  }
+
+  /** Tells each hook, in the reverse order, how the card was decided. Never throws: the decision stands whatever a hook does. */
+  async approvalDecided(result: ToolApprovalHookResult, signal: AbortSignal): Promise<void> {
+    for (let i = this.#hooks.length - 1; i >= 0; i--) {
+      const hook = this.#hooks[i]!;
+      if (!hook.approvalDecided) continue;
+      try {
+        await hook.approvalDecided(result, signal);
+      } catch (error) {
+        if (!signal.aborted) this.#failed(hook, error);
+      }
+    }
   }
 
   async afterTool(result: ToolCallHookResult, signal: AbortSignal): Promise<void> {

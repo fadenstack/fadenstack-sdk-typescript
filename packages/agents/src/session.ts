@@ -48,7 +48,7 @@ import { FIND_TOOL_NAME, checkArguments, type AgentTool, type ToolServiceKey, ty
 import { EntryTypes, TurnStatus, newId, type TranscriptEntry } from "./transcript.js";
 import { commandJson, commandSchemaHash } from "./commands.js";
 import { AgentLog } from "./log.js";
-import { frozenCopy, type HookOutcome, type ToolHookAnswer, type ToolPolicyDecision, GO_ON } from "./hooks.js";
+import { frozenCopy, type ApprovalOutcome, type HookOutcome, type ToolHookAnswer, type ToolPolicyDecision, GO_ON } from "./hooks.js";
 import { reasoningLevelOf, reasoningRecord, type ReasoningLevel } from "./reasoning.js";
 import { AgentGrants, cutReason, type GrantCall, type GrantPlace, type GrantVerdict } from "./grants.js";
 
@@ -1404,7 +1404,8 @@ class Turn {
         ...(tool.server ? { server: tool.server } : {}),
         ...(tool.readOnlyHint !== undefined ? { readOnlyHint: tool.readOnlyHint } : {}),
         ...(tool.destructiveHint !== undefined ? { destructiveHint: tool.destructiveHint } : {}),
-      }, rule, undefined, signal, tool.describe ? () => describeTarget(tool, args, signal) : undefined);
+      }, rule, undefined, signal, tool.describe ? () => describeTarget(tool, args, signal) : undefined, false, false,
+      { state: hookState, askedByHook: hookAsks !== undefined });
       waited = settled.waitedMs ?? 0;
       unanswered = settled.scope === "grant" && settled.grantId !== undefined && settled.grantId === this.#bypassGrant;
       if (settled.coveredGrantId) coverage = { id: settled.coveredGrantId, call: this.#grantCall({ callId: call.id,
@@ -1599,10 +1600,12 @@ class Turn {
    * bypass mode approves; a destructive or unclassified tool asks (once only); what the user allowed always, then
    * what they allowed for this chat, approves; else the user is asked, and may allow once, for this chat or always.
    * Every outcome goes in the transcript and the server's record, with what let the call through. `target` is read
-   * only when the user is asked: what the call acts on, for the card.
+   * only when the user is asked: what the call acts on, for the card. `hooked`: the hooks saw the call, so they are told when
+   * the user is asked (`approvalRequested`) and how it was decided (`approvalDecided`, exactly once, before the call runs).
    */
   async #approve(base: ApprovalRequest, rule: boolean, timeoutMs: number | undefined, signal: AbortSignal,
-    target?: () => Promise<string | undefined>, individual = false, gatewayWait = false): Promise<Settled> {
+    target?: () => Promise<string | undefined>, individual = false, gatewayWait = false,
+    hooked?: { state: HookState; askedByHook: boolean }): Promise<Settled> {
     // Every request names its session and turn: a screen with several chats hands it to the one that owns it.
     base = { ...base, sessionId: this.#session.id, turnId: this.#id };
     const { toolName: name, toolClass } = base;
@@ -1649,6 +1652,29 @@ class Turn {
       ...(leadsOutside !== undefined ? { leadsOutside } : {}),
     };
     this.#emit({ type: "approval_requested", turnId: this.#id, request });
+    // The hooks that saw the call learn which call the card is for, and how it was decided: exactly once, before the call runs, and
+    // "cancelled" when the asking ends without an answer (a stop, a handler that failed). They only watch: nothing they do changes it.
+    const told = hooked?.state.called ? Object.freeze({
+      agentName: this.#agent.slug, sessionId: this.#session.id, turnId: this.#id, toolName: name, source: base.source, server: base.server,
+      toolClass, callId: base.callId, askedByHook: hooked.askedByHook,
+    }) : undefined;
+    let outcome: ApprovalOutcome = "cancelled";
+    let allowedScope: ApprovalScope | undefined;
+    try {
+      if (told) await this.#agent.hooks.approvalRequested(told, signal);
+      const settled = await this.#ask(base, request, rule, timeoutMs, signal, grantDurations, chatAllowed, alwaysAllowed, leadsOutside);
+      outcome = settled.approved ? "allowed" : settled.timedOut ? "timed_out" : "denied";
+      allowedScope = settled.scope;
+      return settled;
+    } finally {
+      if (told) await this.#agent.hooks.approvalDecided(Object.freeze({ ...told, outcome, scope: allowedScope }), signal);
+    }
+  }
+
+  /** Asks the user (the approval handler) about `request` and settles the answer: what `#approve` does once nothing standing answered. */
+  async #ask(base: ApprovalRequest, request: ApprovalRequest, rule: boolean, timeoutMs: number | undefined, signal: AbortSignal,
+    grantDurations: readonly number[], chatAllowed: boolean, alwaysAllowed: boolean, leadsOutside: string | undefined): Promise<Settled> {
+    const name = base.toolName, toolClass = base.toolClass;
     const limit = timeoutMs === undefined ? signal : AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
     const started = performance.now();
     let decision: ApprovalDecision | undefined;
