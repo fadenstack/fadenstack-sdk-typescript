@@ -333,12 +333,12 @@ export class MyDataSettingsViewModel extends Observable {
       case "exported": return s.myDataExported(this.#file);
       case "exportFailed": return s.myDataExportFailed;
       case "removeFailed": return s.myDataRemoveFailed;
-      case "removedAll": return [s.myDataRemovedAll, ...(this.#deletion && this.#deletion.otherIdentitiesRemoved > 0 ? [s.myDataRemovedOthers(formatNumber(this.#deletion.otherIdentitiesRemoved, s.language))] : []), ...this.#hostNote()].join(" ");
+      case "removedAll": return [s.myDataRemovedAll, ...((this.#deletion?.otherIdentitiesRemoved ?? 0) > 0 ? [s.myDataRemovedOthers(formatNumber(this.#deletion!.otherIdentitiesRemoved!, s.language))] : []), ...this.#hostNote()].join(" ");
       case "removedThisApp": {
         const parts = [s.myDataRemoved(this.appLabel)];
         const deletion = this.#deletion;
         if (deletion && deletion.otherApps.length > 0) parts.push(s.myDataRemovedKept(this.#appList(deletion.otherApps)));
-        if (deletion && deletion.otherIdentitiesRemoved > 0) parts.push(s.myDataRemovedOthers(formatNumber(deletion.otherIdentitiesRemoved, s.language)));
+        if (deletion && (deletion.otherIdentitiesRemoved ?? 0) > 0) parts.push(s.myDataRemovedOthers(formatNumber(deletion.otherIdentitiesRemoved!, s.language)));
         if (deletion && deletion.agentsKept.length > 0) parts.push(s.myDataRemovedAgentsKept(this.#list(deletion.agentsKept)));
         return [...parts, ...this.#hostNote()].join(" ");
       }

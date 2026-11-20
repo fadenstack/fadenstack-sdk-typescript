@@ -39,8 +39,8 @@ export interface DataDeletion {
   sharedDataKept: boolean;
   /** This app's agents whose data stayed because another app uses the same agent. */
   agentsKept: string[];
-  /** How many other identities' data the removal took as well: the ones the person ticked (`alsoFor`; `MyDataIdentity`). 0.3.1. .NET: `OtherIdentitiesRemoved`. */
-  otherIdentitiesRemoved: number;
+  /** How many other identities' data the removal took as well: the ones the person ticked (`alsoFor`; `MyDataIdentity`); absent counts as none. 0.3.1. .NET: `OtherIdentitiesRemoved`. */
+  otherIdentitiesRemoved?: number;
 }
 
 /**
