@@ -82,7 +82,7 @@ Every method is optional and may be async. A `beforeToolCall` that returns nothi
 |---|---|---|
 | Before a model call | `beforeModelCall(context, signal)` | `agentName`, `sessionId`, `turnId`, `round`, `model`, `messageCount`, `toolCount`. |
 | After a model call | `afterModelCall(result, signal)` | The same ids, `outcome` (`ok`, `error`, `denied`, `cancelled`), `durationMs`, `inputTokens` and `outputTokens` when the model said, `toolCallCount`. |
-| Before a tool call | `beforeToolCall(context, signal)` | `toolName`, `source` (`host`, `mcp`, `gateway`, `skills`, ...), `server`, `toolClass`, `callId`, `arguments` (a frozen copy), and `decision`: what the policy decided (`runs`, `asks`, `refused`). It may return a verdict. |
+| Before a tool call | `beforeToolCall(context, signal)` | `toolName`, `source` (`host`, `mcp`, `gateway`, `skills`, ...), `server`, `toolClass`, `callId`, `arguments` (a frozen copy), `argumentsSha256` (their hash, as the card and the record of tool calls have it), and `decision`: what the policy decided (`runs`, `asks`, `refused`). It may return a verdict. |
 | After a tool call | `afterToolCall(result, signal)` | The same, plus `outcome` (`ok`, `error`, `denied`, `cancelled`), `durationMs` (without the time the person took to answer a card) and `resultText` for the app's own (`host`) tools only. |
 
 A model hook sees no prompt and no answer text. If your app wants to be able to show them, offer it once with `builder.useHookContent()`: `messages` and `text` are then filled, but only while [content logging](#content-logging) is on. They are `undefined` otherwise, and always `undefined` after a restart until the person switches it on again.
@@ -118,7 +118,7 @@ Two more optional points (0.3.1) tell a hook when the person is asked about a ca
 
 | Point | Method | What the hook sees |
 |---|---|---|
-| The person is asked | `approvalRequested(context, signal)` | `agentName`, `sessionId`, `turnId`, `toolName`, `source`, `server`, `toolClass`, `callId` (the one `beforeToolCall` saw), `askedByHook` (a hook's `ask` made this card: allow once or deny only). No arguments, no target, no reason. |
+| The person is asked | `approvalRequested(context, signal)` | `agentName`, `sessionId`, `turnId`, `toolName`, `source`, `server`, `toolClass`, `callId` (the one `beforeToolCall` saw), `argumentsSha256` (the same hash `beforeToolCall` saw), `askedByHook` (a hook's `ask` made this card: allow once or deny only). No arguments, no target, no reason. |
 | The card was decided | `approvalDecided(result, signal)` | The same, plus `outcome` (`allowed`, `denied`, `timed_out`, `cancelled`) and, for an allowed call, `scope` (`once`, `chat`, `always`, `grant`). |
 
 - **Which call.** A tool's `describe` gets the arguments alone, so two chats making the identical call cannot be told apart by it. Use `sessionId` and `callId` together: a call's id is unique only within its session.

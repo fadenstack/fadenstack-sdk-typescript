@@ -1463,7 +1463,7 @@ class Turn {
     state.toolClass = toolClass;
     const answer = await hooks.beforeTool(Object.freeze({
       agentName: this.#agent.slug, sessionId: this.#session.id, turnId: this.#id, toolName: tool.name, source: tool.source, server: tool.server,
-      toolClass, callId: call.id, arguments: frozenCopy(args), decision,
+      toolClass, callId: call.id, arguments: frozenCopy(args), argumentsSha256: await argumentsSha256(call.argumentsJson || "{}"), decision,
     }), decision !== "refused", signal);
     state.notes.push(...answer.notes);
     return answer;
@@ -1656,7 +1656,7 @@ class Turn {
     // "cancelled" when the asking ends without an answer (a stop, a handler that failed). They only watch: nothing they do changes it.
     const told = hooked?.state.called ? Object.freeze({
       agentName: this.#agent.slug, sessionId: this.#session.id, turnId: this.#id, toolName: name, source: base.source, server: base.server,
-      toolClass, callId: base.callId, askedByHook: hooked.askedByHook,
+      toolClass, callId: base.callId, argumentsSha256: base.argumentsSha256 ?? "", askedByHook: hooked.askedByHook,
     }) : undefined;
     let outcome: ApprovalOutcome = "cancelled";
     let allowedScope: ApprovalScope | undefined;

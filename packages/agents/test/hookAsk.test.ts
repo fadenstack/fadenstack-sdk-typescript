@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   ApprovalDecision,
   MemoryApprovalStore,
+  argumentsSha256,
   defineTool,
   denyAllApprovals,
   toolHook,
@@ -233,7 +234,8 @@ describe("the approval callbacks", () => {
       "before call-3", "describe", "requested call-3", "card call-3", "decided call-3 denied", "after call-3 denied",
     ]);
     expect(w.requested[0]).toEqual({ agentName: "docs", sessionId: auto.id, turnId: first.turnId, toolName: "note", source: "host",
-      server: undefined, toolClass: "write", callId: "call-1", askedByHook: true });
+      server: undefined, toolClass: "write", callId: "call-1", argumentsSha256: await argumentsSha256(JSON.stringify({ text: "a" })),
+      askedByHook: true });
     expect(w.decided[0]).toEqual({ ...w.requested[0], outcome: "allowed", scope: "once" }); // a hook's ask: once only
     expect(w.requested[1]).toMatchObject({ sessionId: ask.id, turnId: third.turnId, callId: "call-3", askedByHook: false });
     expect(w.decided[1]).toMatchObject({ sessionId: ask.id, callId: "call-3", outcome: "denied", scope: undefined });
@@ -365,6 +367,33 @@ describe("the approval callbacks", () => {
     expect(later.decided).toEqual([]); // the card never reached it, so it is not told how it ended
     expect(asked).toBe(0); // the person was not asked
     expect(order).not.toContain("run");
+  });
+
+  it("give a hook the arguments' hash at every point, the same as the card's and the record's", async () => {
+    // The lanes session's hardening point (20 Nov): a hash, not the arguments, so a hook can tie what it looked at to the card and the record.
+    const before: string[] = [], requested: string[] = [], decided: string[] = [];
+    const hooks: AgentHooks = {
+      beforeToolCall: (c) => { before.push(c.argumentsSha256); return toolHook.ask(REASON); },
+      approvalRequested: (c) => { requested.push(c.argumentsSha256); },
+      approvalDecided: (r) => { decided.push(r.argumentsSha256); },
+    };
+    const cards: ApprovalRequest[] = [];
+    const script = new Script();
+    const s = await setup({ model: script.model, ...NOTE_AGENT }, (r) => { cards.push(r); return ApprovalDecision.approve(); },
+      (b) => b.addTools(noteTool([])).addHooks(hooks));
+    script.calls({ id: "call-1", name: "note", arguments: { text: "a" } }).says("Noted.")
+      .calls({ id: "call-2", name: "note", arguments: { text: "b" } }).says("Noted.");
+    const session = await s.agent.startSession("auto");
+
+    await session.send("Note a.");
+    await session.send("Note b.");
+
+    expect(before).toEqual([await argumentsSha256(JSON.stringify({ text: "a" })), await argumentsSha256(JSON.stringify({ text: "b" }))]);
+    expect(before.every((h) => /^[0-9a-f]{64}$/.test(h))).toBe(true);
+    expect(requested).toEqual(before);
+    expect(decided).toEqual(before);
+    expect(cards.map((c) => c.argumentsSha256)).toEqual(before);
+    expect(before[0]).not.toBe(before[1]);
   });
 
   it("end a card 'cancelled' when the approval handler fails, and the tool does not run", async () => {

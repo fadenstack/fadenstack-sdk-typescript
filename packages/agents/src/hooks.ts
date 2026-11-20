@@ -69,6 +69,12 @@ export interface ToolCallHookContext {
   readonly callId: string;
   /** The arguments the model gave (a frozen copy). */
   readonly arguments: Readonly<Record<string, unknown>>;
+  /**
+   * The SHA-256 (lower-case hex) of the call's arguments as the model sent them: the same value as the approval card's
+   * `ApprovalRequest.argumentsSha256` and the record of tool calls on the device, in the approval card's points (`ToolApprovalHookContext.argumentsSha256`), so a hook can tie what it looked at
+   * to the card and to the record. A hash, not the arguments. Since 0.3.1.
+   */
+  readonly argumentsSha256: string;
   /** What the policy decided: runs, asks, or refused. */
   readonly decision: ToolPolicyDecision;
 }
@@ -101,7 +107,8 @@ export type ApprovalOutcome = "allowed" | "denied" | "timed_out" | "cancelled";
 
 /**
  * What a hook sees when the SDK asks the person about a call the hooks saw (`AgentHooks.approvalRequested`): the call's ids, so a hook
- * knows which call the card is for, and nothing of the call's content (no arguments, no target, no reason). Frozen.
+ * knows which call the card is for, and its arguments' hash, but nothing of the call's content (no arguments, no target, no reason).
+ * Frozen.
  */
 export interface ToolApprovalHookContext {
   readonly agentName: string;
@@ -115,6 +122,12 @@ export interface ToolApprovalHookContext {
   readonly toolClass: ToolClass;
   /** The call's id: the one the hooks saw in `beforeToolCall`. */
   readonly callId: string;
+  /**
+   * The SHA-256 (lower-case hex) of the call's arguments as the model sent them: the same value as the approval card's
+   * `ApprovalRequest.argumentsSha256` and the record of tool calls on the device, in `beforeToolCall` (`ToolCallHookContext.argumentsSha256`), so a hook can tie what it looked at
+   * to the card and to the record. A hash, not the arguments. Since 0.3.1.
+   */
+  readonly argumentsSha256: string;
   /** A hook asked for this card (`toolHook.ask`): it offers allow once and deny only, and carries the hook's reason. */
   readonly askedByHook: boolean;
 }
