@@ -163,7 +163,9 @@ export const toolHook = Object.freeze({
  * The approval card (0.3.1): for a call the hooks saw, `approvalRequested` runs just before the person is asked and
  * `approvalDecided` once it is decided, with the call's `sessionId` and `callId`, so a hook knows which call a card is for. A call's
  * order is: `beforeToolCall`, the tool's `describe`, `approvalRequested`, the approval handler, `approvalDecided`, the tool (only
- * when allowed), `afterToolCall`. Each `approvalRequested` is followed by exactly one `approvalDecided`. A call that runs unasked, or
+ * when allowed), `afterToolCall`. Each `approvalRequested` is followed by exactly one `approvalDecided`, and a hook hears how a card
+ * ended only if the card reached it: a turn stopped while the hooks are being told of a card leaves the hooks after that point
+ * without either. A call that runs unasked, or
  * that a standing approval or a grant answers, shows no card and gets neither. They only watch: what they return is ignored, and one
  * that throws or rejects is logged (2060) and changes nothing: the person's answer stands, a call they did not allow does not run,
  * and the run goes on.
@@ -299,9 +301,13 @@ export class HookRunner {
     return { ask, deny: false, reason: askReason, notes };
   }
 
-  /** Tells each hook, in order, that the person is about to be asked about a call it saw. A throwing hook is logged; a stopped turn stops here. */
-  async approvalRequested(context: ToolApprovalHookContext, signal: AbortSignal): Promise<void> {
+  /**
+   * Tells each hook, in order, that the person is about to be asked about a call it saw, and adds each hook it reaches to `told`. A
+   * throwing hook is logged; a stopped turn stops here, and the hooks after it are not reached (nor, then, told how the card ended).
+   */
+  async approvalRequested(context: ToolApprovalHookContext, signal: AbortSignal, told: AgentHooks[]): Promise<void> {
     for (const hook of this.#hooks) {
+      told.push(hook);
       if (!hook.approvalRequested) continue;
       try {
         await hook.approvalRequested(context, signal);
@@ -312,10 +318,13 @@ export class HookRunner {
     }
   }
 
-  /** Tells each hook, in the reverse order, how the card was decided. Never throws: the decision stands whatever a hook does. */
-  async approvalDecided(result: ToolApprovalHookResult, signal: AbortSignal): Promise<void> {
-    for (let i = this.#hooks.length - 1; i >= 0; i--) {
-      const hook = this.#hooks[i]!;
+  /**
+   * Tells the hooks `approvalRequested` reached (`told`), in the reverse order, how the card was decided: a hook hears of a decision
+   * only for a card that reached it. Never throws: the decision stands whatever a hook does.
+   */
+  async approvalDecided(result: ToolApprovalHookResult, signal: AbortSignal, told: readonly AgentHooks[]): Promise<void> {
+    for (let i = told.length - 1; i >= 0; i--) {
+      const hook = told[i]!;
       if (!hook.approvalDecided) continue;
       try {
         await hook.approvalDecided(result, signal);

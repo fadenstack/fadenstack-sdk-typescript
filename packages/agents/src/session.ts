@@ -48,7 +48,7 @@ import { FIND_TOOL_NAME, checkArguments, type AgentTool, type ToolServiceKey, ty
 import { EntryTypes, TurnStatus, newId, type TranscriptEntry } from "./transcript.js";
 import { commandJson, commandSchemaHash } from "./commands.js";
 import { AgentLog } from "./log.js";
-import { frozenCopy, type ApprovalOutcome, type HookOutcome, type ToolHookAnswer, type ToolPolicyDecision, GO_ON } from "./hooks.js";
+import { frozenCopy, type AgentHooks, type ApprovalOutcome, type HookOutcome, type ToolHookAnswer, type ToolPolicyDecision, GO_ON } from "./hooks.js";
 import { reasoningLevelOf, reasoningRecord, type ReasoningLevel } from "./reasoning.js";
 import { AgentGrants, cutReason, type GrantCall, type GrantPlace, type GrantVerdict } from "./grants.js";
 
@@ -1660,14 +1660,15 @@ class Turn {
     }) : undefined;
     let outcome: ApprovalOutcome = "cancelled";
     let allowedScope: ApprovalScope | undefined;
+    const reached: AgentHooks[] = []; // the hooks the card reached: only they are told how it ended
     try {
-      if (told) await this.#agent.hooks.approvalRequested(told, signal);
+      if (told) await this.#agent.hooks.approvalRequested(told, signal, reached);
       const settled = await this.#ask(base, request, rule, timeoutMs, signal, grantDurations, chatAllowed, alwaysAllowed, leadsOutside);
       outcome = settled.approved ? "allowed" : settled.timedOut ? "timed_out" : "denied";
       allowedScope = settled.scope;
       return settled;
     } finally {
-      if (told) await this.#agent.hooks.approvalDecided(Object.freeze({ ...told, outcome, scope: allowedScope }), signal);
+      if (told) await this.#agent.hooks.approvalDecided(Object.freeze({ ...told, outcome, scope: allowedScope }), signal, reached);
     }
   }
 

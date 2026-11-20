@@ -20,7 +20,7 @@ import { Card, Script, decisions, fixture, grantUsed } from "./grantHelpers.js";
 import { PAGE_CONTRACT, setup, until } from "./helpers.js";
 
 /**
- * A hook's ask is a rule of its own (0.3.1; the owner, 21 Nov 2026): in every tool mode the person is asked about this very call, the
+ * A hook's ask is a rule of its own (0.3.1; the owner, 20 Nov 2026): in every tool mode the person is asked about this very call, the
  * card carries the hook's reason and offers allow once and deny only, and nothing standing answers it: not "for this chat", not
  * "always", not a grant for a time, a stretch of work or Bypass. Without an approval handler the call is declined. The hooks learn
  * which call a card is for and how it was decided (`approvalRequested`, `approvalDecided`), and what a tool's `describe` is promised.
@@ -332,6 +332,56 @@ describe("the approval callbacks", () => {
         .toEqual([[true, true], [true, true]]);
       expect(JSON.stringify(events)).not.toContain(SENTINEL);
     }
+  });
+
+  it("tell only the hooks the card reached how it ended when the turn is stopped while they are told of it", async () => {
+    // 0.3.1-rc.2 told every hook how the card ended, so the hook after the slow one heard of a decision for a card it never heard of.
+    const order: string[] = [];
+    const slowDecided: string[] = [];
+    let slowTold = false;
+    const slow: AgentHooks = {
+      beforeToolCall: () => toolHook.ask(REASON),
+      approvalRequested: (_c, signal) => new Promise<void>((_resolve, reject) => {
+        slowTold = true;
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      }),
+      approvalDecided: (r) => { slowDecided.push(r.outcome); },
+    };
+    const later = watcher(order);
+    let asked = 0;
+    const script = new Script();
+    const s = await setup({ model: script.model, ...NOTE_AGENT }, () => { asked++; return ApprovalDecision.approve(); },
+      (b) => b.addTools(noteTool(order)).addHooks(slow, -1).addHooks(later.hooks, 0));
+    script.calls({ id: "call-1", name: "note", arguments: { text: "a" } });
+    const session = await s.agent.startSession("auto");
+
+    const turn = session.send("Note a.").catch((error: unknown) => error);
+    await until(() => slowTold);
+    expect(session.stop()).toBe(true);
+    await turn;
+
+    expect(slowDecided).toEqual(["cancelled"]); // the card reached it, so it is told how it ended
+    expect(later.requested).toEqual([]);
+    expect(later.decided).toEqual([]); // the card never reached it, so it is not told how it ended
+    expect(asked).toBe(0); // the person was not asked
+    expect(order).not.toContain("run");
+  });
+
+  it("end a card 'cancelled' when the approval handler fails, and the tool does not run", async () => {
+    const order: string[] = [];
+    const w = watcher(order, () => true);
+    const script = new Script();
+    const s = await setup({ model: script.model, ...NOTE_AGENT }, () => { throw new RangeError("The card could not be shown."); },
+      (b) => b.addTools(noteTool(order)).addHooks(w.hooks));
+    script.calls({ id: "call-1", name: "note", arguments: { text: "a" } }).says("Noted.");
+    const session = await s.agent.startSession("auto");
+
+    const thrown = await session.send("Note a.").then(() => undefined, (error: unknown) => error);
+
+    expect(thrown).toBeInstanceOf(RangeError); // the handler's failure is the app's to see
+    expect(w.requested.map((c) => c.callId)).toEqual(["call-1"]);
+    expect(w.decided.map((d) => [d.callId, d.outcome])).toEqual([["call-1", "cancelled"]]);
+    expect(order).not.toContain("run");
   });
 });
 
