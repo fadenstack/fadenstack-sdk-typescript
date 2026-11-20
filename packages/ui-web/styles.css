@@ -2617,7 +2617,7 @@
   justify-content: center;
   height: 28px;
   padding: 0 6px;
-  border-radius: 14px;
+  border-radius: var(--fdn-radius-chip);
   background: var(--fdn-surface);
   color: var(--fdn-success);
 }
@@ -2630,7 +2630,7 @@
 .fdn-wizard .fdn-tp-add-area {
   padding: 8px;
   border: 1px dashed var(--fdn-control-border);
-  border-radius: 12px;
+  border-radius: var(--fdn-radius);
 }
 
 .fdn-wizard .fdn-tp-policy-warning {
