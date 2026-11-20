@@ -163,8 +163,10 @@ identity is the same person, and nothing of it goes without its tick.
 - **Hosts:** `HostData.remove(scope, signal, removal)` gets `removal.otherIdentities` (their `server` and `agents`; empty for a plain
   removal), so a host that keeps something per identity removes it too. A sign-in kept in a token store is the host's:
   `forgetSignIn(store, server, agent)` (`@fadenstack/client`) deletes the device's copy under the key `AgentTokenProvider` keeps it
-  under (the server ends a sign-in when it expires). Pass the address the sign-in was made at: when an app signs in at an `apiUrl`
-  other than the `serverUrl`, the key is that of `apiUrl`.
+  under (the server ends a sign-in when it expires), for each of the identity's `agents` (this app's agents its records name, so a
+  sign-in without a chat goes too). `server` is the address the sign-in is kept under: the app records its `apiUrl`, else its
+  `serverUrl`. A kept sign-in is keyed by server and agent, not by person, so an identity on the server in use is marked
+  `sharesSignInWithCurrent`: skip its sign-ins, or the person is signed out of the identity in use.
 - **The control:** `MyDataSettingsViewModel.otherIdentities` (`name`, `detail`, `checked`), `setIdentityChecked`, `othersHeading`,
   `othersIntro`, `staysText` ("Stays on this device: …", a live line the skins always render), and "Other connections removed: N." in
   the result; five languages. A `MyDataSource` that has `identities` and `delete` offers them; the agent's source does.

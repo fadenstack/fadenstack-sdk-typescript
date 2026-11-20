@@ -301,6 +301,43 @@ describe("my data: the device's other identities", () => {
     expect(told[1]!.removal!.otherIdentities).toEqual([]);
   });
 
+  it("an identity this app ran for without a chat still names its agent, so a host can forget the sign-in", async () => {
+    const a = await anna(gateway());
+    await a.start();
+    const records = new IndexedDbAppRecords({ name: name("fadenstack-apps", SERVER_USER) });
+    await records.record(APP_A, AGENT_A, RECENT, undefined, EARLIER); // signed in, no chat
+    await records.closeAsync();
+
+    const listed = await a.myDataIdentities("thisApp");
+
+    expect(listed.map((i) => [i.server, i.chats, i.agents])).toEqual([[EARLIER, 0, [AGENT_A]]]);
+  });
+
+  it("an identity on the server in use is marked, because its kept sign-in is the one in use", async () => {
+    const a = await anna(gateway()); // connected to https://faden.test
+    await a.start();
+    await seedAll();
+    const SAME_SERVER: StorePrincipal = { tenantId: "tenant-1", userId: "user-7" };
+    await seed(SAME_SERVER, APP_A, AGENT_A, 1, { server: "https://FADEN.test" });
+
+    const listed = await a.myDataIdentities("allApps");
+
+    expect(listed.filter((i) => i.sharesSignInWithCurrent).map((i) => principalOf(i))).toEqual([SAME_SERVER]);
+    expect(listed.every((i) => typeof i.sharesSignInWithCurrent === "boolean")).toBe(true); // the own AI, another server, no address: false
+  });
+
+  it("the host learns that a removed identity shares the sign-in in use", async () => {
+    const told: (HostDataRemoval | undefined)[] = [];
+    const a = await anna(gateway(), (_scope, removal) => told.push(removal));
+    await a.start();
+    const SAME_SERVER: StorePrincipal = { tenantId: "tenant-1", userId: "user-7" };
+    await seed(SAME_SERVER, APP_A, AGENT_A, 1, { server: "https://faden.test/" });
+
+    await a.deleteMyData({ scope: "thisApp", alsoFor: await a.myDataIdentities("thisApp") });
+
+    expect(told[0]!.otherIdentities.map((i) => i.sharesSignInWithCurrent)).toEqual([true]);
+  });
+
   it("a host callback written for the earlier two arguments still works", async () => {
     const seen: string[] = [];
     const gw = gateway();

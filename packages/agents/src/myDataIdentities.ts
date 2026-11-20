@@ -33,14 +33,23 @@ export interface MyDataIdentity {
   readonly chats: number;
   /** When an app last started for it, as its records say (ISO 8601); absent when none is known. */
   readonly lastSeen?: string;
-  /** This app's agents with data there (their slugs; for a host that forgets their kept sign-ins too). */
+  /**
+   * This app's agents for that identity: those its records name and those with data there (their slugs). A host forgets their kept
+   * sign-ins with `server`; an agent can be signed in without a chat, so the records count too.
+   */
   readonly agents: readonly string[];
+  /**
+   * The identity's server is the one the identity in use connects to: a kept sign-in is keyed by the server and the agent, not by the
+   * person, so forgetting this identity's would sign the person out of the identity in use. A host skips its sign-ins. The SDK always
+   * sets it; optional so a host's own doubles stay valid. .NET: `SharesSignInWithCurrent`.
+   */
+  readonly sharesSignInWithCurrent?: boolean;
 }
 
 /**
  * What a host's own removal (`HostData.remove`) is told: the scope, and the other identities the person ticked, whose data the SDK
  * is removing. A host that keeps something per identity (a sign-in per server) removes theirs too: `forgetSignIn` with each one's
- * `server` and `agents`. .NET: `HostDataRemoval`.
+ * `server` and `agents`, but not for one that `sharesSignInWithCurrent`: that sign-in is the one in use. .NET: `HostDataRemoval`.
  */
 export interface HostDataRemoval {
   scope: DataScope;
@@ -94,6 +103,8 @@ export interface IdentityContext {
   factory: IDBFactory | undefined;
   /** The identity in use (never listed); undefined for a server that names no user. */
   current: StorePrincipal | undefined;
+  /** The address the identity in use keeps its sign-in under (`apiUrl`, else `serverUrl`; as `cleanServerUrl` keeps it); none without a server. */
+  currentServer?: string | undefined;
   thisApp: string;
   thisAgent: string;
   displayNames?: AppDisplayNames | undefined;
@@ -211,6 +222,7 @@ async function entryFor(context: IdentityContext, scope: DataScope, factory: IDB
   const own = apps.filter((a) => a.isThisApp);
   const ownAgents = [...new Set(own.flatMap((a) => a.agents))].filter((a) => withData.has(a));
   const ran = own.some((a) => a.recorded);
+  const signInAgents = [...new Set([...own.filter((a) => a.recorded).flatMap((a) => a.agents), ...ownAgents])];
   if (scope === "thisApp" && !ran && ownAgents.length === 0) return undefined; // this app never ran for that identity
   const ownRecord = records.find((r) => r.app === context.thisApp);
   const server = cleanServerUrl(ownRecord?.server) ?? records.map((r) => cleanServerUrl(r.server)).find((s) => s !== undefined);
@@ -222,10 +234,16 @@ async function entryFor(context: IdentityContext, scope: DataScope, factory: IDB
     ...(!isOwnAi && server ? { server } : {}),
     chats: counted.reduce((sum, agent) => sum + (chatsOf.get(agent) ?? 0), 0),
     ...(lastSeen ? { lastSeen } : {}),
-    agents: Object.freeze([...ownAgents]),
+    agents: Object.freeze(signInAgents),
+    sharesSignInWithCurrent: !isOwnAi && server !== undefined && context.currentServer !== undefined && sameSignInServer(server, context.currentServer),
   });
   principals.set(identity, principal);
   return { identity, principal, bases, plan: planMyData(apps), sessionAgents, approvalAgents, reasoningAgents };
+}
+
+/** The same server as a sign-in's key sees it (`AgentTokenProvider.storeKey`: the address with one trailing slash). */
+function sameSignInServer(a: string, b: string): boolean {
+  return a.replace(/\/+$/, "").toLowerCase() === b.replace(/\/+$/, "").toLowerCase();
 }
 
 /**

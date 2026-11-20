@@ -28,7 +28,7 @@ import { pageLocalStorage } from "./userData.js";
 import { confirmIdentities, listIdentityEntries, removeIdentity, type IdentityContext, type MyDataIdentity } from "./myDataIdentities.js";
 import { DefaultStores, buildExport, deleteHostData, deleteUserDatabases, deleteUserLocalStorage, userDatabaseNames, type DataDeletion, type MyDataExport } from "./dataRights.js";
 import {
-  IndexedDbAppRecords, MemoryAppRecords, appNameOf, cleanDisplayNames, listMyDataApps, planMyData,
+  IndexedDbAppRecords, MemoryAppRecords, appNameOf, cleanDisplayNames, cleanServerUrl, listMyDataApps, planMyData,
   type AppDisplayNames, type AppRecords, type DataScope, type MyDataApp, type MyDataOptions, type MyDataPlan,
 } from "./myData.js";
 import { deleteDatabase, deletesAgents, listsAgents } from "./storeSupport.js";
@@ -1206,7 +1206,14 @@ export class FadenstackAgent implements AgentSwitch {
   #identityContext(): IdentityContext {
     const principal = this.profile.principal;
     return { factory: globalThis.indexedDB, current: principal ? { tenantId: principal.tenantId, userId: principal.userId } : undefined,
-      thisApp: this.appName, thisAgent: this.slug, displayNames: this.appDisplayNames, storage: pageLocalStorage() };
+      currentServer: cleanServerUrl(this.#signInServer()), thisApp: this.appName, thisAgent: this.slug, displayNames: this.appDisplayNames,
+      storage: pageLocalStorage() };
+  }
+
+  /** The address a sign-in to this agent's server is kept under (the API's address, else the server's); none without a server. */
+  #signInServer(): string | undefined {
+    const options = this.serverClient?.options;
+    return (options?.apiUrl ?? options?.serverUrl)?.toString();
   }
 
   /** The app's name for the person's data: what the host described (`describeApp`), else the slug. .NET: `AppName`. */
@@ -1252,8 +1259,8 @@ export class FadenstackAgent implements AgentSwitch {
   async #recordApp(principal: AgentPrincipal | undefined): Promise<void> {
     if (!principal || (this.settings.sessions && this.settings.approvalStore)) return;
     try {
-      // The server too, so another identity's "Remove my data" can name this one by its address (0.3.1); none for the own AI.
-      await this.#appRecords?.record(this.appName, this.slug, new Date(this.clock()).toISOString(), this.appDisplayNames, this.serverClient?.options.serverUrl?.toString());
+      // The server too (where its sign-in is kept), so another identity's "Remove my data" can name this one and forget that sign-in (0.3.1); none for the own AI.
+      await this.#appRecords?.record(this.appName, this.slug, new Date(this.clock()).toISOString(), this.appDisplayNames, this.#signInServer());
     } catch {
       // inferred from its data instead
     }
