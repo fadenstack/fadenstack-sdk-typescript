@@ -325,6 +325,14 @@ describe("part B: read_result", () => {
     expect(page3).not.toContain("[Page 4]");
     expect(page3).not.toContain("[More from offset");
     expect(run({ id: "call-t1", find: "Text of page 3" })).toContain('passage(s) for "Text of page 3"'); // words: passages, as before
+    // The mark without its brackets, in any case, gets the part too (the Nextcloud kit's .nc3: the model searched "page 10").
+    for (const asked of ["page 10", "Page 10", "[ page 10 ]", "PAGE 10"]) {
+      const page10 = run({ id: "call-t1", find: asked });
+      expect(page10).toContain("[Page 10] Text of page 10.");
+      expect(page10).not.toContain("[Page 11]");
+    }
+    expect(run({ id: "call-t1", find: "page 99" })).toContain("is not in its"); // no such mark: a plain find
+    expect(run({ id: "call-t1", find: "section 3" })).toContain("is not in its"); // another word: a plain find
     expect(run({ id: "call-t1", find: "zebra" })).toBe(`[read_result call-t1: "zebra" is not in its ${book.length.toLocaleString("en-US")} characters.]`);
   });
 

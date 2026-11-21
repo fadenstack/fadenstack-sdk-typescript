@@ -95,7 +95,9 @@ export function readFromTranscript(transcript: readonly TranscriptEntry[], args:
 function part(text: string, words: string): { start: number; end: number; whole: boolean } | undefined {
   const marks = partMarks(text);
   if (!marks) return undefined;
-  const wanted = fold(words);
+  // "[Page 10]", but also "page 10" or "Page 10" without the brackets (the Nextcloud kit's .nc3, 21 Nov: the model searched "page 10").
+  const asked = MARK_ASKED.exec(words);
+  const wanted = fold(asked ? `[${asked.groups!.word} ${asked.groups!.n}]` : words);
   const at = marks.all.findIndex((m) => fold(m.mark) === wanted);
   if (at < 0) return undefined;
   const start = marks.all[at]!.at;
@@ -103,6 +105,9 @@ function part(text: string, words: string): { start: number; end: number; whole:
   const end = Math.min(next, start + READ_RESULT_MAX_LENGTH);
   return { start, end, whole: end === next };
 }
+
+/** A part's mark as a model may ask for it: a word and a number, with or without the brackets. .NET: `ReadResult.MarkAsked`. */
+const MARK_ASKED = /^\[?\s*(?<word>\p{L}{1,16})\s+(?<n>[0-9]{1,5})\s*\]?$/u;
 
 /** Which of the text's part marks a slice spans, such as `, from "[Page 6]" to "[Page 8]"`; empty when it has none. .NET: `ReadResult.Spans`. */
 function spans(text: string, start: number, end: number): string {
