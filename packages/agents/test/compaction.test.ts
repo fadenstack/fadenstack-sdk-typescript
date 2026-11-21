@@ -185,6 +185,15 @@ describe("in a session", () => {
     expect(s.gateway.modelCalls).toHaveLength(2);
   });
 
+  it("retries the gateway's refusal inside a stream the same way (core 0.7.2 rc2's shape)", async () => {
+    const inStream = { text: "", streamError: { code: "context_length_exceeded", message: "The conversation is longer than the model's context window. Try again with less of it, or start a new chat." } };
+    const s = await setup({ ...agent(32_768), model: scripted(inStream, { text: "Fine." }) });
+    const session = await s.agent.startSession();
+    const result = await session.send("Hello.");
+    expect(result.text).toBe("Fine.");
+    expect(s.gateway.modelCalls).toHaveLength(2);
+  });
+
   it("retries without a window too: the retry keys on the code alone", async () => {
     const s = await setup({ ...agent(), model: scripted(overflow, { text: "Fine." }) });
     const session = await s.agent.startSession();
