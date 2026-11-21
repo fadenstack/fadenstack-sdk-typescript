@@ -26,7 +26,7 @@ import { type ApprovalStore, type StoredApproval } from "./approvalStore.js";
 import { ARGUMENTS_SHA256_FEATURE, AuditRetention, MemoryAuditLog, type AuditExportFormat, type AuditLog, type AuditVerification } from "./audit.js";
 import { pageLocalStorage } from "./userData.js";
 import { confirmIdentities, listIdentityEntries, removeIdentity, type IdentityContext, type MyDataIdentity } from "./myDataIdentities.js";
-import { DefaultStores, buildExport, deleteHostData, deleteUserDatabases, deleteUserLocalStorage, userDatabaseNames, type DataDeletion, type MyDataExport } from "./dataRights.js";
+import { DefaultStores, buildExport, deleteHostData, deleteHostIdentityData, deleteUserDatabases, deleteUserLocalStorage, userDatabaseNames, type DataDeletion, type MyDataExport } from "./dataRights.js";
 import {
   IndexedDbAppRecords, MemoryAppRecords, appNameOf, cleanDisplayNames, cleanServerUrl, listMyDataApps, planMyData,
   type AppDisplayNames, type AppRecords, type DataScope, type MyDataApp, type MyDataOptions, type MyDataPlan,
@@ -1294,6 +1294,10 @@ export class FadenstackAgent implements AgentSwitch {
       // The ticked identities' data goes after the person's own and before the host's, which is told which went. .NET: the same order.
       let ofOthers = 0;
       for (const entry of others) ofOthers += await removeIdentity(this.#identityContext(), scope, entry);
+      // What the host keeps per identity (rc.4), for the identity in use and each ticked one, before the host's own removal.
+      const current = this.#identityContext().current;
+      ofOthers += await deleteHostIdentityData(this.settings.hostData,
+        [...(current ? [{ principal: current, inUse: true }] : []), ...others.map((e) => ({ principal: e.principal, inUse: false }))]);
       return {
         storesCleared: storesCleared + ofOthers + await deleteHostData(this.settings.hostData, scope, signal, undefined, undefined, others.map((e) => e.identity)),
         hostSessionStoreLeft, hostApprovalStoreLeft, hostStoresLeft: hostSessionStoreLeft || hostApprovalStoreLeft,

@@ -227,6 +227,41 @@ describe("my data: the device's other identities", () => {
     expect(localStorage.length).toBe(0);
   });
 
+  it("the host's own data per identity goes for the identity in use and the ticked ones, never the SDK's names (rc.4)", async () => {
+    // The Nextcloud session's point: another Nextcloud user's panel preferences stayed when that identity was ticked.
+    const gw = gateway();
+    const { client, tokens } = FadenstackClient.forAgent({ serverUrl: gw.serverUrl, agent: AGENT_A, fetch: gw.fetch });
+    await tokens.signIn(await loginWithPassword({ apiUrl: gw.serverUrl, email: "anna@example.com", password: "secret", fetch: gw.fetch }));
+    const asked: unknown[] = [];
+    const a = FadenstackAgent.createBuilder().useClient(client).useApprovals(() => Promise.resolve(ApprovalDecision.approveAlways())).describeApp({ name: APP_A })
+      .useHostData({
+        perIdentity: (identity) => {
+          asked.push({ ...identity });
+          return { localStoragePrefixes: [`nc.${identity.userId}.`, "fadenstack.", "", "fade"], indexedDb: [`nc-files-${identity.userId}`, name("fadenstack-skills", OLD_USER)] };
+        },
+      }).build();
+    await a.start();
+    await seedAll();
+    await seedShared(OLD_USER);
+    for (const user of ["user-1", "user-2", "user-3"]) localStorage.setItem(`nc.${user}.panel`, "wide");
+    localStorage.setItem("fadenstack.language:tenant-1:user-3", "de");
+    await new Promise<void>((resolve) => { const open = indexedDB.open("nc-files-user-2"); open.onsuccess = () => { open.result.close(); resolve(); }; });
+    const ticked = (await a.myDataIdentities("thisApp")).find((i) => i.server === EARLIER)!;
+
+    await a.deleteMyData({ scope: "thisApp", alsoFor: [ticked] });
+
+    expect(asked).toEqual([
+      { tenantId: "tenant-1", userId: "user-1", inUse: true, isOwnAi: false },
+      { tenantId: "tenant-1", userId: "user-2", inUse: false, isOwnAi: false },
+    ]);
+    expect(localStorage.getItem("nc.user-1.panel")).toBeNull();
+    expect(localStorage.getItem("nc.user-2.panel")).toBeNull();
+    expect(localStorage.getItem("nc.user-3.panel")).toBe("wide"); // not ticked
+    expect(localStorage.getItem("fadenstack.language:tenant-1:user-3")).toBe("de"); // the SDK's namespace: never through the host
+    expect(await has("nc-files-user-2")).toBe(false);
+    expect(await has(name("fadenstack-skills", OLD_USER))).toBe(true); // an SDK database: never through the host
+  });
+
   it("without a tick nothing of another identity goes", async () => {
     const a = await anna(gateway());
     await a.start();

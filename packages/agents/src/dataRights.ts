@@ -9,7 +9,7 @@ import type { TranscriptEntry } from "./transcript.js";
 import { readPersonalDatabases, type PersonalDatabases } from "./personalData.js";
 import type { DataScope, MyDataApp, MyDataPlan } from "./myData.js";
 import type { HostDataRemoval, MyDataIdentity } from "./myDataIdentities.js";
-import { deletePersonalLocalEntries, pageLocalStorage, personalLocalEntries, userStoreName, type StorePrincipal } from "./userData.js";
+import { STANDALONE_PRINCIPAL, deletePersonalLocalEntries, pageLocalStorage, personalLocalEntries, userStoreName, type StorePrincipal } from "./userData.js";
 
 /**
  * What `FadenstackAgent.deleteMyData` did: how many of the SDK's own stores it removed, and whether a store the host passed was
@@ -55,12 +55,88 @@ export interface HostData {
   /** Prefixes of `localStorage` keys to delete; one count per key. */
   localStoragePrefixes?: readonly string[];
   /**
+   * What the host keeps per identity (sdk 0.3.1-rc.4; the Nextcloud session's point, and the TS half of the desktop's Ask 3): the SDK
+   * asks it for the identity in use and for each other identity the person ticked, inside the removal, and deletes the databases and
+   * `localStorage` keys it names, whatever the scope. The identity's tenant and user reach only this function, never a panel. Names in
+   * the SDK's own namespaces (`fadenstack-…`, `fadenstack.…`) and empty prefixes are left alone. .NET: `AgentBuilder.UsePersonFolders`.
+   */
+  perIdentity?(identity: HostIdentity): HostIdentityData | undefined;
+  /**
    * The host's own removal, for what the lists above cannot name: returns how many things it removed. Runs after the lists. `removal`
    * (0.3.1) also says which other identities the person ticked, whose data the SDK removed (`otherIdentities`: none for a plain
    * removal), so the host removes what it keeps for them (`forgetSignIn`); a callback written for two arguments works as before.
    * .NET: `UseHostDataRemoval`.
    */
   remove?(scope: DataScope, signal?: AbortSignal, removal?: HostDataRemoval): Promise<number>;
+}
+
+/** An identity a host keeps data for (`HostData.perIdentity`): its tenant and user as the server named them, the own AI, the one in use. */
+export interface HostIdentity {
+  readonly tenantId: string;
+  readonly userId: string;
+  /** The person's own AI (standalone mode). */
+  readonly isOwnAi: boolean;
+  /** The identity in use, not one the person ticked. */
+  readonly inUse: boolean;
+}
+
+/** What a host keeps for one identity (`HostData.perIdentity`). */
+export interface HostIdentityData {
+  /** Names of IndexedDB databases; one count per database that existed. */
+  indexedDb?: readonly string[];
+  /** Prefixes of `localStorage` keys; one count per key. */
+  localStoragePrefixes?: readonly string[];
+}
+
+/** The SDK's own databases (`fadenstack-…`) and `localStorage` keys (`fadenstack.…`). */
+const SDK_NAMESPACES = ["fadenstack-", "fadenstack."];
+
+/** A host's name that may be deleted per identity: not empty, not in the SDK's namespaces nor a start of one (so no SDK database or key goes this way). */
+const hostsOwn = (name: string): boolean => {
+  const lower = name.toLowerCase();
+  return name !== "" && !SDK_NAMESPACES.some((ns) => lower.startsWith(ns) || ns.startsWith(lower));
+};
+
+/**
+ * Removes what the host keeps per identity (`HostData.perIdentity`) for the identity in use and the ticked ones; how many things went.
+ * A host's function that throws stops nothing else: that identity's lists count as none.
+ */
+export async function deleteHostIdentityData(
+  host: HostData | undefined, identities: readonly { principal: StorePrincipal; inUse: boolean }[],
+  factory: IDBFactory | undefined = globalThis.indexedDB, storage: Storage | undefined = pageLocalStorage(),
+): Promise<number> {
+  if (!host?.perIdentity) return 0;
+  let removed = 0;
+  for (const { principal, inUse } of identities) {
+    let lists: HostIdentityData | undefined;
+    try {
+      lists = host.perIdentity(Object.freeze({
+        tenantId: principal.tenantId, userId: principal.userId, inUse,
+        isOwnAi: principal.tenantId === STANDALONE_PRINCIPAL.tenantId && principal.userId === STANDALONE_PRINCIPAL.userId,
+      }));
+    } catch {
+      continue;
+    }
+    if (factory) for (const name of (lists?.indexedDb ?? []).filter(hostsOwn)) if (await deleteDatabase(factory, name)) removed++;
+    if (storage) removed += removeLocalStorage(storage, (lists?.localStoragePrefixes ?? []).filter(hostsOwn));
+  }
+  return removed;
+}
+
+function removeLocalStorage(storage: Storage, prefixes: readonly string[]): number {
+  let removed = 0;
+  for (const prefix of prefixes) {
+    const names: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const name = storage.key(i);
+      if (name !== null && name.startsWith(prefix)) names.push(name);
+    }
+    for (const name of names) {
+      storage.removeItem(name);
+      removed++;
+    }
+  }
+  return removed;
 }
 
 /**
