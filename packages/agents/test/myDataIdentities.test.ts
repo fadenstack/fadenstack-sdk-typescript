@@ -2,6 +2,7 @@ import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FadenstackClient, loginWithPassword } from "@fadenstack/client";
+import { toAgentPrincipal } from "../../client/src/models.js";
 import {
   ApprovalDecision, FadenstackAgent, IndexedDbApprovalStore, IndexedDbAppRecords, IndexedDbReasoningStore, IndexedDbSessionStore,
   STANDALONE_PRINCIPAL, userStoreName, type HostDataRemoval, type MyDataIdentity, type StorePrincipal,
@@ -389,9 +390,23 @@ describe("my data: the device's other identities", () => {
 
   describe("the names of the databases it reads", () => {
     it("parses what userStoreName writes, for every kind of user", () => {
-      for (const p of [SERVER_USER, STANDALONE_PRINCIPAL, { tenantId: "t:1", userId: "a/b c" }, { tenantId: "t", userId: "governed:standalone" }, { tenantId: "ünï", userId: "u" }]) {
+      for (const p of [SERVER_USER, STANDALONE_PRINCIPAL, { tenantId: "t:1", userId: "a/b c" }, { tenantId: "t", userId: "governed:standalone" },
+        { tenantId: "standalone", userId: "governed:governed:standalone" }, { tenantId: "ünï", userId: "u" }]) {
         expect(parseStoreName(userStoreName("fadenstack-sessions", p))).toEqual({ base: "fadenstack-sessions", principal: p });
       }
+    });
+
+    it("gives a server id that starts with the marker its own stores, apart from the governed standalone person's", () => {
+      // The lanes session's review, 21 Nov: tenant "standalone" and a user id literally "governed:standalone" made the same names as the
+      // governed person standalone/standalone. The client marks such an id once more (sdk 0.3.1-rc.4).
+      const principal = (user: string) => toAgentPrincipal({ tenant_id: "standalone", user_id: user, agent_id: "a" })!;
+      const literal = principal("governed:standalone");
+      const governed = principal("standalone");
+      expect(literal.userId).toBe("governed:governed:standalone");
+      expect(governed.userId).toBe("governed:standalone");
+      expect(userStoreName("fadenstack-sessions", literal)).not.toBe(userStoreName("fadenstack-sessions", governed));
+      expect(parseStoreName(userStoreName("fadenstack-sessions", literal))?.principal).toEqual({ tenantId: "standalone", userId: "governed:governed:standalone" });
+      expect(principal("u-1").userId).toBe("u-1"); // any other id as before
     });
 
     it("refuses anything that is not exactly such a name", () => {

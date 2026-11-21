@@ -120,7 +120,9 @@ export function toAgentPrincipal(value: unknown): AgentPrincipal | undefined {
   if (!str(p["tenant_id"]) || !str(p["user_id"]) || !str(p["agent_id"])) return undefined;
   const tenantId = str(p["tenant_id"])!;
   const user = str(p["user_id"])!;
-  const userId = tenantId === "standalone" && user === "standalone" ? GOVERNED_USER_MARKER + user : user;
+  // An id that already starts with the marker gets it once more (sdk 0.3.1-rc.4): a server id literally `governed:standalone` would
+  // otherwise make the same store names as the governed `standalone` person. .NET: `FadenstackPaths.GovernedUserId`.
+  const userId = (tenantId === "standalone" && user === "standalone") || user.startsWith(GOVERNED_USER_MARKER) ? GOVERNED_USER_MARKER + user : user;
   return { tenantId, userId, agentId: str(p["agent_id"])!, deviceId: str(p["device_id"]) ?? null };
 }
 
