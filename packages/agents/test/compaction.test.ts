@@ -381,6 +381,33 @@ describe("part B: in a session", () => {
     expect(resultOf(last.messages, "c-d")).toContain("call nc_read_file again with a narrower range");
   });
 
+  it("when the server's governance takes read_result out, the session stops pointing to it", async () => {
+    // Core 0.7.2 rc2: an admin's rule can take read_result out of the request, and the gateway says so (faden.tool_denied).
+    const denied = { type: "CUSTOM", name: "faden.tool_denied", value: { toolCallName: "read_result", message: "read_result is not allowed here." } };
+    const model = scripted(
+      call("c-a", "nc_read_file", { path: "a.pdf" }), { text: "Read a." },
+      { text: "Noted.", events: [denied] }, // the turn the server took it out in
+      call("c-b", "nc_read_file", { path: "b.pdf" }), { text: "Read b." },
+      call("c-c", "nc_read_file", { path: "c.pdf" }), { text: "Read c." },
+      call("c-d", "nc_read_file", { path: "d.pdf" }), { text: "Read d." },
+      { text: "Fine." });
+    const s = await setup({ agents: [{ slug: "docs", contract: [READ], contextLength: 32_768 }], model }, undefined, (b) => b.addTools(readFile));
+    const session = await s.agent.startSession();
+    await session.send("Read a.pdf.");
+    await session.send("Anything else?");
+    for (const file of ["b", "c", "d"]) await session.send(`Read ${file}.pdf.`);
+
+    await session.send("What did page 1 of the first say?");
+
+    expect(s.gateway.modelCalls[0]!.tools.map((t) => t.name)).toContain("read_result"); // offered at first
+    const last = s.gateway.modelCalls[s.gateway.modelCalls.length - 1]!;
+    expect(JSON.stringify(last)).not.toContain("read_result"); // neither offered nor named once the server took it out
+    const sent = texts(last.messages);
+    expect(sent.some((m) => m.startsWith("tool:") && m.includes("call nc_read_file again with a narrower range"))).toBe(true);
+    // Without previews the reads pass the budget, so the oldest turns go, and part A's marker says so.
+    expect(sent.some((m) => m.startsWith("system:") && m.includes("read the source again or tell the person"))).toBe(true);
+  });
+
   it("offers read_result only when the model's window is known", async () => {
     const s = await setup({ agents: [{ slug: "docs", contract: [READ] }], model: scripted({ text: "Fine." }) }, undefined, (b) => b.addTools(readFile));
     const session = await s.agent.startSession();

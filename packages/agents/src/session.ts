@@ -335,6 +335,9 @@ export class ChatSession {
     this.#contextFactor = factor;
   }
 
+  /** @internal The server's governance took read_result out of a request of this session (faden.tool_denied): no read-back texts from then on (rc.4). */
+  readBackDenied = false;
+
   /** @internal The history for one request within `budget` (rc.4, compaction part A): see `ContextBuilder.buildWithin`. */
   buildHistory(budget: ContextBudget): ContextBuild {
     return this.#context.buildWithin(this.#entries, budget);
@@ -949,7 +952,7 @@ class Turn {
       instructionsTokens: instructionsTokens(this.#agent.settings.instructions),
       toolTokens: toolTokens(options.tools),
       factor: this.#session.contextFactor,
-      readBack: this.#agent.readsBack,
+      readBack: this.#agent.readsBack && !this.#session.readBackDenied,
     };
     const built = this.#session.buildHistory(budget);
     this.#session.trimmed(built, budget, this.#id, (e) => this.#emit(e));
@@ -1135,6 +1138,9 @@ class Turn {
         else this.#mark(value);
         break;
       case "faden.tool_denied": {
+        // The server's governance took read_result out of the request (core 0.7.2: an admin's rule, a class rule): from the next
+        // request on, the session neither offers nor names it (rc.4). .NET: the same.
+        if (str(value, "toolCallName") === READ_RESULT_NAME) this.#session.readBackDenied = true;
         this.#toolDenied = true;
         this.#denials.push(aimOf(value));
         const notice: GovernanceNotice = {

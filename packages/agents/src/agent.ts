@@ -1404,7 +1404,8 @@ export class FadenstackAgent implements AgentSwitch {
     const pictures = this.imagesAvailable;
     return this.#tools
       .filter((t) => (pictures || !t.makesPictures) && (!t.scope || (session !== undefined && t.scope.offers(t, session)))
-        && decideTool(mode, t.toolClass) !== "hidden")
+        && decideTool(mode, t.toolClass) !== "hidden"
+        && !(session?.readBackDenied && t.name === READ_RESULT_NAME)) // the server's governance took it out (rc.4)
       .map(toDefinition);
   }
 
