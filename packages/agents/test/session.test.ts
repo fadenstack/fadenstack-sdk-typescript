@@ -242,6 +242,46 @@ describe("a model call that ends with nothing", () => {
     ]);
   });
 
+  const NUDGE = "[Note from the app, not from the person: write your answer to the person now, from the results above.]";
+  const script = (...replies: object[]): FakeModel => {
+    let n = 0;
+    return () => (replies[n++] as never) ?? { text: "Not reached." };
+  };
+  const readPage = { toolCalls: [{ name: "read_page", arguments: { page: 7 } }] };
+
+  it("asks a round that stopped with nothing after tool results once more", async () => {
+    // The demo of 21 Nov (gpt-oss in Ollama): after a tool result the model stopped with nothing, though it had room (planning's go).
+    const s = await setup({ model: script(readPage, { reasoning: "Thinking it over." }, { text: "Page 7 has a table." }) });
+    const session = await s.agent.startSession();
+    const result = await session.send("What is on page 7?");
+    expect(result.text).toBe("Page 7 has a table.");
+    expect(result.notices).toEqual([]);
+    expect(s.gateway.modelCalls).toHaveLength(3);
+    expect(s.gateway.modelCalls[2]!.messages.at(-1)).toEqual({ role: "user", content: NUDGE });
+    // The note is for that one request: the try before it had none, and the transcript keeps no trace of it.
+    expect(JSON.stringify(s.gateway.modelCalls[1]!.messages)).not.toContain("[Note from the app");
+    expect(JSON.stringify(session.transcript)).not.toContain("[Note from the app");
+  });
+
+  it("tells the person when the second try is empty too, and does not ask a third time", async () => {
+    const s = await setup({ model: script(readPage, {}, {}) });
+    const session = await s.agent.startSession();
+    expect((await session.send("What is on page 7?")).notices).toEqual([EMPTY]);
+    expect(s.gateway.modelCalls).toHaveLength(3);
+  });
+
+  it("does not ask the first round, a round out of length or a refused one again", async () => {
+    const first = await setup({ model: script({}) });
+    expect((await (await first.agent.startSession()).send("Hello.")).notices).toEqual([EMPTY]);
+    expect(first.gateway.modelCalls).toHaveLength(1); // nothing to answer from yet
+    const length = await setup({ model: script(readPage, { finish: "length" }) });
+    expect((await (await length.agent.startSession()).send("Page 7?")).notices[0]).toMatchObject({ category: "length" });
+    expect(length.gateway.modelCalls).toHaveLength(2); // out of room: asking again would not help
+    const refused = await setup({ model: script(readPage, { refuse: { stage: "output", message: "Stopped." } }) });
+    expect((await (await refused.agent.startSession()).send("Page 7?")).notices[0]).toMatchObject({ outcome: "response_blocked" });
+    expect(refused.gateway.modelCalls).toHaveLength(2);
+  });
+
   it("is no notice for an answer, a tool call, a cut-off answer, a refusal or a stop", async () => {
     const replies: FakeModel[] = [
       () => ({ text: "Here." }),

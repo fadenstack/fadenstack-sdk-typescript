@@ -68,6 +68,11 @@ export const AgentLog = Object.freeze({
     "The instructions and tool definitions take about {Tokens} tokens of the model's {Window}-token window, more than 30%: little is left for the chat"),
   readBackRemovedByStage: defineLog(AGENT_LOG_CATEGORY, 2097, "ReadBackRemovedByStage", "warning",
     "A chat stage of the app took read_result out of the request: the history keeps earlier results whole or cut and does not point to it. A stage that narrows the tools should keep read_result, which reads only this chat's own transcript; the SDK's other tools are the app's call"),
+  // An empty answer (sdk 0.3.1-rc.4): counts only.
+  nudged: defineLog(AGENT_LOG_CATEGORY, 2098, "Nudged", "information",
+    "Turn {TurnId}, round {Round}: the model stopped without an answer after tool results; it is asked once more"),
+  emptyAnswer: defineLog(AGENT_LOG_CATEGORY, 2099, "EmptyAnswer", "information",
+    "Turn {TurnId}, round {Round} ended without an answer: finish {Finish}, {PromptTokens} prompt and {CompletionTokens} completion tokens, asked again {Nudged}"),
 
   // The off-switch and "Stop everything" (core 0.7.1, release plan 8.3 and 8.11): the agent's slug and counts, never content (ASVS 5.0 V16).
   agentTurnedOff: defineLog(AGENT_LOG_CATEGORY, 2090, "AgentTurnedOff", "warning",

@@ -107,6 +107,8 @@ export interface FakeAgent {
    * as an older server. The SDK's history budget follows it (sdk 0.3.1-rc.4). .NET test kit: `Gateway.ContextLength`.
    */
   contextLength?: number;
+  /** The profile's `thinks_when_off` (the model reasons even when told not to); not sent unless set. .NET test kit: `Gateway.ThinksWhenOff`. */
+  thinksWhenOff?: boolean;
   /**
    * The profile's `images` (whether the server has an image model for the agent's tools); false unless set, as core 0.7.1 says
    * it always. The images route answers as core 0.7.1 does whatever this says: 403, `invalid_request_error`, `images_disabled`.
@@ -966,7 +968,8 @@ export class FakeGateway {
     return {
       object: "agent.profile", id: agent.id, slug: agent.slug, name: agent.name, version: agent.version, draft: false,
       model: agent.model ?? "fake-model", ...(agent.vision !== undefined ? { vision: agent.vision } : {}),
-      ...(agent.contextLength !== undefined ? { context_length: agent.contextLength } : {}), images: agent.images === true,
+      ...(agent.contextLength !== undefined ? { context_length: agent.contextLength } : {}),
+      ...(agent.thinksWhenOff !== undefined ? { thinks_when_off: agent.thinksWhenOff } : {}), images: agent.images === true,
       enabled: !this.#off, skills: agent.skills !== undefined, instructions_sha256: "0".repeat(64),
       host_tool_contract: agent.contract ?? [], server_tools: null, knowledge: [],
       local_mcp: { mode: agent.localMcpMode ?? "disable", developer_mode: user.developerMode ?? false,

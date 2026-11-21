@@ -951,7 +951,8 @@ class Turn {
    * that changed, and warns once when the fixed parts take more than 30% of the window. .NET: `BuildHistory`.
    */
   #buildHistory(options: ChatOptions): ChatMessage[] {
-    const thinks = this.#effort !== undefined && this.#effort !== "none";
+    // A reasoning effort set, or a model that reasons even when told not to (the endpoint check's thinksWhenOff, gpt-oss).
+    const thinks = (this.#effort !== undefined && this.#effort !== "none") || this.#agent.profile.thinksWhenOff === true;
     const window = this.#agent.profile.contextLength;
     const budget: ContextBudget = {
       window: window !== undefined && window > 0 ? window : undefined,
@@ -1011,9 +1012,12 @@ class Turn {
       toolCallCount: calls.length, text: answer,
     });
     // At most two tries: when the model refuses the request as longer than its window before it said anything, the history is built
-    // again at 75% of its budget, once, and the session keeps that share (rc.4; Cline's and Roo's cut and retry).
+    // again at 75% of its budget, once, and the session keeps that share (rc.4; Cline's and Roo's cut and retry). And once, when a
+    // round after tool results ends with a normal stop and nothing written, it is asked again with a note (`nudges`).
+    let nudged = false;
     for (let attempt = 0; ; attempt++) {
       const history = this.#buildHistory(options);
+      if (nudged) history.push({ role: "user", content: NUDGE_NOTE });
       modelStarted = performance.now();
       await hooks.beforeModel({
         agentName: this.#agent.slug, sessionId: this.#session.id, turnId: this.#id, round: round + 1, model: modelName,
@@ -1057,6 +1061,14 @@ class Turn {
               break;
           }
         }
+        if (!nudged && nudges(round, text, calls.length, receipts.length, finish, this.#blocked !== undefined) && !signal.aborted) {
+          // The demo of 21 Nov (gpt-oss in Ollama): after a tool result the model stopped with nothing, though it had room.
+          await hooks.afterModel(modelResult("ok", hooks.content ? "" : undefined), signal);
+          nudged = true;
+          finish = undefined;
+          writeLog(this.#agent.settings.logger, AgentLog.nudged, { TurnId: this.#id, Round: round }, this.#scope);
+          continue;
+        }
         break;
       } catch (error) {
         await hooks.afterModel(modelResult(signal.aborted ? "cancelled" : "error", undefined), signal);
@@ -1097,8 +1109,12 @@ class Turn {
       });
     }
     if (this.#blocked) await this.#notice(this.#blocked);
-    // A model that thought and then wrote nothing would leave the user with nothing at all on screen.
-    else if (calls.length === 0 && isBlank(text) && !signal.aborted) await this.#notice(emptyAnswer(finish));
+    // A model that thought and then wrote nothing would leave the user with nothing at all on screen. Counts only in the log.
+    else if (calls.length === 0 && isBlank(text) && !signal.aborted) {
+      writeLog(this.#agent.settings.logger, AgentLog.emptyAnswer, { TurnId: this.#id, Round: round, Finish: finish ?? "none",
+        PromptTokens: callTokens?.input ?? 0, CompletionTokens: callTokens?.output ?? 0, Nudged: nudged }, this.#scope);
+      await this.#notice(emptyAnswer(finish));
+    }
     return planned;
   }
 
@@ -1994,6 +2010,18 @@ const MODULE_ENTRY_TYPE = /^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)+$/;
  * The notice for a model call that ended with no text and no tool call (`empty_answer`); `length` when the model ran
  * out of tokens first, often while thinking. The UI says it in the user's language and offers to try again.
  */
+/** The note a round is asked again with when it ended with nothing after tool results (rc.4; Cline's and Roo's nudge). .NET: `NudgeNote`. */
+export const NUDGE_NOTE = "[Note from the app, not from the person: write your answer to the person now, from the results above.]";
+
+/**
+ * Whether to ask a round again (planning, 21 Nov): after tool results only (not the turn's first round), and only when it ended with a
+ * normal stop and nothing of an answer came (no text, no tool call, no receipt, no refusal). A round that used up its length or was
+ * stopped is not. .NET: `ChatSession.Nudges`.
+ */
+function nudges(round: number, text: string, calls: number, receipts: number, finish: FinishReason | undefined, blocked: boolean): boolean {
+  return round > 0 && calls === 0 && receipts === 0 && !blocked && isBlank(text) && finish !== "length" && finish !== "content_filter";
+}
+
 function emptyAnswer(finish: FinishReason | undefined): GovernanceNotice {
   return finish === "length"
     ? { outcome: "empty_answer", stage: "output", category: "length", message: "The model used up its length before it wrote an answer." }

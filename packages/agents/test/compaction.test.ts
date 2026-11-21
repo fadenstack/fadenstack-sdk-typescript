@@ -475,6 +475,20 @@ describe("part B: in a session", () => {
     expect(question).toContain("read the source again or tell the person");
   });
 
+  it("gives a model that reasons anyway the reasoning reserve", async () => {
+    // Planning, 21 Nov: gpt-oss reasons whatever the effort; the endpoint check knows it (thinksWhenOff), so R is 8,192, not 4,096.
+    const sentLength = async (thinksWhenOff: boolean | undefined) => {
+      const s = await setup({ agents: [{ slug: "docs", contract: [READ], contextLength: 16_384, ...(thinksWhenOff === undefined ? {} : { thinksWhenOff }) }],
+        model: scripted(call("c1", "nc_read_file", { path: "a.pdf" }), { text: "Read." }) }, undefined, (b) => b.addTools(readFile));
+      await (await s.agent.startSession()).send("Read a.pdf.");
+      return resultOf(s.gateway.modelCalls[1]!.messages, "c1").length;
+    };
+    const reasons = await sentLength(true);
+    const plain = await sentLength(undefined);
+    expect(reasons).toBeLessThan(plain);
+    expect(await sentLength(false)).toBe(plain);
+  });
+
   it("offers read_result only when the model's window is known", async () => {
     const s = await setup({ agents: [{ slug: "docs", contract: [READ] }], model: scripted({ text: "Fine." }) }, undefined, (b) => b.addTools(readFile));
     const session = await s.agent.startSession();

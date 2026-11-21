@@ -33,6 +33,11 @@ export interface AgentProfile {
    * check's), or missing when nobody knows it. The history budget follows it (sdk 0.3.1-rc.4). .NET: `AgentProfile.ContextLength`.
    */
   contextLength?: number;
+  /**
+   * The model reasons even when told not to (standalone: the endpoint check's `thinksWhenOff`, gpt-oss for one), or missing when nobody
+   * knows. The answer's reserve in the history budget is then the one for reasoning, 8,192 tokens (sdk 0.3.1-rc.4). .NET: `AgentProfile.ThinksWhenOff`.
+   */
+  thinksWhenOff?: boolean;
   /** Whether the agent's tools can make pictures: an image model is set up. */
   images: boolean;
   /**
@@ -199,6 +204,7 @@ export function toAgentProfile(json: unknown): AgentProfile {
     vision: typeof p["vision"] === "boolean" ? (p["vision"] as boolean) : null,
     ...(typeof p["context_length"] === "number" && Number.isFinite(p["context_length"]) && p["context_length"] > 0
       ? { contextLength: Math.floor(p["context_length"]) } : {}),
+    ...(typeof p["thinks_when_off"] === "boolean" ? { thinksWhenOff: p["thinks_when_off"] as boolean } : {}),
     images: p["images"] === true,
     enabled: p["enabled"] !== false,
     skills: p["skills"] === true,
