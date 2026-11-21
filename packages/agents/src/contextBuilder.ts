@@ -250,14 +250,56 @@ function withNote(messages: ChatMessage[], note: string): void {
   messages.unshift({ role: "user", content: note }); // no message of the person kept: cannot happen, the newest turn stays
 }
 
-/** An older result's preview: its tool, its size, its first characters (contained as an attachment's), and how to read it back. .NET: `Preview`. */
+/**
+ * An older result's preview: its tool, its size, its first characters (contained as an attachment's), and how to read it back. For a JSON
+ * result, the first characters of its longest text, by its field's name (the Nextcloud kit, 21 Nov: a file's preview showed only the
+ * wrapper, the id, name and grant, and none of the document). .NET: `Preview`.
+ */
 export function preview(text: string, tool: string | undefined, callId: string): string {
-  let first = text.slice(0, PREVIEW_LENGTH);
+  const { shown, field } = previewSource(text);
+  let first = shown.slice(0, PREVIEW_LENGTH);
   const last = first.charCodeAt(first.length - 1);
   if (first.length > 0 && last >= 0xd800 && last <= 0xdbff) first = first.slice(0, -1);
   const n = text.length.toLocaleString("en-US", { maximumFractionDigits: 0 });
-  return `[Earlier result, not repeated here: ${tool === undefined || isBlank(tool) ? "a tool" : tool}, ${n} characters. It begins: "${contained(first)}"`
-    + previewTail(callId) + marksSentence(text) + PREVIEW_END;
+  const begins = field === undefined ? "It begins" : field === "" ? "It is JSON; its longest text begins" : `It is JSON; its "${field}" text begins`;
+  return `[Earlier result, not repeated here: ${tool === undefined || isBlank(tool) ? "a tool" : tool}, ${n} characters. ${begins}: "${contained(first)}"`
+    + previewTail(callId) + marksSentence(shown) + PREVIEW_END;
+}
+
+/** The shortest text a JSON result's longest text must have to stand for it in the preview, in characters. .NET: `PreviewJsonText`. */
+const PREVIEW_JSON_TEXT = 200;
+
+/** A field name that may stand in the preview: the app's own words, so letters, digits, `_`, `-` and `.` only. .NET: `PreviewFieldName`. */
+const PREVIEW_FIELD_NAME = /^[\p{L}\p{N}_.-]{1,40}$/u;
+
+/**
+ * What a preview shows: for a JSON object or array, its longest string value when that is at least `PREVIEW_JSON_TEXT` characters, with
+ * its field's name (empty when it has none the preview can show); else the text itself and no name. .NET: `ContextBuilder.PreviewSource`.
+ */
+function previewSource(text: string): { shown: string; field?: string } {
+  const start = text.trimStart();
+  if (!start.startsWith("{") && !start.startsWith("[")) return { shown: text };
+  let root: unknown;
+  try {
+    root = JSON.parse(text);
+  } catch {
+    return { shown: text };
+  }
+  let longest: string | undefined;
+  let name: string | undefined;
+  const walk = (value: unknown, property: string | undefined, depth: number): void => {
+    if (depth > 32) return;
+    if (typeof value === "string") {
+      if (value.length > (longest?.length ?? -1)) [longest, name] = [value, property];
+    } else if (Array.isArray(value)) {
+      for (const item of value) walk(item, property, depth + 1);
+    } else if (value !== null && typeof value === "object") {
+      for (const [key, item] of Object.entries(value)) walk(item, key, depth + 1);
+    }
+  };
+  walk(root, undefined, 0);
+  return longest !== undefined && longest.length >= PREVIEW_JSON_TEXT
+    ? { shown: longest, field: name !== undefined && PREVIEW_FIELD_NAME.test(name) ? name : "" } : { shown: text };
 }
 
 /** The start of a preview's read-back sentence, for the call `callId` (the guard finds it by this). .NET: `PreviewTail`. */

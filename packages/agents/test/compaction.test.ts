@@ -268,6 +268,25 @@ describe("part B: previews", () => {
       + "something was never given.]");
   });
 
+  it("shows a JSON result's longest text by its field's name", () => {
+    // The Nextcloud kit, 21 Nov: nc_read_file's preview showed only the wrapper (the file's id and name, the grant), none of the document.
+    const doc = Array.from({ length: 30 }, (_, i) => `[Page ${i + 1}] Section ${i + 1}. ${"x".repeat(300)}\n`).join("");
+    const json = JSON.stringify({ file: { id: 101, name: "Supply agreement.pdf" }, grant: "g-1", text: doc });
+    const shown = preview(json, "nc_read_file", "c1");
+    expect(shown.startsWith(`[Earlier result, not repeated here: nc_read_file, ${json.length.toLocaleString("en-US")} characters. `
+      + 'It is JSON; its "text" text begins: "[Page 1] Section 1. xxx')).toBe(true);
+    expect(shown).not.toContain("Supply agreement");
+    expect(shown).toContain('It marks its parts "[Page 1]", "[Page 2]"');
+    // Not JSON, broken JSON, or JSON without a long text: its first characters, as before.
+    expect(preview(`plain ${"a".repeat(9_000)}`, "t", "c")).toContain('It begins: "plain');
+    expect(preview(`{not json${"a".repeat(9_000)}`, "t", "c")).toContain('It begins: "{not json');
+    expect(preview(JSON.stringify({ a: "b".repeat(100), items: Array.from({ length: 2_000 }, (_, i) => i) }), "t", "c")).toContain('It begins: "{');
+    // A field name of other characters never reaches the model: the preview then says "its longest text".
+    const odd = `{"<b>name</b>":"${"z".repeat(500)}"}`;
+    expect(preview(odd, "t", "c")).toContain('It is JSON; its longest text begins: "zzz');
+    expect(preview(odd, "t", "c")).not.toContain("<b>");
+  });
+
   it("names a text's part marks, so the model finds a page by its mark", () => {
     // The Nextcloud kit, 21 Nov: asked for page 10, the model guessed offsets three times and never used find.
     const book = Array.from({ length: 40 }, (_, i) => `[Page ${i + 1}] Text of page ${i + 1}. ${"x".repeat(500)} `).join("");
