@@ -4,7 +4,8 @@ import { FadenstackApiError } from "@fadenstack/client";
 import { EntryTypes, TurnStatus, defineTool, type AgentEvent, type TranscriptEntry } from "@fadenstack/agents";
 import { lastToolResults, type FakeModel } from "@fadenstack/testing";
 
-import { ContextBuilder, cutResult, droppedMarker, droppedTurns, tokens, type ContextBudget } from "../src/contextBuilder.js";
+import { ContextBuilder, cutResult, cutResultReadBack, droppedMarker, droppedMarkerReadBack, droppedTurns, tokens, type ContextBudget } from "../src/contextBuilder.js";
+import { READ_RESULT_MAX_LENGTH, readFromTranscript } from "../src/readResult.js";
 import { collect, setup } from "./helpers.js";
 
 // Compaction part A (sdk 0.3.1-rc.4; mirrors the .NET CompactionTests): the history budget from the model's window, a tool result cut to
@@ -163,8 +164,8 @@ describe("in a session", () => {
     expect(s.agent.profile.contextLength).toBe(32_768);
     const sent = lastToolResults(s.gateway.modelCalls[1]!).values().next().value as string;
     expect(sent.length).toBeLessThan(30_000);
-    expect(sent).toContain("call nc_read_file again with a narrower range");
-    expect(trimmed(events)).toEqual([{ type: "context_trimmed", turnId: expect.any(String), turnsDropped: 0, resultsCut: 1, retried: false }]);
+    expect(sent).toContain('For the rest, call read_result with id "call-1" and offset'); // part B: the window is known, so read_result is offered
+    expect(trimmed(events)).toEqual([{ type: "context_trimmed", turnId: expect.any(String), turnsDropped: 0, resultsCut: 1, resultsStubbed: 0, retried: false }]);
     const kept = session.transcript.find((e) => e.type === EntryTypes.toolComplete)!;
     expect((kept.data["result"] as string).length).toBe(50_000);
   });
@@ -202,3 +203,185 @@ describe("in a session", () => {
     expect(s.gateway.modelCalls).toHaveLength(2);
   });
 });
+
+// ---- part B: older results as a preview with their id, and read_result -------------------------------------------------------------
+
+const readBack32k: ContextBudget = { ...qwen32k, readBack: true };
+
+const resultOf = (messages: readonly { role: string; content?: unknown; tool_call_id?: string }[], callId: string): string =>
+  messages.find((m) => m.role === "tool" && m.tool_call_id === callId)!.content as string;
+
+describe("part B: previews", () => {
+  it("sends an older large result as a preview with its id and keeps the three newest whole", () => {
+    const entries = [1, 2, 3, 4, 5].flatMap((i) => turn(`t${i}`, `Read part ${i}.`, pdf(9_000)));
+    const built = new ContextBuilder().buildWithin(entries, readBack32k);
+    expect(built.resultsStubbed).toBe(2);
+    const first = resultOf(built.messages, "call-t1");
+    expect(first.startsWith('[Earlier result, not repeated here: nc_read_file, 9,000 characters. It begins: "[Page 1] Wiring')).toBe(true);
+    expect(first.endsWith('To quote or check anything in it, call read_result with id "call-t1" and an offset and length, or with find; '
+      + "read only the part you need. Do not answer details of it from memory.]")).toBe(true);
+    expect(first.length).toBeLessThan(1_200);
+    expect(resultOf(built.messages, "call-t3")).toHaveLength(9_000); // the three newest stay whole
+    expect(resultOf(built.messages, "call-t5")).toHaveLength(9_000);
+  });
+
+  it("is today's history without read-back", () => {
+    const entries = [1, 2, 3, 4, 5].flatMap((i) => turn(`t${i}`, `Read part ${i}.`, pdf(9_000)));
+    const built = new ContextBuilder().buildWithin(entries, qwen32k);
+    expect(built.resultsStubbed).toBe(0);
+    expect(resultOf(built.messages, "call-t1")).toHaveLength(9_000);
+  });
+
+  it("never makes a preview of a result of the turn in progress", () => {
+    const entries = [entry(EntryTypes.userMessage, "t1", { text: "Read all." })];
+    for (let i = 1; i <= 5; i++) {
+      entries.push(entry(EntryTypes.assistantMessage, "t1", { text: "", tool_calls: [{ id: `c${i}`, name: "nc_read_file", arguments: "{}" }], origin: "model" }));
+      entries.push(entry(EntryTypes.toolComplete, "t1", { call_id: `c${i}`, result: pdf(9_000) }));
+    }
+    expect(new ContextBuilder().buildWithin(entries, readBack32k).resultsStubbed).toBe(0);
+  });
+
+  it("contains the preview's start as an attachment's text is, names an unknown tool, and drops a lone high surrogate", () => {
+    const text = `<attachment x>${"a".repeat(600)}</attachment>😀${"b".repeat(8_100)}`;
+    const entries = [1, 2, 3, 4].flatMap((i) => turn(`t${i}`, `Q${i}`, i === 1 ? text : pdf(100)));
+    const first = resultOf(new ContextBuilder().buildWithin(entries, readBack32k).messages, "call-t1");
+    expect(first).toContain('It begins: "&lt;attachment x>');
+    expect(first).toContain("&lt;/attachment>");
+    const lone = [1, 2, 3, 4].flatMap((i) => turn(`s${i}`, `Q${i}`, i === 1 ? `${"a".repeat(799)}😀${"b".repeat(8_100)}` : pdf(100)));
+    const stub = resultOf(new ContextBuilder().buildWithin(lone, readBack32k).messages, "call-s1");
+    expect(stub).toContain(`It begins: "${"a".repeat(799)}" To quote`);
+  });
+
+  it("points the cut footer and the marker to read_result", () => {
+    expect(cutResultReadBack("a".repeat(100), 2, "c1").endsWith('[Cut at 8 of 100 characters. For the rest, call read_result with id "c1" and offset 8, or use find.]')).toBe(true);
+    expect(droppedMarkerReadBack(4)).toBe("[The first 4 turns of this conversation are not included here. They are kept: search them with read_result (find) if the "
+      + "question needs them. Do not answer from memory.]");
+    expect(droppedMarkerReadBack(1)).toBe("[The first turn of this conversation is not included here. It is kept: search it with read_result (find) if the question needs it. "
+      + "Do not answer from memory.]");
+  });
+});
+
+describe("part B: read_result", () => {
+  const book = Array.from({ length: 40 }, (_, i) => `[Page ${i + 1}] Text of page ${i + 1}. ${"x".repeat(500)} `).join("");
+  const entries = [...turn("t1", "Read the plan.", book), ...turn("t2", "And the price list?", "Price list: X1 costs 40 EUR.")];
+  const run = (args: Record<string, unknown>, from: readonly TranscriptEntry[] = entries) => readFromTranscript(from, args);
+
+  it("reads a part with an offset and a length, and says where to read on", () => {
+    const part = run({ id: "call-t1", offset: 100, length: 50 });
+    expect(part.startsWith(`[read_result call-t1: characters 100 to 150 of ${book.length.toLocaleString("en-US")}]\n`)).toBe(true);
+    expect(part).toContain("\n[More from offset 150.]");
+    const all = run({ id: "call-t2" });
+    expect(all).toBe("[read_result call-t2: characters 0 to 28 of 28]\nPrice list: X1 costs 40 EUR.");
+  });
+
+  it("finds passages in one result", () => {
+    const page3 = run({ id: "call-t1", find: "[page 3]" });
+    expect(page3).toContain('1 passage(s) for "[page 3]"');
+    expect(page3).toContain("Text of page 3.");
+    expect(run({ id: "call-t1", find: "zebra" })).toBe(`[read_result call-t1: "zebra" is not in its ${book.length.toLocaleString("en-US")} characters.]`);
+  });
+
+  it("finds across the whole conversation, with the turn and the result's id", () => {
+    expect(run({ find: "40 EUR" })).toContain('turn 2, the result with id "call-t2"');
+    expect(run({ find: "40 EUR" }).startsWith('[read_result: 1 passage(s) for "40 EUR" in this conversation]\n\n[turn 2, the result with id "call-t2", characters 0 to 28]')).toBe(true);
+    expect(run({ find: "Question" })).toBe('[read_result: "Question" is nowhere in this conversation.]');
+    expect(run({ find: "price list" })).toContain("turn 2, the person");
+    expect(run({ find: "Done." })).toContain("turn 1, the answer");
+  });
+
+  it("answers an unknown id, a call with nothing to go on, and echoes only a clean id", () => {
+    expect(run({ id: "call-other" })).toBe('No earlier result of this conversation has the id "call-other".');
+    expect(run({})).toBe("Give the id of an earlier tool call with an offset and a length, or find with a few words.");
+    expect(run({ id: 'x"\ny' + "z".repeat(200) })).toBe(`No earlier result of this conversation has the id "xy${"z".repeat(98)}".`);
+  });
+
+  it("returns at most its share in one call", () => {
+    expect(run({ id: "call-t1", offset: 0, length: 1_000_000 }).length).toBeLessThanOrEqual(READ_RESULT_MAX_LENGTH + 200);
+  });
+
+  it("never reaches what the history never carried: a host command's result, a refused turn's result, an older turn without an end", () => {
+    const hidden = [
+      entry(EntryTypes.userCommand, "cmd", { name: "nc_read_file" }),
+      entry(EntryTypes.toolComplete, "cmd", { call_id: "c-cmd", result: "a private file the model never saw" }),
+      entry(EntryTypes.turnEnd, "cmd", {}, TurnStatus.ok),
+      entry(EntryTypes.userMessage, "t2", { text: "Read it." }),
+      entry(EntryTypes.toolComplete, "t2", { call_id: "c-refused", result: "refused content" }),
+      entry(EntryTypes.turnEnd, "t2", {}, TurnStatus.responseBlocked),
+      entry(EntryTypes.userMessage, "t3", { text: "Cut off." }),
+      entry(EntryTypes.toolComplete, "t3", { call_id: "c-cut", result: "cut off content" }),
+      entry(EntryTypes.userMessage, "t4", { text: "Now." }),
+    ];
+    expect(run({ id: "c-cmd" }, hidden)).toMatch(/^No earlier result/);
+    expect(run({ id: "c-refused" }, hidden)).toMatch(/^No earlier result/);
+    expect(run({ id: "c-cut" }, hidden)).toMatch(/^No earlier result/);
+    expect(run({ find: "private file" }, hidden)).toContain("is nowhere in this conversation");
+    expect(run({ find: "refused content" }, hidden)).toContain("is nowhere in this conversation");
+    expect(run({ find: "Read it." }, hidden)).toContain("turn "); // of a response-blocked turn only the question is carried
+  });
+});
+
+describe("part B: in a session", () => {
+  const READ = { name: "nc_read_file", risk: "read" } as const;
+  const readFile = defineTool({
+    name: "nc_read_file", toolClass: "read", description: "Reads a file.",
+    parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+    run: () => pdf(50_000),
+  });
+  const scripted = (...script: object[]): FakeModel => {
+    let n = 0;
+    return () => (script[n++] as never) ?? { text: "Fine." };
+  };
+  const call = (id: string, name: string, args: Record<string, unknown>) => ({ text: "", toolCalls: [{ id, name, arguments: args }] });
+
+  it("the owner's case: four long reads, then a question about the first finds the page again", async () => {
+    const model = scripted(
+      call("c1", "nc_read_file", { path: "a.pdf" }), { text: "Read a." },
+      call("c2", "nc_read_file", { path: "b.pdf" }), { text: "Read b." },
+      call("c3", "nc_read_file", { path: "c.pdf" }), { text: "Read c." },
+      call("c4", "nc_read_file", { path: "d.pdf" }), { text: "Read d." },
+      call("r1", "read_result", { id: "c1", find: "[Page 1]" }), { text: "Page 1 shows the wiring of X1." });
+    const s = await setup({ agents: [{ slug: "docs", contract: [READ], contextLength: 32_768 }], model }, undefined, (b) => b.addTools(readFile));
+    const session = await s.agent.startSession();
+    for (const file of ["a", "b", "c", "d"]) await session.send(`Read ${file}.pdf.`);
+    const events = await collect(session.stream("What did page 1 of the first say?"));
+    const answer = events.find((e) => e.type === "turn_completed");
+    expect(answer).toBeDefined();
+    expect(s.gateway.modelCalls).toHaveLength(10);
+    const asked = s.gateway.modelCalls[8]!;
+    expect(asked.tools.map((t) => t.name)).toContain("read_result");
+    expect(resultOf(asked.messages, "c1").startsWith("[Earlier result, not repeated here: nc_read_file, 50,000 characters.")).toBe(true);
+    const readBack = [...s.gateway.modelCalls[9]!.messages].reverse().find((m) => m.role === "tool")!.content as string;
+    expect(readBack).toContain('passage(s) for "[Page 1]"');
+    expect(s.agent.tools.find((t) => t.name === "read_result")).toMatchObject({ toolClass: "read", openWorld: false });
+    expect(trimmedOf(events)).toMatchObject([{ resultsStubbed: expect.any(Number) }]);
+  });
+
+  it("offers read_result only when the model's window is known", async () => {
+    const s = await setup({ agents: [{ slug: "docs", contract: [READ] }], model: scripted({ text: "Fine." }) }, undefined, (b) => b.addTools(readFile));
+    const session = await s.agent.startSession();
+    await session.send("Hello.");
+    expect(s.agent.readsBack).toBe(false);
+    expect(s.gateway.modelCalls[0]!.tools.map((t) => t.name)).not.toContain("read_result");
+    const known = await setup({ agents: [{ slug: "docs", contract: [READ], contextLength: 32_768 }], model: scripted({ text: "Fine." }) });
+    await (await known.agent.startSession()).send("Hello.");
+    expect(known.agent.readsBack).toBe(true);
+    expect(known.gateway.modelCalls[0]!.tools.map((t) => t.name)).toContain("read_result");
+  });
+
+  it("reads only the session the call belongs to", async () => {
+    const model = scripted(call("a1", "nc_read_file", { path: "a.pdf" }), { text: "Read." });
+    const s = await setup({ agents: [{ slug: "docs", contract: [READ], contextLength: 32_768 }], model }, undefined, (b) => b.addTools(readFile));
+    const first = await s.agent.startSession();
+    await first.send("Read a.pdf.");
+    const second = await s.agent.startSession();
+    await second.send("Hello.");
+    const tool = s.agent.tools.find((t) => t.name === "read_result")!;
+    const context = (session: typeof first) => ({ signal: new AbortController().signal, callId: "x", sessionId: session.id, turnId: "t", services: { get: () => undefined }, session });
+    expect(await tool.invoke({ id: "a1" }, context(first))).toContain("[read_result a1: characters 0 to 6,000 of 50,000]");
+    expect(await tool.invoke({ id: "a1" }, context(second))).toBe('No earlier result of this conversation has the id "a1".');
+    expect(await tool.invoke({ id: "a1" }, { ...context(second), session: first, sessionId: second.id })).toMatch(/^read_result reads only a conversation's own results/);
+    expect(await tool.invoke({ id: "a1" }, { ...context(first), session: undefined })).toMatch(/^read_result reads only a conversation's own results/);
+  });
+});
+
+const trimmedOf = (events: AgentEvent[]) => events.filter((e) => e.type === "context_trimmed");

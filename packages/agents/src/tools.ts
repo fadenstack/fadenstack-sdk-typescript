@@ -13,12 +13,12 @@ export const FIND_TOOL_NAME = "find_tool";
 /**
  * The names the SDK keeps for its own tools (sdk/52 §10.5, the owner, 14 Nov 2026): `find_tool` (the tool search),
  * `load_skill`, `read_skill_resource` and `run_skill_script` (skills on the device; scripts are never offered), and
- * `web_search`. A Fadenstack gateway gives these names the class of the SDK's own tool, so no app's tool may carry one:
+ * `web_search`, and `read_result` (an earlier result read back, sdk 0.3.1-rc.4). A Fadenstack gateway gives these names the class of the SDK's own tool, so no app's tool may carry one:
  * `addTools` and `OnRequestTools` refuse it, and an app's tool source that brings one has it left out. Only the SDK's own
  * sources bring them. The .NET SDK's `AgentTool.ReservedNames`.
  */
 export const RESERVED_TOOL_NAMES: readonly string[] = Object.freeze([
-  FIND_TOOL_NAME, "load_skill", "read_skill_resource", "run_skill_script", "web_search",
+  FIND_TOOL_NAME, "load_skill", "read_skill_resource", "run_skill_script", "web_search", "read_result",
 ]);
 
 /** Whether `name` is one the SDK keeps for its own tools (`RESERVED_TOOL_NAMES`). */
@@ -56,6 +56,11 @@ export interface ToolCallContext {
   turnId: string;
   /** What modules give tools for this call (`AgentBuilder.addToolService`): `context.services.get(Provenance)`. */
   services: ToolServices;
+  /**
+   * @internal The session the call belongs to, set by the session itself for each call it runs (never from anything the model sent):
+   * `read_result` reads only its transcript. Undefined for a tool run outside an agent's session. .NET: `ToolInvocation.Session`.
+   */
+  session?: ChatSession;
 }
 
 /**

@@ -34,6 +34,7 @@ import { FakeGrants, type FakeGrantsOptions } from "./fakeGrants.js";
  */
 const SDK_TOOLS: Readonly<Record<string, { toolClass: ToolClass; openWorld?: boolean }>> = Object.freeze({
   find_tool: { toolClass: "read" },
+  read_result: { toolClass: "read" }, // sdk 0.3.1-rc.4: an earlier result of the chat read back; core 0.7.2 takes the name as the SDK's own
   load_skill: { toolClass: "read" },
   read_skill_resource: { toolClass: "read" },
   web_search: { toolClass: "read", openWorld: true },
@@ -49,6 +50,7 @@ const SDK_TOOLS: Readonly<Record<string, { toolClass: ToolClass; openWorld?: boo
 function sdkToolAllowed(agent: FakeAgent, name: string): boolean {
   switch (name) {
     case "find_tool":
+    case "read_result":
       return true;
     case "load_skill":
     case "read_skill_resource":

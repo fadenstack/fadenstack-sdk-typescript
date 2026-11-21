@@ -48,6 +48,7 @@ import { ContextBuilder, instructionsTokens, isBlank, tokens, type ContextBudget
 import { EventQueue } from "./eventQueue.js";
 import type { AgentEvent, AgentResult, ToolOutcome } from "./events.js";
 import type { ToolInvocation, ToolInvoker, ToolServiceCall } from "./stages.js";
+import { READ_RESULT_NAME } from "./readResult.js";
 import { FIND_TOOL_NAME, checkArguments, type AgentTool, type ToolServiceKey, type ToolServices } from "./tools.js";
 import { EntryTypes, TurnStatus, newId, type TranscriptEntry } from "./transcript.js";
 import { commandJson, commandSchemaHash } from "./commands.js";
@@ -263,7 +264,7 @@ export class ChatSession {
   /** The share of the history budget this session uses: 1, or 0.75 once the model refused a request as too long (rc.4). */
   #contextFactor = 1;
   // What the history last left out (said once per change), and whether the fixed parts' size was warned about.
-  #trimmed = { dropped: 0, cut: 0, retried: false };
+  #trimmed = { dropped: 0, cut: 0, stubbed: 0, retried: false };
   #fixedPartsWarned = false;
   #running = false;
   // The running turn's stop (the controller of its stream), while one runs.
@@ -350,11 +351,11 @@ export class ChatSession {
       this.#fixedPartsWarned = true;
       writeLog(this.agent.settings.logger, AgentLog.fixedPartsLarge, { Tokens: fixed, Window: window }, { ConversationId: this.id, TurnId: turnId });
     }
-    const now = { dropped: built.turnsDropped, cut: built.resultsCut, retried: (budget.factor ?? 1) < 1 };
+    const now = { dropped: built.turnsDropped, cut: built.resultsCut, stubbed: built.resultsStubbed, retried: (budget.factor ?? 1) < 1 };
     const last = this.#trimmed;
-    if (now.dropped === last.dropped && now.cut === last.cut && now.retried === last.retried) return;
+    if (now.dropped === last.dropped && now.cut === last.cut && now.stubbed === last.stubbed && now.retried === last.retried) return;
     this.#trimmed = now;
-    emit({ type: "context_trimmed", turnId, turnsDropped: now.dropped, resultsCut: now.cut, retried: now.retried });
+    emit({ type: "context_trimmed", turnId, turnsDropped: now.dropped, resultsCut: now.cut, resultsStubbed: now.stubbed, retried: now.retried });
   }
 
   /** Tools the user approved for the rest of this session ("Allow for this chat"), while this object lives. */
@@ -948,6 +949,7 @@ class Turn {
       instructionsTokens: instructionsTokens(this.#agent.settings.instructions),
       toolTokens: toolTokens(options.tools),
       factor: this.#session.contextFactor,
+      readBack: this.#agent.readsBack,
     };
     const built = this.#session.buildHistory(budget);
     this.#session.trimmed(built, budget, this.#id, (e) => this.#emit(e));
@@ -1421,8 +1423,9 @@ class Turn {
   async #decideAndRun(tool: AgentTool, toolClass: ToolClass, mark: GatewayMark | undefined, call: ToolCall,
     args: Record<string, unknown>, hookState: HookState, signal: AbortSignal): Promise<{ result: string; outcome: ToolOutcome; waited: number }> {
     let policy: PreparedHostPolicy | undefined;
-    // find_tool is the SDK's own search (no app's tool has the name): it runs nothing outside, so no server check per call.
-    if (!this.#commandOrigin && tool.source === "host" && tool.name !== FIND_TOOL_NAME && this.#agent.hostToolPolicyChecks) {
+    // find_tool is the SDK's own search and read_result its own read of this chat's transcript (no app's tool has either name): they
+    // run nothing outside, so no server check per call.
+    if (!this.#commandOrigin && tool.source === "host" && tool.name !== FIND_TOOL_NAME && tool.name !== READ_RESULT_NAME && this.#agent.hostToolPolicyChecks) {
       try {
         await this.#agent.refreshPolicy(signal);
         const inputJson = commandJson(args);
@@ -1528,7 +1531,7 @@ class Turn {
         tool,
         arguments: { ...args },
         toolClass,
-        context: { signal, callId: call.id, sessionId: this.#session.id, turnId: this.#id, services },
+        context: { signal, callId: call.id, sessionId: this.#session.id, turnId: this.#id, services, session: this.#session },
         argumentsSha256: await argumentsSha256(call.argumentsJson || "{}"), // as the hooks and the card get it, before a stage changes the arguments
       };
       if (this.#bypassGrant !== undefined && unanswered) this.#bypassRan.push(call.id); // it runs: the device reports it, whatever it returns

@@ -45,6 +45,11 @@ export interface ContextBudget {
   toolTokens?: number;
   /** The share of the budget to use: 1 (default), or 0.75 once the model refused a request of this session as too long. */
   factor?: number;
+  /**
+   * The model can read earlier results back (`read_result` is offered, part B): an older large result goes as a preview with its id, and
+   * the cut footer and the marker point to `read_result`.
+   */
+  readBack?: boolean;
 }
 
 /** A request's history and what the budget did to it (`ContextBuilder.buildWithin`). .NET: `ContextBuild`. */
@@ -54,6 +59,8 @@ export interface ContextBuild {
   turnsDropped: number;
   /** How many tool results are cut to the per-result share. */
   resultsCut: number;
+  /** How many earlier results go as a preview with their id (`ContextBudget.readBack`, part B). */
+  resultsStubbed: number;
   /** The history budget H; missing without a known window. */
   historyTokens?: number;
 }
@@ -66,6 +73,12 @@ export const RESULT_SHARE = 0.25;
 export const LOW_WATER = 0.6;
 /** The fewest tokens a cut result keeps, whatever the budget: enough to say what it is. */
 const MINIMUM_RESULT_TOKENS = 256;
+/** The newest tool results always go whole (Anthropic's context editing keeps three). */
+export const NEWEST_RESULTS_KEPT = 3;
+/** An older result longer than this, in characters, goes as a preview with its id once its turn has ended (part B). */
+export const PREVIEW_THRESHOLD = 8_000;
+/** How much of an older result its preview shows, in characters. */
+export const PREVIEW_LENGTH = 800;
 
 /**
  * Builds a request's history from the transcript, with the session rule applied on the device: a
@@ -102,25 +115,29 @@ export class ContextBuilder {
   buildWithin(entries: readonly TranscriptEntry[], budget: ContextBudget): ContextBuild {
     const window = budget.window;
     if (window === undefined || !(window > 0)) {
-      return { messages: this.build(entries, Math.max(0, budget.instructionsTokens ?? 0)), turnsDropped: 0, resultsCut: 0 };
+      return { messages: this.build(entries, Math.max(0, budget.instructionsTokens ?? 0)), turnsDropped: 0, resultsCut: 0, resultsStubbed: 0 };
     }
+    const readBack = budget.readBack === true;
     const history = this.historyTokens(budget, window);
-    const { turns, tools } = this.#turns(entries);
+    const { turns, tools, ended } = this.#turns(entries);
+    const resultsStubbed = readBack ? previews(turns, ended, tools) : 0;
     const cap = Math.max(MINIMUM_RESULT_TOKENS, Math.floor(history * RESULT_SHARE));
     let resultsCut = 0;
     for (const turn of turns) {
       for (let m = 0; m < turn.length; m++) {
         const message = turn[m]!;
         if (message.role === "tool" && typeof message.content === "string" && tokens(message.content) > cap) {
-          turn[m] = { ...message, content: cutResult(message.content, cap, tools.get(message.tool_call_id)) };
+          const content = readBack ? cutResultReadBack(message.content, cap, message.tool_call_id)
+            : cutResult(message.content, cap, tools.get(message.tool_call_id));
+          turn[m] = { ...message, content };
           resultsCut++;
         }
       }
     }
     const dropped = droppedTurns(turns.map((t) => t.reduce((sum, m) => sum + messageTokens(m), 0)), history);
     const kept = turns.slice(dropped).flat();
-    if (dropped > 0) kept.unshift({ role: "system", content: droppedMarker(dropped) });
-    return { messages: merge(kept), turnsDropped: dropped, resultsCut, historyTokens: history };
+    if (dropped > 0) kept.unshift({ role: "system", content: readBack ? droppedMarkerReadBack(dropped) : droppedMarker(dropped) });
+    return { messages: merge(kept), turnsDropped: dropped, resultsCut, resultsStubbed, historyTokens: history };
   }
 
   /** The history budget H for a known window, in tokens (never below a small floor: the newest turn goes anyway). */
@@ -131,24 +148,13 @@ export class ContextBuilder {
     return Math.max(MINIMUM_RESULT_TOKENS * 2, Math.floor(history * factor));
   }
 
-  /** The included turns as messages, in order, and each tool call's name by its id (for a cut result's footer). */
-  #turns(entries: readonly TranscriptEntry[]): { turns: ChatMessage[][]; tools: Map<string, string> } {
-    const status = new Map<string, string>();
-    const commands = new Set(entries.filter(e => e.type === EntryTypes.userCommand && e.turnId).map(e => e.turnId));
-    for (const e of entries) if (e.type === EntryTypes.turnEnd && e.turnId) status.set(e.turnId, e.status ?? TurnStatus.ok);
-    const newest = [...entries].reverse().find((e) => e.turnId)?.turnId;
-    const included = (entry: TranscriptEntry): boolean => {
-      // UI commands are local tool activity, not model turns. Replaying their results
-      // would disclose content without a prompt and create orphan tool messages.
-      if (commands.has(entry.turnId)) return false;
-      // The newest turn without an end is in progress: all of it. An older one was cut off (the app closed while
-      // it ran): left out as a cancelled one is, so no tool call goes without its result.
-      const turnStatus = status.get(entry.turnId!) ?? (entry.turnId === newest ? TurnStatus.ok : TurnStatus.cancelled);
-      if (turnStatus === TurnStatus.promptBlocked || turnStatus === TurnStatus.error || turnStatus === TurnStatus.cancelled) return false;
-      return turnStatus !== TurnStatus.responseBlocked || entry.type === EntryTypes.userMessage;
-    };
+  /** The included turns as messages, in order, whether each has ended, and each tool call's name by its id (for a cut result's footer). */
+  #turns(entries: readonly TranscriptEntry[]): { turns: ChatMessage[][]; tools: Map<string, string>; ended: boolean[] } {
+    const included = inclusion(entries);
+    const endedIds = new Set(entries.filter((e) => e.type === EntryTypes.turnEnd && e.turnId).map((e) => e.turnId));
     const withPictures = newestPictures(entries.filter((e) => e.turnId && included(e)));
     const turns: ChatMessage[][] = [];
+    const ended: boolean[] = [];
     const tools = new Map<string, string>();
     let current: string | null = null;
     for (const entry of entries) {
@@ -158,11 +164,12 @@ export class ContextBuilder {
       if (message.role === "assistant") for (const call of message.tool_calls ?? []) tools.set(call.id, call.function.name);
       if (entry.turnId !== current) {
         turns.push([]);
+        ended.push(endedIds.has(entry.turnId));
         current = entry.turnId;
       }
       turns[turns.length - 1]!.push(message);
     }
-    return { turns, tools };
+    return { turns, tools, ended };
   }
 
   #trim(turns: ChatMessage[][], reservedTokens: number): ChatMessage[] {
@@ -176,6 +183,75 @@ export class ContextBuilder {
     }
     return kept.flat();
   }
+}
+
+/**
+ * The session rule as a test of one entry: what of the transcript may reach the model at all. A host command's turn is left out whole,
+ * as are a refused prompt, a failed or cancelled turn and an older turn without an end; of a refused answer only the question stays.
+ * The history and `read_result` both follow it, so a read-back never reaches what the history never carried. .NET: `ContextBuilder.Inclusion`.
+ */
+export function inclusion(entries: readonly TranscriptEntry[]): (entry: TranscriptEntry) => boolean {
+  const status = new Map<string, string>();
+  const commands = new Set(entries.filter((e) => e.type === EntryTypes.userCommand && e.turnId).map((e) => e.turnId));
+  for (const e of entries) if (e.type === EntryTypes.turnEnd && e.turnId) status.set(e.turnId, e.status ?? TurnStatus.ok);
+  const newest = [...entries].reverse().find((e) => e.turnId)?.turnId;
+  return (entry) => {
+    // UI commands are local tool activity, not model turns. Replaying their results
+    // would disclose content without a prompt and create orphan tool messages.
+    if (!entry.turnId || commands.has(entry.turnId)) return false;
+    // The newest turn without an end is in progress: all of it. An older one was cut off (the app closed while
+    // it ran): left out as a cancelled one is, so no tool call goes without its result.
+    const turnStatus = status.get(entry.turnId) ?? (entry.turnId === newest ? TurnStatus.ok : TurnStatus.cancelled);
+    if (turnStatus === TurnStatus.promptBlocked || turnStatus === TurnStatus.error || turnStatus === TurnStatus.cancelled) return false;
+    return turnStatus !== TurnStatus.responseBlocked || entry.type === EntryTypes.userMessage;
+  };
+}
+
+/**
+ * Replaces each older large result with its preview and id (part B): every result of an ended turn longer than `PREVIEW_THRESHOLD`,
+ * but never the `NEWEST_RESULTS_KEPT` newest. Fixed when the turn ends, so the start of the prompt stays the same. How many it replaced.
+ * .NET: `ContextBuilder.Previews`.
+ */
+function previews(turns: ChatMessage[][], ended: readonly boolean[], tools: ReadonlyMap<string, string>): number {
+  const places: [number, number][] = [];
+  turns.forEach((turn, t) => turn.forEach((message, m) => {
+    if (message.role === "tool") places.push([t, m]);
+  }));
+  const newest = new Set(places.slice(Math.max(0, places.length - NEWEST_RESULTS_KEPT)).map(([t, m]) => `${t}:${m}`));
+  let replaced = 0;
+  for (const [t, m] of places) {
+    const message = turns[t]![m]!;
+    if (!ended[t] || newest.has(`${t}:${m}`) || message.role !== "tool" || typeof message.content !== "string") continue;
+    if (message.content.length <= PREVIEW_THRESHOLD) continue;
+    turns[t]![m] = { ...message, content: preview(message.content, tools.get(message.tool_call_id), message.tool_call_id) };
+    replaced++;
+  }
+  return replaced;
+}
+
+/** An older result's preview: its tool, its size, its first characters (contained as an attachment's), and how to read it back. .NET: `Preview`. */
+export function preview(text: string, tool: string | undefined, callId: string): string {
+  let first = text.slice(0, PREVIEW_LENGTH);
+  const last = first.charCodeAt(first.length - 1);
+  if (first.length > 0 && last >= 0xd800 && last <= 0xdbff) first = first.slice(0, -1);
+  const n = text.length.toLocaleString("en-US", { maximumFractionDigits: 0 });
+  return `[Earlier result, not repeated here: ${tool === undefined || isBlank(tool) ? "a tool" : tool}, ${n} characters. It begins: "${contained(first)}" `
+    + `To quote or check anything in it, call read_result with id "${callId}" and an offset and length, or with find; read only the part you need. `
+    + "Do not answer details of it from memory.]";
+}
+
+/** The marker when the dropped turns can be searched (part B). .NET: `DroppedMarkerReadBack`. */
+export function droppedMarkerReadBack(turns: number): string {
+  return (turns === 1 ? "[The first turn of this conversation is not included here. It is kept: search it with read_result (find) if the question needs it."
+    : `[The first ${turns} turns of this conversation are not included here. They are kept: search them with read_result (find) if the question needs them.`)
+    + " Do not answer from memory.]";
+}
+
+/** A tool result's text cut to `limit` tokens, with the footer that says where and how to read on with read_result (part B). .NET: `CutResultReadBack`. */
+export function cutResultReadBack(text: string, limit: number, callId: string): string {
+  const at = cutPoint(text, limit);
+  const n = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 0 });
+  return `${text.slice(0, at)}\n\n[Cut at ${n(at)} of ${n(text.length)} characters. For the rest, call read_result with id "${callId}" and offset ${at}, or use find.]`;
 }
 
 /** About how many tokens a text takes (4 characters a token, rounded up as .NET does): what the history budget leaves room for. */

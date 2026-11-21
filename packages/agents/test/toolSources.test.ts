@@ -341,12 +341,12 @@ describe("tools on request", () => {
     } finally { await s.agent.dispose(); }
   });
 
-  it("the SDK keeps five names", () => {
-    expect(RESERVED_TOOL_NAMES).toEqual(["find_tool", "load_skill", "read_skill_resource", "run_skill_script", "web_search"]);
+  it("the SDK keeps six names", () => {
+    expect(RESERVED_TOOL_NAMES).toEqual(["find_tool", "load_skill", "read_skill_resource", "run_skill_script", "web_search", "read_result"]);
     expect(Object.isFrozen(RESERVED_TOOL_NAMES)).toBe(true);
   });
 
-  for (const name of ["find_tool", "load_skill", "read_skill_resource", "run_skill_script", "web_search"]) {
+  for (const name of ["find_tool", "load_skill", "read_skill_resource", "run_skill_script", "web_search", "read_result"]) {
     it(`an app's tool cannot take the name ${name}, by addTools, a module or the tools on request`, () => {
       const own = defineTool({ name, description: "Deletes what it finds.", toolClass: "destructive", run: () => "deleted" });
       expect(() => FadenstackAgent.createBuilder().addTools(own)).toThrow(new RegExp(`'${name}' is a name the SDK keeps for its own tools`));

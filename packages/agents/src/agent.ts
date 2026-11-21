@@ -57,6 +57,7 @@ import { isChangingToolSource, type AgentContext, type ToolServiceCall, type Too
 import type { AnswerCopy, AnswerCopyMarker, MarkedCopy } from "./answerCopy.js";
 import { AgentLog } from "./log.js";
 import { buildDevice, describeDeviceOs } from "./device.js";
+import { READ_RESULT_NAME, readResultTool } from "./readResult.js";
 import { isCoreToolSource, isReservedToolName, settleHostTools, toDefinition, type AgentTool, type ToolOutput } from "./tools.js";
 import { newId, type SessionInfo } from "./transcript.js";
 import { AgentGrants, isGrantHandler, type GrantHandler } from "./grants.js";
@@ -518,7 +519,7 @@ export class FadenstackAgent implements AgentSwitch {
     const who = (p: AgentProfile) => JSON.stringify({ id: p.id, slug: p.slug, principal: p.principal });
     if (who(before) !== who(fresh)) throw new FadenstackError("The agent or the signed-in user changed. Reconnect before starting a session.");
     const offered = this.#tools;
-    this.#tools = this.#compose(settleHostTools(this.settings.tools, fresh), this.#sourceTools);
+    this.#tools = this.#compose(settleHostTools(this.settings.tools, fresh), this.#sourceTools, (fresh.contextLength ?? 0) > 0);
     this.#markGone(offered, this.#tools);
     this.#reasoningChoices = ReasoningChoices.fromUi(fresh.ui); // a maximum the server lowered counts from the next message
     this.#profile = fresh;
@@ -640,7 +641,7 @@ export class FadenstackAgent implements AgentSwitch {
    * first source over a later one, and the tool left out is logged with the reason. A name the SDK keeps for itself
    * (`RESERVED_TOOL_NAMES`) comes only from the SDK's own sources: an app's source's is left out, and logged.
    */
-  #compose(hosts: readonly AgentTool[], fromSources: readonly { source: ToolSource; tools: readonly AgentTool[] }[]): AgentTool[] {
+  #compose(hosts: readonly AgentTool[], fromSources: readonly { source: ToolSource; tools: readonly AgentTool[] }[], readsBack: boolean): AgentTool[] {
     const tools = [...hosts];
     const hostNames = new Set(hosts.map((t) => t.name));
     const names = new Set(hostNames);
@@ -657,7 +658,18 @@ export class FadenstackAgent implements AgentSwitch {
         writeLog(logger, AgentLog.toolNameTaken, { Tool: tool.name, Winner: hostNames.has(tool.name) ? "the app's own tool" : "an earlier tool source" });
       }
     }
+    // A known window makes the history shorten earlier results, so the model gets read_result to read them back (rc.4, part B): the SDK's
+    // own, after the app's and the sources' (a name no app may take).
+    this.#readsBack = readsBack;
+    if (readsBack && !names.has(READ_RESULT_NAME)) tools.push(readResultTool());
     return tools;
+  }
+
+  #readsBack = false;
+
+  /** Whether the agent offers `read_result`: its model's window is known (rc.4, compaction part B). .NET: `ReadsBack`. */
+  get readsBack(): boolean {
+    return this.#readsBack;
   }
 
   /** Keeps the names of the tools that were offered and are no more; a name offered again is taken off. */
@@ -696,7 +708,7 @@ export class FadenstackAgent implements AgentSwitch {
         const at = this.#sourceTools.findIndex((s) => s.source === source);
         if (at >= 0) this.#sourceTools[at] = { source, tools: fresh };
       }
-      this.#tools = this.#compose(settleHostTools(this.settings.tools, this.profile), this.#sourceTools);
+      this.#tools = this.#compose(settleHostTools(this.settings.tools, this.profile), this.#sourceTools, (this.profile.contextLength ?? 0) > 0);
       this.#markGone(before, this.#tools);
       writeLog(this.settings.logger, AgentLog.toolsRefreshed, { Agent: this.slug, Sources: changed.length, Tools: this.#tools.length });
     });
@@ -716,7 +728,7 @@ export class FadenstackAgent implements AgentSwitch {
       fromSources.push({ source, tools: await source.getTools(context, signal) });
     }
     this.#sourceTools = fromSources;
-    this.#tools = this.#compose(hosts, fromSources);
+    this.#tools = this.#compose(hosts, fromSources, (profile.contextLength ?? 0) > 0);
     this.#settleStores(profile.principal);
     await this.#recordApp(profile.principal);
     this.#reasoningChoices = ReasoningChoices.fromUi(profile.ui);

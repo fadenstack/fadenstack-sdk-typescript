@@ -44,7 +44,7 @@ export type AgentEvent =
    * of its budget after the model refused a request as too long. Counts only, said when they change, never sent to a server; an app can
    * tell the person. .NET: `ContextTrimmed`.
    */
-  | { type: "context_trimmed"; turnId: string; turnsDropped: number; resultsCut: number; retried: boolean }
+  | { type: "context_trimmed"; turnId: string; turnsDropped: number; resultsCut: number; resultsStubbed: number; retried: boolean }
   | { type: "turn_completed"; turnId: string; result: AgentResult };
 
 export type ToolOutcome = "ok" | "error" | "denied" | "cancelled";
