@@ -175,7 +175,7 @@ describe("an approval for a tool that reaches outside", () => {
       await sending;
       return seen;
     };
-    expect(await card("search_web")).toEqual({ label: "Goes outside", reason: "What it is given leaves your organisation: it goes to another site." });
+    expect(await card("search_web")).toEqual({ label: "Goes outside", reason: "It works with another site: what it sends there leaves your organisation, and what comes back enters this chat." });
     expect(await card("fill_field")).toEqual({ label: "Changes data", reason: "It changes something, which can be changed back." });
   });
 });

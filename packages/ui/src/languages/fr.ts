@@ -30,7 +30,7 @@ export const frenchStrings: UiStrings = {
   },
   serverTool: "Outil du serveur",
   approvalOutside: "Sort de l'organisation",
-  approvalOutsideWhy: "Ce qu'il reçoit quitte votre organisation : il part vers un autre site.",
+  approvalOutsideWhy: "Il travaille avec un autre site : ce qu'il y envoie quitte votre organisation, et ce qui revient entre dans cette conversation.",
   approvalArgumentsShortened: "Les arguments sont abrégés.",
   approvalFromMcp: (server) => `De ${server}, un serveur MCP sur cet ordinateur`,
   approvalUnchecked: "Votre organisation n'a pas vérifié cet outil.",

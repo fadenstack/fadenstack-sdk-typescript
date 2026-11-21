@@ -1057,7 +1057,7 @@ export const englishStrings: UiStrings = {
   },
   serverTool: "Server tool",
   approvalOutside: "Goes outside",
-  approvalOutsideWhy: "What it is given leaves your organisation: it goes to another site.",
+  approvalOutsideWhy: "It works with another site: what it sends there leaves your organisation, and what comes back enters this chat.",
   approvalArgumentsShortened: "The arguments are shortened.",
   approvalFromMcp: (server) => `From ${server}, an MCP server on this computer`,
   approvalUnchecked: "Your organisation has not checked this tool.",
