@@ -66,6 +66,8 @@ export const AgentLog = Object.freeze({
     "Turn {TurnId}, round {Round}: the model refused the request as longer than its window; built again at 75% of the history budget"),
   fixedPartsLarge: defineLog(AGENT_LOG_CATEGORY, 2096, "FixedPartsLarge", "warning",
     "The instructions and tool definitions take about {Tokens} tokens of the model's {Window}-token window, more than 30%: little is left for the chat"),
+  readBackRemovedByStage: defineLog(AGENT_LOG_CATEGORY, 2097, "ReadBackRemovedByStage", "warning",
+    "A chat stage of the app removed read_result from the request: the history's read-back texts were turned into texts without it. A stage that narrows the tools should keep the SDK's reserved tools"),
 
   // The off-switch and "Stop everything" (core 0.7.1, release plan 8.3 and 8.11): the agent's slug and counts, never content (ASVS 5.0 V16).
   agentTurnedOff: defineLog(AGENT_LOG_CATEGORY, 2090, "AgentTurnedOff", "warning",

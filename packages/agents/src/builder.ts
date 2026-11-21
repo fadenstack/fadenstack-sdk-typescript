@@ -19,6 +19,7 @@ import { ServerBackend, type AgentBackend } from "./backend.js";
 import type { AgentDefinition } from "./definition.js";
 import type { ContentLoggingSchedule } from "./contentLogging.js";
 import { AgentLog } from "./log.js";
+import { ReadBackGuardChatStreamer } from "./readBackGuard.js";
 import type { AgentHooks } from "./hooks.js";
 import { LocalBackend, type LocalProfileOptions } from "./localBackend.js";
 import { MachinePolicy, MachinePolicyError, PolicyAccess } from "./machinePolicy.js";
@@ -595,7 +596,8 @@ export class AgentBuilder {
       backend = server = new ServerBackend(client);
     }
     // Lower order is further from the transport: wrap from the transport outwards.
-    let chat: ChatStreamer = backend.chat; // the model, under the chat stages
+    // The guard is the innermost wrapper, under every host stage: it sees the request's final tools (rc.4, found by the Nextcloud kit).
+    let chat: ChatStreamer = new ReadBackGuardChatStreamer(backend.chat, logger); // the model, under the chat stages
     for (const stage of [...this.#chatStages].sort((a, b) => b.order - a.order)) chat = stage.wrap(chat);
     // The server offers Bypass only to a client that names the whole flow, so it is named only where the app can open the
     // second sign-in. (The backend does it to the client, a host's own included, as the builder always did.)

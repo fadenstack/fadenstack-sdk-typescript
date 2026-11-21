@@ -466,3 +466,56 @@ function contained(content: string): string {
 function attr(value: string | undefined): string {
   return (value ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
+
+// ---- the read-back texts without read_result (ReadBackGuard; .NET `ContextBuilder.WithoutReadBack`) -----------------------------------
+
+const READ_BACK_FOOTER = /\[Cut at (?<kept>[0-9,]+) of (?<total>[0-9,]+) characters\. For the rest, call read_result with id "[^"]*" and offset [0-9]+, or use find\.\]$/;
+const READ_BACK_MARKER = /^\[The first (?:turn of this conversation is not included here\. It is kept|(?<n>[0-9]+) turns of this conversation are not included here\. They are kept): search (?:it|them) with read_result \(find\) if the question needs (?:it|them)\. Do not answer from memory\.\]$/;
+
+/**
+ * The messages with every read-back text turned into its form without `read_result`: a preview's last sentence names the tool that gave
+ * the result, a cut footer becomes part A's, the marker part A's. The very same array when there was none (`changed` false).
+ * .NET: `ContextBuilder.WithoutReadBack`.
+ */
+export function withoutReadBack(messages: readonly ChatMessage[]): { messages: readonly ChatMessage[]; changed: boolean } {
+  let changed = false;
+  const tools = new Map<string, string>();
+  for (const message of messages) {
+    if (message.role === "assistant") for (const call of message.tool_calls ?? []) tools.set(call.id, call.function.name);
+  }
+  const shown: ChatMessage[] = [];
+  for (const message of messages) {
+    if (message.role === "system") {
+      const marker = READ_BACK_MARKER.exec(message.content);
+      if (marker) {
+        changed = true;
+        shown.push({ role: "system", content: droppedMarker(marker.groups?.n !== undefined ? Number.parseInt(marker.groups.n, 10) : 1) });
+        continue;
+      }
+    }
+    if (message.role === "tool" && message.content.includes("read_result")) {
+      const plain = withoutReadBackText(message.content, message.tool_call_id, tools.get(message.tool_call_id) ?? "the tool that gave it");
+      if (plain !== message.content) {
+        changed = true;
+        shown.push({ ...message, content: plain });
+        continue;
+      }
+    }
+    shown.push(message);
+  }
+  return { messages: changed ? shown : messages, changed };
+}
+
+function withoutReadBackText(text: string, callId: string, tool: string): string {
+  const previewTail = ` To quote or check anything in it, call read_result with id "${callId}" and an offset and length, or with find; `
+    + "read only the part you need. Do not answer details of it from memory.]";
+  if (text.startsWith("[Earlier result, not repeated here: ") && text.endsWith(previewTail)) {
+    return `${text.slice(0, text.length - previewTail.length)} To quote or check anything in it, call ${tool} again and read only the part you need. Do not answer details of it from memory.]`;
+  }
+  const footer = READ_BACK_FOOTER.exec(text);
+  if (footer) {
+    return `${text.slice(0, footer.index)}[Cut at ${footer.groups!.kept} of ${footer.groups!.total} characters. For the part you need, call ${tool} again with a narrower range, `
+      + "or search in the source; do not answer details of the rest from memory.]";
+  }
+  return text;
+}

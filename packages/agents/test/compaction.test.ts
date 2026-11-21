@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { FadenstackApiError } from "@fadenstack/client";
-import { EntryTypes, TurnStatus, defineTool, type AgentEvent, type TranscriptEntry } from "@fadenstack/agents";
+import { EntryTypes, StageOrder, TurnStatus, defineTool, type AgentEvent, type TranscriptEntry } from "@fadenstack/agents";
 import { lastToolResults, type FakeModel } from "@fadenstack/testing";
 
-import { ContextBuilder, cutResult, cutResultReadBack, droppedMarker, droppedMarkerReadBack, droppedTurns, tokens, type ContextBudget } from "../src/contextBuilder.js";
+import { ContextBuilder, cutResult, cutResultReadBack, droppedMarker, droppedMarkerReadBack, droppedTurns, tokens, withoutReadBack, type ContextBudget } from "../src/contextBuilder.js";
 import { READ_RESULT_MAX_LENGTH, readFromTranscript } from "../src/readResult.js";
 import { collect, setup } from "./helpers.js";
 
@@ -356,6 +356,31 @@ describe("part B: in a session", () => {
     expect(trimmedOf(events)).toMatchObject([{ resultsStubbed: expect.any(Number) }]);
   });
 
+  it("when an app's stage drops read_result the history never points the model to it", async () => {
+    // The Nextcloud kit, 21 Nov: the app's own stage narrowed the tools, and the footer and the preview still named read_result.
+    const model = scripted(
+      call("c-a", "nc_read_file", { path: "a.pdf" }), { text: "Read a." },
+      call("c-b", "nc_read_file", { path: "b.pdf" }), { text: "Read b." },
+      call("c-c", "nc_read_file", { path: "c.pdf" }), { text: "Read c." },
+      call("c-d", "nc_read_file", { path: "d.pdf" }), { text: "Read d." },
+      { text: "I can read the first file again for that page." });
+    const s = await setup({ agents: [{ slug: "docs", contract: [READ], contextLength: 32_768 }], model }, undefined,
+      (b) => b.addTools(readFile).addChatStage(StageOrder.custom, (inner) => ({
+        stream: (messages, options) => inner.stream(messages, options?.tools ? { ...options, tools: options.tools.filter((t) => t.name !== "read_result") } : options),
+      })));
+    const session = await s.agent.startSession();
+    for (const file of ["a", "b", "c", "d"]) await session.send(`Read ${file}.pdf.`);
+    await session.send("What did page 1 of the first say?");
+
+    const last = s.gateway.modelCalls[s.gateway.modelCalls.length - 1]!;
+    expect(last.tools.map((t) => t.name)).not.toContain("read_result");
+    expect(JSON.stringify(last.messages)).not.toContain("read_result");
+    const first = resultOf(last.messages, "c-a");
+    expect(first.startsWith("[Earlier result, not repeated here: nc_read_file, 50,000 characters.")).toBe(true);
+    expect(first.endsWith("To quote or check anything in it, call nc_read_file again and read only the part you need. Do not answer details of it from memory.]")).toBe(true);
+    expect(resultOf(last.messages, "c-d")).toContain("call nc_read_file again with a narrower range");
+  });
+
   it("offers read_result only when the model's window is known", async () => {
     const s = await setup({ agents: [{ slug: "docs", contract: [READ] }], model: scripted({ text: "Fine." }) }, undefined, (b) => b.addTools(readFile));
     const session = await s.agent.startSession();
@@ -385,3 +410,17 @@ describe("part B: in a session", () => {
 });
 
 const trimmedOf = (events: AgentEvent[]) => events.filter((e) => e.type === "context_trimmed");
+
+describe("part B: the read-back texts without read_result", () => {
+  it("the marker without read-back is part A's, and unchanged messages stay the same array", () => {
+    const messages = [{ role: "system", content: droppedMarkerReadBack(3) }, { role: "user", content: "Hi." }] as const;
+    const shown = withoutReadBack(messages);
+    expect(shown.changed).toBe(true);
+    expect(shown.messages[0]).toEqual({ role: "system", content: droppedMarker(3) });
+    expect(withoutReadBack([{ role: "system", content: droppedMarkerReadBack(1) }]).messages[0]).toEqual({ role: "system", content: droppedMarker(1) });
+    const plain = [{ role: "user", content: "Hi." }] as const;
+    const same = withoutReadBack(plain);
+    expect(same.messages).toBe(plain);
+    expect(same.changed).toBe(false);
+  });
+});
