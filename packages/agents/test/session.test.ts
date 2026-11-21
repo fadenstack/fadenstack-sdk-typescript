@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { FadenstackError } from "@fadenstack/client";
+import { FadenstackError, type ToolDefinition } from "@fadenstack/client";
 import { ApprovalDecision, EntryTypes, NO_TOOL_RESULT, TurnStatus, defineTool } from "@fadenstack/agents";
 import { lastToolResults, lastUserText, type FakeModel } from "@fadenstack/testing";
 
@@ -328,7 +328,7 @@ describe("a model call that ends with nothing", () => {
     ['[{"page":7}]', undefined],
     ['{"page":7', undefined],
   ])("recognises %s as a call written as text by the offered tools' parameters: %s", (text, tool) => {
-    const tools = [
+    const tools: ToolDefinition[] = [
       { name: "read_page", parameters: { type: "object", properties: { page: { type: "integer" } }, required: ["page"] } },
       { name: "delete_page", parameters: { type: "object", properties: { page: { type: "integer" } }, required: ["page"] } },
       { name: "add_comment", parameters: { type: "object", properties: { page: { type: "integer" }, text: { type: "string" } }, required: ["page", "text"] } },
