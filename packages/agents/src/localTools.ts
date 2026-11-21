@@ -19,6 +19,18 @@ export const ToolsPolicy = Object.freeze({
 } as const);
 export type ToolsPolicy = (typeof ToolsPolicy)[keyof typeof ToolsPolicy];
 
+/** Why a local server failed (`LocalServerInfo.failure`; the MCP module's `McpFailure`, the same values). .NET: `LocalServerFailure`. */
+export const LocalServerFailure = Object.freeze({
+  Other: "other",
+  NoAnswer: "noAnswer",
+  ProgramNotFound: "programNotFound",
+  SignInRefused: "signInRefused",
+  Unreachable: "unreachable",
+  KeptStopping: "keptStopping",
+  Stopped: "stopped",
+} as const);
+export type LocalServerFailure = (typeof LocalServerFailure)[keyof typeof LocalServerFailure];
+
 /** Where a local server stands. */
 export const LocalServerState = Object.freeze({
   Off: "off",
@@ -89,8 +101,10 @@ export interface LocalServerInfo {
   readonly where: string;
   readonly enabled: boolean;
   readonly state: LocalServerState;
-  /** The last error (`failed`) or the policy's reason (`notAllowed`). */
+  /** The last error (`failed`) or the policy's reason (`notAllowed`), in English: for "Copy details", not for the card. */
   readonly detail?: string | undefined;
+  /** What kind of failure it was (`failed`; sdk 0.3.1-rc.4): the card names it in the panel's language. Undefined otherwise. */
+  readonly failure?: LocalServerFailure | undefined;
   /** The server changed its tools after it was attached. */
   readonly toolsChanged: boolean;
   /** Where it came from: "typed" or the configuration it was imported from (`mcpServers`, `servers`). */

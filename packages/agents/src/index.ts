@@ -267,6 +267,7 @@ export {
   LocalServerState,
   LocalToolClass,
   LocalToolRaise,
+  LocalServerFailure,
   ServerProblem,
   TestOutcome,
   ToolsPolicy,

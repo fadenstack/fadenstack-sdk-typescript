@@ -1,7 +1,7 @@
 import { LocalPlainHttpRefusal, LocalServerState, LocalToolClass, type LocalServerInfo } from "@fadenstack/agents";
 
 import { Observable } from "../observable.js";
-import type { UiStrings } from "../strings.js";
+import { failedServerReason, type UiStrings } from "../strings.js";
 import { containsText, type ToolsHost } from "./contracts.js";
 
 /** A tool of a local server, as a mono chip on its card; a tool the server says may delete is warning-tinted. */
@@ -217,7 +217,8 @@ export class LocalServerViewModel extends Observable {
           case LocalServerState.Failed:
             [this.#statusText, this.#statusKind] = [
               info.missingValues.length > 0 ? s.toolsStateMissingValue(info.missingValues[0]!)
-                : s.toolsStateFailed(info.detail?.trim() ? info.detail : s.toolsReasonUnknown),
+                : s.toolsStateFailed(info.failure !== undefined ? failedServerReason(s, info.failure) // the reason in the panel's language; `detail` (English) stays for Copy details
+                  : info.detail?.trim() ? info.detail : s.toolsReasonUnknown),
               ServerStatusKind.Problem];
             break;
           case LocalServerState.NotAllowed:

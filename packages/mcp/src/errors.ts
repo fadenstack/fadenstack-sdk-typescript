@@ -27,6 +27,48 @@ const REASONS: Record<McpConnectFailure, string> = {
 };
 
 /**
+ * What kind of failure a server had, for a panel's own words (sdk 0.3.1-rc.4); `McpServerStatus.failure`. The same values as .NET's
+ * `McpFailure` (a browser starts no program, so `programNotFound` and `keptStopping` are never set here). `detail` keeps the English.
+ */
+export type McpFailure = "other" | "noAnswer" | "programNotFound" | "signInRefused" | "unreachable" | "keptStopping" | "stopped";
+
+/**
+ * The kind of a failure to attach, from the error and what caused it (its `cause` chain), not from any message. .NET: `McpFailures.Of`.
+ * A time limit is no answer; 401 and 403 are a refused sign-in; a network failure with no HTTP status is an unreachable address; any
+ * other status, or anything else, is `other`.
+ */
+export function mcpFailureOf(error: unknown): McpFailure {
+  let e: unknown = error;
+  for (let depth = 0; e !== undefined && e !== null && depth < 8; depth++) {
+    if (e instanceof McpConnectError) {
+      switch (e.reason) {
+        case "timeout": return "noAnswer";
+        case "unauthorized": return "signInRefused";
+        case "stopped": return "stopped";
+        case "protocol": return "other";
+        default: break; // unreachable: the cause may say more (an HTTP status)
+      }
+      const status = statusOf(e.cause);
+      return status === undefined ? "unreachable" : status === 401 || status === 403 ? "signInRefused" : "other";
+    }
+    if (e instanceof McpConfigError || e instanceof McpPolicyError || e instanceof McpStoreError) return "other";
+    const name = (e as { name?: unknown }).name;
+    if (name === "TimeoutError" || name === "AbortError") return "noAnswer"; // a time limit: the caller's own stop is `stopped` upstream
+    const status = statusOf(e);
+    if (status !== undefined) return status === 401 || status === 403 ? "signInRefused" : "other";
+    if (e instanceof TypeError) return "unreachable"; // fetch failed: refused, not found, TLS
+    e = (e as { cause?: unknown }).cause;
+  }
+  return "other";
+}
+
+function statusOf(error: unknown): number | undefined {
+  const e = error as { status?: unknown; statusCode?: unknown; data?: { status?: unknown } } | null | undefined;
+  for (const candidate of [e?.data?.status, e?.status, e?.statusCode]) if (typeof candidate === "number") return candidate;
+  return undefined;
+}
+
+/**
  * Which rule an entry breaks, so a host can say it in its own words (sdk/51 F05): the plain-http rules and the form of the label,
  * the address and the headers. A rule with no code here is a limit the host need not word. .NET: `McpProblem`.
  */

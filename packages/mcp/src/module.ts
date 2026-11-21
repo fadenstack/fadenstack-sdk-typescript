@@ -13,7 +13,7 @@ import {
 } from "@fadenstack/agents";
 
 import { McpConnection, type ListedTool } from "./connection.js";
-import { McpConfigError, McpConnectError, McpPolicyError, McpStoreError } from "./errors.js";
+import { McpConfigError, McpConnectError, McpPolicyError, McpStoreError, mcpFailureOf, type McpFailure } from "./errors.js";
 import { toolClassFor, type McpToolHints } from "./hints.js";
 import { parseMcpConfig, type McpImportResult } from "./importConfig.js";
 import { PLAIN_HTTP_EVENT_FEATURE, McpPlainHttpRefusedError, checkMcpPlainHttp, mcpOrigin, plainHttpPermitted, type McpPlainHttpRefusal } from "./plainHttp.js";
@@ -67,6 +67,8 @@ export interface McpServerStatus {
   state: McpServerState;
   /** The last error (`failed`) or the policy's reason (`notAllowed`). Never an address or a header. */
   detail?: string;
+  /** What kind of failure it was, with `failed` (sdk 0.3.1-rc.4): a panel says it in its own language; `detail` keeps the English. .NET: `Failure`. */
+  failure?: McpFailure;
   /** The first line of the server's instructions: at most 80 characters, hidden characters removed. */
   instructions?: string;
   /** The MCP revision the connection runs on (`2026-07-28`, or `2025-11-25` and older); undefined before it is attached. */
@@ -456,12 +458,13 @@ export class McpModule implements FadenstackModule, ChangingToolSource {
     if (!decision.allowed) {
       await this.#detach(entry);
       entry.status = { ...entry.status, state: McpServerState.NotAllowed, detail: decision.reason };
+      delete entry.status.failure;
       writeLog(logger, McpLog.refused, { Label: record.label, Transport: "http", Reason: decision.reason });
       return;
     }
     if (record.headersUnreadable === true) {
       await this.#detach(entry);
-      entry.status = { ...entry.status, state: McpServerState.Failed, detail: "The headers could not be decrypted; add the server again." };
+      entry.status = { ...entry.status, state: McpServerState.Failed, detail: "The headers could not be decrypted; add the server again.", failure: "other" };
       writeLog(logger, McpLog.headersUnreadable, { Label: record.label });
       return;
     }
@@ -502,6 +505,7 @@ export class McpModule implements FadenstackModule, ChangingToolSource {
         ...(connection?.instructions !== undefined ? { instructions: connection.instructions } : {}),
       };
       delete entry.status.detail;
+      delete entry.status.failure;
       delete entry.status.plainHttp;
       writeLog(logger, McpLog.attached, { Label: record.label, Transport: "http", ToolCount: entry.listed.length, Protocol: connection?.protocolVersion ?? "" });
       if (opened) await this.#reportAttached(context, record.label, record.url, entry.listed);
@@ -510,11 +514,12 @@ export class McpModule implements FadenstackModule, ChangingToolSource {
       if (error instanceof McpPlainHttpRefusedError) {
         // refused before anything was sent: a rule, not a failure
         entry.status = { ...entry.status, state: McpServerState.NotAllowed, detail: error.message, plainHttp: error.reason };
+        delete entry.status.failure;
         writeLog(logger, McpLog.plainHttpRefused, { Label: record.label, Reason: error.reason });
         return;
       }
       const typed = error instanceof McpConnectError || error instanceof McpConfigError ? error : new McpConnectError(record.label, "unreachable", { cause: error });
-      entry.status = { ...entry.status, state: McpServerState.Failed, detail: typed.message };
+      entry.status = { ...entry.status, state: McpServerState.Failed, detail: typed.message, failure: mcpFailureOf(typed) };
       writeLog(logger, McpLog.attachFailed, { Label: record.label, Transport: "http", ErrorType: typed.name + (typed instanceof McpConnectError ? `:${typed.reason}` : "") });
     }
   }

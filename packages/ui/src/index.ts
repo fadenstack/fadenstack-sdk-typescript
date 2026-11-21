@@ -142,7 +142,7 @@ export {
   type ClipboardContent,
   type UiScheduler,
 } from "./services.js";
-export { PLAIN_HTTP_WARNING_VERSION, englishStrings, minutesAndSeconds, picturesUnchecked, withStrings, type UiStrings } from "./strings.js";
+export { PLAIN_HTTP_WARNING_VERSION, englishStrings, failedServerReason, minutesAndSeconds, picturesUnchecked, withStrings, type UiStrings } from "./strings.js";
 export { failureText, hostErrorText } from "./failureText.js";
 export { MemoryPreferenceStore, type PreferenceStore } from "./preferences.js";
 export { followsPerson, type FollowsPerson, type PersonSource } from "./person.js";

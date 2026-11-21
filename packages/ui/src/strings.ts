@@ -1,5 +1,5 @@
 import { formatNumber } from "./format.js";
-import type { ReasoningLevel, SkillIssueCode } from "@fadenstack/agents";
+import type { LocalServerFailure, ReasoningLevel, SkillIssueCode } from "@fadenstack/agents";
 import type { EndpointProblem, TextWatermark, ToolClass, ToolMode } from "@fadenstack/client";
 
 import type { PasswordFailure, StartFailure } from "./wizard/contracts.js";
@@ -769,6 +769,8 @@ export interface UiStrings {
   toolsStateNotAllowedBecause(reason: string): string;
   toolsReasonPolicy: string;
   toolsReasonUnknown: string;
+  /** A failed server's reason after "Can't start: ", by the kind of failure (sdk 0.3.1-rc.4); the module's English stays in `detail`, for Copy details. */
+  toolsFailure: Record<LocalServerFailure, string>;
   toolsCountOne: string;
   toolsCountMany(count: number): string;
   toolsMoreTools(count: number): string;
@@ -1745,6 +1747,15 @@ export const englishStrings: UiStrings = {
   toolsStateNotAllowedBecause: (reason) => `Not allowed: ${reason}`,
   toolsReasonPolicy: "this assistant may not use MCP servers on this computer",
   toolsReasonUnknown: "no reason given",
+  toolsFailure: {
+    other: "it could not be attached",
+    noAnswer: "no answer in time",
+    programNotFound: "program not found",
+    signInRefused: "sign-in refused (check its key or token)",
+    unreachable: "address not reachable",
+    keptStopping: "it kept stopping",
+    stopped: "stopped",
+  },
   toolsCountOne: "1 tool",
   toolsCountMany: (count) => `${count} tools`,
   toolsMoreTools: (count) => `+${count}`,
@@ -1999,6 +2010,11 @@ export function picturesUnchecked(strings: UiStrings, count: number, name?: stri
   return name !== undefined && name.trim() !== "" ? strings.picturesUncheckedNamed(name.trim()) : strings.picturesUncheckedOne;
 }
 
+/** A failed server's reason in the panel's language, for `toolsStateFailed`; "no reason given" for a kind this build does not know. */
+export function failedServerReason(strings: UiStrings, failure: LocalServerFailure): string {
+  return strings.toolsFailure[failure] ?? strings.toolsReasonUnknown;
+}
+
 export function minutesAndSeconds(ms: number): string {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -2027,6 +2043,7 @@ export function withStrings(changes: Partial<UiStrings> | undefined, base: UiStr
     wizardStartFailure: { ...base.wizardStartFailure, ...changes.wizardStartFailure },
     wizardPasswordFailure: { ...base.wizardPasswordFailure, ...changes.wizardPasswordFailure },
     wizardProblem: { ...base.wizardProblem, ...changes.wizardProblem },
+    toolsFailure: { ...base.toolsFailure, ...changes.toolsFailure },
     wizardWatermark: { ...base.wizardWatermark, ...changes.wizardWatermark },
     skillIssue: { ...base.skillIssue, ...changes.skillIssue },
   };

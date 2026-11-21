@@ -5,6 +5,7 @@ import {
   ImportProblem,
   ImportSkipReason,
   LocalPlainHttpRefusal,
+  LocalServerFailure,
   LocalServerState,
   LocalToolClass,
   LocalToolRaise,
@@ -272,13 +273,16 @@ export class McpToolsCatalog implements LocalToolsCatalog {
     const names = Object.keys(record.headers);
     let state: LocalServerState = LocalServerState.Off;
     let detail: string | undefined;
+    let failure: LocalServerFailure | undefined;
     if (record.headersUnreadable === true) {
       state = LocalServerState.Failed;
       detail = "The headers could not be decrypted; add the server again.";
+      failure = LocalServerFailure.Other;
     } else if (record.enabled) {
       // Switched on and not attached yet: it is attached at the start of the next message.
       state = !status || status.state === McpServerState.Off ? LocalServerState.Starting : status.state;
       detail = status?.detail;
+      if (state === LocalServerState.Failed) failure = status?.failure ?? LocalServerFailure.Other; // the same values
     }
     const url = (() => { try { return new URL(record.url); } catch { return undefined; } })();
     return {
@@ -287,6 +291,7 @@ export class McpToolsCatalog implements LocalToolsCatalog {
       enabled: record.enabled,
       state,
       ...(detail !== undefined ? { detail } : {}),
+      ...(failure !== undefined ? { failure } : {}),
       toolsChanged: false,
       origin: record.importedFrom ?? "typed",
       tools: (status?.tools ?? []).map((t) => this.#tool(t, record, trusted, standalone)),

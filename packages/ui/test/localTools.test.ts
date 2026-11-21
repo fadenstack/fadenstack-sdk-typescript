@@ -6,6 +6,7 @@ import {
   ImportProblem,
   ImportSkipReason,
   LocalPlainHttpRefusal,
+  LocalServerFailure,
   LocalServerState,
   LocalToolClass,
   LocalToolRaise,
@@ -249,6 +250,22 @@ describe("a server's card", () => {
     const c = card(info);
     expect(c.statusText).toBe(text);
     expect(c.statusKind).toBe(kind);
+  });
+
+  it.each([
+    [LocalServerFailure.NoAnswer, "en", "Can’t start: no answer in time"],
+    [LocalServerFailure.ProgramNotFound, "de", "Startet nicht: Programm nicht gefunden"],
+    [LocalServerFailure.SignInRefused, "de", "Startet nicht: Anmeldung abgelehnt (Schlüssel oder Token prüfen)"],
+    [LocalServerFailure.Other, "fr", "Ne démarre pas : impossible de le connecter"],
+    [LocalServerFailure.Unreachable, "es", "No se puede iniciar: dirección inaccesible"],
+    [LocalServerFailure.Stopped, "zh-Hans", "无法启动：已停止"],
+  ])("says a failed server's reason (%s) in the panel's language (%s) and keeps the module's English out of the card", (failure, language, text) => {
+    const strings = language === "en" ? englishStrings : builtInStrings[language]!;
+    const catalog = new FakeCatalog([serverInfo("wiki", { state: LocalServerState.Failed, failure, detail: "The MCP server 'wiki' could not be attached: it did not answer in time." })]);
+    const c = page(catalog, () => strings).servers[0]!;
+    expect(c.statusText).toBe(text);
+    expect(c.statusText).not.toContain("could not be attached");
+    expect(c.info.detail).toContain("could not be attached"); // for Copy details
   });
 
   it("offers the fix for a header with no value, and opens the edit sheet from it", async () => {
@@ -685,6 +702,11 @@ describe("the texts", () => {
       for (const key of english) {
         const value = (s as unknown as Record<string, unknown>)[key];
         const sample = typeof value === "function" ? (value as (...a: unknown[]) => string)("A", "B") : value;
+        if (typeof sample === "object" && sample !== null) { // a record by kind (toolsFailure): every kind has a text, none empty
+          expect(Object.keys(sample).sort(), `${tag}.${key}`).toEqual(Object.keys((englishStrings as unknown as Record<string, object>)[key]!).sort());
+          expect(Object.values(sample).every((v) => typeof v === "string" && v.length > 0), `${tag}.${key}`).toBe(true);
+          continue;
+        }
         expect(typeof sample === "string" && sample.length > 0, `${tag}.${key}`).toBe(true);
       }
     }

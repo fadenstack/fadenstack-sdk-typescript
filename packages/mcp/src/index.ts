@@ -1,5 +1,6 @@
 export { MCP_MODULE, McpModule, McpServerState, mcpModule, type McpImportOutcome, type McpOptions, type McpServerStatus, type McpTestResult, type McpToolInfo } from "./module.js";
-export { McpConfigError, McpConnectError, McpError, McpPolicyError, McpStoreError, type McpConfigProblem, type McpConnectFailure } from "./errors.js";
+export { mcpFailureOf } from "./errors.js";
+export { McpConfigError, McpConnectError, McpError, McpPolicyError, McpStoreError, type McpConfigProblem, type McpConnectFailure, type McpFailure } from "./errors.js";
 export { toolClassFor, type McpToolHints } from "./hints.js";
 export { coreLocalMcpPolicy, mcpSourceNames, type LocalMcpDecision, type LocalMcpPolicy } from "./policy.js";
 export {

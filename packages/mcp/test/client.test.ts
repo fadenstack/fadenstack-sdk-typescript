@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { OpenAiFake } from "@fadenstack/testing";
-import { McpServerState, MCP_MODULE, mcpModule } from "@fadenstack/mcp";
+import { McpConnectError, McpConfigError, McpServerState, MCP_MODULE, mcpFailureOf, mcpModule, type McpFailure } from "@fadenstack/mcp";
 
 import { FakeMcpServer } from "./fakeServer.js";
 import { Entries, ask, call, calls, server, standalone } from "./rig.js";
@@ -130,10 +130,30 @@ describe("the MCP client over HTTP", () => {
 
     const [closedStatus, fineStatus] = rig.module.statuses;
     expect(closedStatus).toMatchObject({ label: "closed", state: McpServerState.Failed });
+    expect(closedStatus!.failure).toBe("signInRefused"); // the kind, for the panel's words; the detail stays English
+    expect(fineStatus!.failure).toBe("unreachable");
     expect(closedStatus!.detail).toBe("The MCP server 'closed' could not be attached: it refused the sign-in (check the headers).");
     expect(fineStatus).toMatchObject({ label: "fine", state: McpServerState.Failed });
     expect(JSON.stringify(rig.logs.lines)).not.toContain("wrong-token");
     expect(rig.logs.mcp.some((l) => l.message.includes("could not be attached"))).toBe(true);
+  });
+
+  it.each<[string, unknown, McpFailure]>([
+    ["a time limit", new McpConnectError("x", "timeout"), "noAnswer"],
+    ["a bare timeout", Object.assign(new Error("t"), { name: "TimeoutError" }), "noAnswer"],
+    ["an abort by a time limit, wrapped", new Error("failed", { cause: new DOMException("aborted", "AbortError") }), "noAnswer"],
+    ["401", new McpConnectError("x", "unauthorized"), "signInRefused"],
+    ["403 in the cause", new McpConnectError("x", "unreachable", { cause: Object.assign(new Error("f"), { data: { status: 403 } }) }), "signInRefused"],
+    ["401 in a wrapped cause", new Error("x", { cause: Object.assign(new Error("f"), { status: 401 }) }), "signInRefused"],
+    ["a fetch failure", new McpConnectError("x", "unreachable", { cause: new TypeError("fetch failed") }), "unreachable"],
+    ["a bare fetch failure", new TypeError("fetch failed"), "unreachable"],
+    ["another status", new McpConnectError("x", "unreachable", { cause: Object.assign(new Error("f"), { data: { status: 500 } }) }), "other"],
+    ["a protocol failure", new McpConnectError("x", "protocol"), "other"],
+    ["a stop", new McpConnectError("x", "stopped"), "stopped"],
+    ["a rule of the entry", new McpConfigError("The address is not valid."), "other"],
+    ["anything else", new Error("C:\Users\someone\server.js crashed"), "other"],
+  ])("takes the kind of a failure from the error and what caused it: %s", (_name, error, kind) => {
+    expect(mcpFailureOf(error)).toBe(kind);
   });
 
   it("reports a server that cannot be reached", async () => {
@@ -142,7 +162,7 @@ describe("the MCP client over HTTP", () => {
 
     await ask(rig, "Hi");
 
-    expect(rig.module.statuses[0]).toMatchObject({ state: McpServerState.Failed });
+    expect(rig.module.statuses[0]).toMatchObject({ state: McpServerState.Failed, failure: "unreachable" });
     expect(rig.module.statuses[0]!.detail).toContain("it did not answer");
     expect(rig.module.statuses[0]!.detail).not.toContain("example.com");
   });
