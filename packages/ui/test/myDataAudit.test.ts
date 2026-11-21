@@ -17,7 +17,8 @@ const model = (configure: (source: FakeMyData) => void = () => undefined, string
   return { source, vm, saved };
 };
 
-const since = (strings: UiStrings = englishStrings) => new Intl.DateTimeFormat(strings.language, { dateStyle: "short" }).format(new Date("2026-08-01T10:00:00.000Z"));
+// The date is in the person's regional format (no locale given here: the browser's), not the texts' language.
+const since = () => new Intl.DateTimeFormat(undefined, { dateStyle: "short" }).format(new Date("2026-08-01T10:00:00.000Z"));
 
 describe("the record of tool calls in the Your data control", () => {
   it("shows how many entries since when, and that it is intact", async () => {

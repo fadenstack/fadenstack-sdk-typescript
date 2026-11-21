@@ -147,7 +147,8 @@ identity is the same person, and nothing of it goes without its tick.
   sessions of this app's agents, or of every agent for `allApps`, counted by their keys; nothing is decrypted), `lastSeen` (the latest
   of its records' `lastSeen`) and `agents` (this app's agents with data there). The own AI comes first, then the newest used first.
 - **Names, never ids:** the panel says "Your own AI", the server's host (and port, when not the default) or "An earlier server
-  connection" (no address was recorded), with "Chats: 85 · last used 20/11/26". A `MyDataIdentity` holds no tenant or user id: the
+  connection" (no address was recorded), with "Chats: 85 · last used 20.11.26", the date in the person's regional format (the view
+  model's `locale`, the browser's by default; not the texts' language). A `MyDataIdentity` holds no tenant or user id: the
   principal is kept apart inside the SDK, so a panel cannot show it, and a copy of the object (a spread, JSON) is not accepted back.
   The app record now keeps `server` (`fadenstack-apps`, `{ app, displayNames?, agents, firstSeen, lastSeen, server? }`): the address the
   agent's client connects to; none for the own AI.

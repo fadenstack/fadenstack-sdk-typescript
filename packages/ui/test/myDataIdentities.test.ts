@@ -10,10 +10,10 @@ import { FakeMyData, IDENTITIES } from "./myDataFakes.js";
 const LANGUAGES = ["en", "de", "fr", "es", "zh-Hans"] as const;
 const list = (names: string[], language = "en") => new Intl.ListFormat(language, { style: "long", type: "conjunction" }).format(names);
 
-const model = (strings: UiStrings = englishStrings, identities = IDENTITIES) => {
+const model = (strings: UiStrings = englishStrings, identities = IDENTITIES, locale: string | undefined = "en-US") => {
   const source = new FakeMyData("alone");
   source.identities_ = [...identities];
-  return { source, vm: new MyDataSettingsViewModel({ source, strings: () => strings }) };
+  return { source, vm: new MyDataSettingsViewModel({ source, strings: () => strings, locale }) };
 };
 
 describe("the other identities in the removal's confirmation", () => {
@@ -114,11 +114,25 @@ describe("the other identities in the removal's confirmation", () => {
     expect(vm.otherIdentities.every((c) => !c.checked)).toBe(true); // asking again starts with none ticked
   });
 
+  it("writes the date in the person's regional format, whatever the texts' language (owner, 21 Nov 2026)", async () => {
+    const german = model(builtInStrings.de!, IDENTITIES, "en-US");
+    const english = model(englishStrings, IDENTITIES, "de-DE");
+    const source = new FakeMyData("alone");
+    source.identities_ = [...IDENTITIES];
+    const unset = { vm: new MyDataSettingsViewModel({ source, strings: () => englishStrings }) }; // no locale (model() would default it)
+    await Promise.all([german.vm.askRemoveThisApp(), english.vm.askRemoveThisApp(), unset.vm.askRemoveThisApp()]);
+
+    expect(german.vm.otherIdentities[0]!.detail).toBe(builtInStrings.de!.myDataIdentityChatsUsed("85", "11/20/26"));
+    expect(english.vm.otherIdentities[0]!.detail).toBe("Chats: 85 · last used 20.11.26");
+    const browsers = new Intl.DateTimeFormat(undefined, { dateStyle: "short" }).format(new Date("2026-11-20T11:00:00.000Z"));
+    expect(unset.vm.otherIdentities[0]!.detail).toBe(`Chats: 85 · last used ${browsers}`); // none given: the browser's
+  });
+
   describe.each(LANGUAGES)("in %s", (language) => {
     const strings = builtInStrings[language]!;
 
     it("says every text in the language", async () => {
-      const { vm } = model(strings);
+      const { vm } = model(strings, IDENTITIES, strings.language);
       await vm.askRemoveThisApp();
       const date = (iso: string) => new Intl.DateTimeFormat(strings.language, { dateStyle: "short" }).format(new Date(iso));
 

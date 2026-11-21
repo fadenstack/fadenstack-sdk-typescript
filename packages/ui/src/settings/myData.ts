@@ -50,7 +50,7 @@ export interface MyDataIdentityChoice {
   /** Names the choice for `setIdentityChecked`; stable while the confirmation is open. */
   readonly id: string;
   readonly name: string;
-  /** "Chats: 85 · last used 20/11/2026", the date as the texts' language writes it. */
+  /** "Chats: 85 · last used 20.11.26", the date in the person's regional format (`locale`). */
   readonly detail: string;
   readonly checked: boolean;
 }
@@ -62,6 +62,11 @@ export interface MyDataSettingsOptions {
   source?: MyDataSource;
   /** The texts; English by default. */
   strings?: StringsSource;
+  /**
+   * For dates: the person's regional format, the browser's by default, as the chat's `locale` (owner, 21 Nov 2026: dates follow the
+   * person's locale, not the texts' language). .NET: `UiStrings.FormatCulture`.
+   */
+  locale?: string;
 }
 
 /**
@@ -94,6 +99,7 @@ export type MyDataPhase = "idle" | "confirmThisApp" | "confirmAll" | "busy" | "d
 export class MyDataSettingsViewModel extends Observable {
   readonly #source: MyDataSource;
   readonly #strings: StringsSource;
+  readonly #locale: string | undefined;
   readonly #handlers = new Set<(request: MyDataSaveRequest) => void>();
   #phase: MyDataPhase = "idle";
   #apps: MyDataApp[] = [];
@@ -111,6 +117,16 @@ export class MyDataSettingsViewModel extends Observable {
     if (!agent && !source) throw new TypeError("Give an agent or a source.");
     this.#source = source ?? agentSource(agent!);
     this.#strings = options.strings ?? (() => englishStrings);
+    this.#locale = options.locale;
+  }
+
+  /** A date in the person's regional format (`locale`, else the browser's). */
+  #date(at: Date): string {
+    try {
+      return new Intl.DateTimeFormat(this.#locale, { dateStyle: "short" }).format(at);
+    } catch {
+      return new Intl.DateTimeFormat(undefined, { dateStyle: "short" }).format(at); // a locale the browser does not know
+    }
   }
 
   /** The texts the view model was given. */
@@ -155,7 +171,7 @@ export class MyDataSettingsViewModel extends Observable {
     if (!audit) return "";
     if (!audit.intact) return s.myDataAuditDamaged(formatNumber(audit.brokenAtSeq ?? audit.firstSeq ?? 0, s.language));
     if (audit.entries === 0) return s.myDataAuditEmpty;
-    const since = audit.firstTime ? new Intl.DateTimeFormat(s.language, { dateStyle: "short" }).format(new Date(audit.firstTime)) : "";
+    const since = audit.firstTime ? this.#date(new Date(audit.firstTime)) : "";
     return audit.entries === 1 ? s.myDataAuditIntactOne(since) : s.myDataAuditIntact(formatNumber(audit.entries, s.language), since);
   }
 
@@ -480,13 +496,13 @@ export class MyDataSettingsViewModel extends Observable {
     return s.myDataEarlierServer;
   }
 
-  /** "Chats: 85 · last used 20/11/2026": the date as the texts' language writes it. */
+  /** "Chats: 85 · last used 20.11.26": the date in the person's regional format. */
   #identityDetail(identity: MyDataIdentity): string {
     const s = this.strings;
     const chats = formatNumber(identity.chats, s.language);
     const seen = identity.lastSeen ? new Date(identity.lastSeen) : undefined;
     if (!seen || Number.isNaN(seen.getTime())) return s.myDataIdentityChats(chats);
-    return s.myDataIdentityChatsUsed(chats, new Intl.DateTimeFormat(s.language, { dateStyle: "short" }).format(seen));
+    return s.myDataIdentityChatsUsed(chats, this.#date(seen));
   }
 
   async #readApps(): Promise<void> {
