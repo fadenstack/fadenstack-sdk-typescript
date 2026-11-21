@@ -4,6 +4,7 @@ import { FadenstackError } from "@fadenstack/client";
 import { ApprovalDecision, EntryTypes, NO_TOOL_RESULT, TurnStatus, defineTool } from "@fadenstack/agents";
 import { lastToolResults, lastUserText, type FakeModel } from "@fadenstack/testing";
 
+import { textCall } from "../src/textCalls.js";
 import { collect, setup, types, until } from "./helpers.js";
 
 /** A model that calls `tool` with `args` once, then answers with what the tool said. */
@@ -280,6 +281,59 @@ describe("a model call that ends with nothing", () => {
     const refused = await setup({ model: script(readPage, { refuse: { stage: "output", message: "Stopped." } }) });
     expect((await (await refused.agent.startSession()).send("Page 7?")).notices[0]).toMatchObject({ outcome: "response_blocked" });
     expect(refused.gateway.modelCalls).toHaveLength(2);
+  });
+
+  it("takes a tool's arguments written as text for no answer, holds them back, and asks the round once more", async () => {
+    // The desktop lanes demo (gpt-oss in Ollama, 21 Nov): the model wrote its next call's arguments as its answer; the person saw them.
+    const s = await setup({ model: script(readPage, { text: '{"page": 8}' }, { text: "Page 7 has a table." }) });
+    const session = await s.agent.startSession();
+    const events = await collect(session.stream("What is on page 7?"));
+    const shown = events.filter((e) => e.type === "text").map((e) => (e as { text: string }).text).join("");
+    expect(shown).toBe("Page 7 has a table."); // the held-back arguments never reached the screen
+    expect(events.at(-1)).toMatchObject({ type: "turn_completed", result: { text: "Page 7 has a table.", notices: [] } });
+    expect(s.gateway.modelCalls).toHaveLength(3);
+    const sent = s.gateway.modelCalls[2]!.messages;
+    expect(sent.at(-2)).toEqual({ role: "assistant", content: '{"page": 8}' });
+    // read_page and delete_page both take only a page: whose call it was is unsure.
+    expect(sent.at(-1)).toEqual({ role: "user", content: "[Note from the app, not from the person: your last reply was the arguments for a tool written as text, "
+      + "not a call. To use the tool, call it; to answer, write your answer for the person.]" });
+    expect(JSON.stringify(session.transcript)).not.toContain('\\"page\\": 8');
+  });
+
+  it("tells the person when the arguments come as text twice, also in the first round", async () => {
+    const s = await setup({ model: script({ text: '{"name":"read_page","arguments":{"page":7}}' }, { text: '{"page":7}' }) });
+    const session = await s.agent.startSession();
+    const result = await session.send("What is on page 7?");
+    expect(result.notices).toEqual([{ outcome: "empty_answer", stage: "output", category: "text_call", message: "The model wrote a tool's arguments as text instead of an answer." }]);
+    expect(result.text).toBe("");
+    expect(s.gateway.modelCalls).toHaveLength(2);
+    expect(session.transcript.filter((e) => e.type === EntryTypes.assistantMessage)).toEqual([]);
+  });
+
+  it("shows an answer that is JSON but no tool's arguments whole when it ends", async () => {
+    const s = await setup({ model: script({ text: '{"pages": 12, "tables": 3}' }) });
+    const events = await collect((await s.agent.startSession()).stream("Give me the counts as JSON."));
+    expect(events.filter((e) => e.type === "text").map((e) => (e as { text: string }).text)).toEqual(['{"pages": 12, "tables": 3}']);
+    expect(s.gateway.modelCalls).toHaveLength(1);
+  });
+
+  it.each([
+    ['{"page":7}', ""],
+    ['{"page":7,"text":"ok"}', "add_comment"],
+    ['{"name":"add_comment","arguments":{"page":1,"text":"x"}}', "add_comment"],
+    ['{"text":"ok"}', undefined],
+    ['{"page":7,"colour":"red"}', undefined],
+    ["{}", undefined],
+    ['The page is {"page":7}', undefined],
+    ['[{"page":7}]', undefined],
+    ['{"page":7', undefined],
+  ])("recognises %s as a call written as text by the offered tools' parameters: %s", (text, tool) => {
+    const tools = [
+      { name: "read_page", parameters: { type: "object", properties: { page: { type: "integer" } }, required: ["page"] } },
+      { name: "delete_page", parameters: { type: "object", properties: { page: { type: "integer" } }, required: ["page"] } },
+      { name: "add_comment", parameters: { type: "object", properties: { page: { type: "integer" }, text: { type: "string" } }, required: ["page", "text"] } },
+    ];
+    expect(textCall(text, tools)).toBe(tool);
   });
 
   it("is no notice for an answer, a tool call, a cut-off answer, a refusal or a stop", async () => {

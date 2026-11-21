@@ -50,6 +50,7 @@ import type { AgentEvent, AgentResult, ToolOutcome } from "./events.js";
 import type { ToolInvocation, ToolInvoker, ToolServiceCall } from "./stages.js";
 import { watchReadBack } from "./readBackGuard.js";
 import { READ_RESULT_NAME } from "./readResult.js";
+import { textCall, textCallNote } from "./textCalls.js";
 import { FIND_TOOL_NAME, checkArguments, type AgentTool, type ToolServiceKey, type ToolServices } from "./tools.js";
 import { EntryTypes, TurnStatus, newId, type TranscriptEntry } from "./transcript.js";
 import { commandJson, commandSchemaHash } from "./commands.js";
@@ -1014,10 +1015,21 @@ class Turn {
     // At most two tries: when the model refuses the request as longer than its window before it said anything, the history is built
     // again at 75% of its budget, once, and the session keeps that share (rc.4; Cline's and Roo's cut and retry). And once, when a
     // round after tool results ends with a normal stop and nothing written, it is asked again with a note (`nudges`).
+    // A reply that is a tool's arguments written as text is no answer either: it is held back while it streams, and asked again once with
+    // what it wrote and a note of its own (`textCall`; the desktop lanes demo, gpt-oss).
     let nudged = false;
+    let holding: boolean | undefined; // the round's text: held back (it begins with "{"), streamed, or not decided yet
+    let calledAsText: string | undefined; // the tool whose arguments the round wrote as text, "" when unsure
+    let nudgeText: string | undefined;
+    let nudgeNote: string | undefined;
     for (let attempt = 0; ; attempt++) {
       const history = this.#buildHistory(options);
-      if (nudged) history.push({ role: "user", content: NUDGE_NOTE });
+      if (nudged) {
+        if (nudgeText !== undefined) history.push({ role: "assistant", content: nudgeText }); // what it wrote, so the note speaks of it
+        history.push({ role: "user", content: nudgeNote ?? NUDGE_NOTE });
+      }
+      holding = undefined;
+      calledAsText = undefined;
       modelStarted = performance.now();
       await hooks.beforeModel({
         agentName: this.#agent.slug, sessionId: this.#session.id, turnId: this.#id, round: round + 1, model: modelName,
@@ -1029,7 +1041,13 @@ class Turn {
           switch (update.type) {
             case "text":
               text += update.text;
-              this.#emit({ type: "text", turnId: this.#id, text: update.text });
+              // A reply that begins with "{" is held back until it ends: it may be a tool's arguments written as text.
+              if (holding === undefined && !isBlank(text)) {
+                holding = text.trimStart().startsWith("{");
+                if (!holding) this.#emit({ type: "text", turnId: this.#id, text });
+              } else if (holding === false) {
+                this.#emit({ type: "text", turnId: this.#id, text: update.text });
+              }
               break;
             case "reasoning":
               this.#emit({ type: "reasoning", turnId: this.#id, text: update.text });
@@ -1061,12 +1079,27 @@ class Turn {
               break;
           }
         }
-        if (!nudged && nudges(round, text, calls.length, receipts.length, finish, this.#blocked !== undefined) && !signal.aborted) {
-          // The demo of 21 Nov (gpt-oss in Ollama): after a tool result the model stopped with nothing, though it had room.
+        if (holding === true) {
+          // A held reply: a tool's arguments written as text (no real call came), or an answer that begins with JSON, shown now.
+          calledAsText = calls.length === 0 && !this.#blocked ? textCall(text, options.tools) : undefined;
+          if (calledAsText === undefined) this.#emit({ type: "text", turnId: this.#id, text });
+        }
+        if (!nudged && !this.#blocked && !signal.aborted
+          && (calledAsText !== undefined || nudges(round, text, calls.length, receipts.length, finish, this.#blocked !== undefined))) {
+          // The demo of 21 Nov (gpt-oss in Ollama): after a tool result the model stopped with nothing, though it had room; or it wrote
+          // its next call's arguments as its answer.
           await hooks.afterModel(modelResult("ok", hooks.content ? "" : undefined), signal);
           nudged = true;
           finish = undefined;
-          writeLog(this.#agent.settings.logger, AgentLog.nudged, { TurnId: this.#id, Round: round }, this.#scope);
+          if (calledAsText !== undefined) {
+            nudgeText = text.trim();
+            nudgeNote = textCallNote(calledAsText);
+            writeLog(this.#agent.settings.logger, AgentLog.textCall, { TurnId: this.#id, Round: round }, this.#scope);
+          } else {
+            writeLog(this.#agent.settings.logger, AgentLog.nudged, { TurnId: this.#id, Round: round }, this.#scope);
+          }
+          text = "";
+          receipts.length = 0; // what marked the discarded reply
           continue;
         }
         break;
@@ -1084,6 +1117,10 @@ class Turn {
     }
     await hooks.afterModel(modelResult(this.#blocked ? "denied" : "ok", hooks.content ? text : undefined), signal);
     if (this.#blocked) calls.length = 0; // a refused answer's tool calls never run
+    if (calledAsText !== undefined) {
+      text = ""; // asked again and a call written as text again: no answer, never kept as one
+      receipts.length = 0;
+    }
     const planned = this.#plan(calls, round);
     writeLog(this.#agent.settings.logger, AgentLog.modelRequest, { TurnId: this.#id, Round: round, ToolCalls: planned.length,
       DurationMs: Math.round(performance.now() - requested) }, this.#scope);
@@ -1111,9 +1148,12 @@ class Turn {
     if (this.#blocked) await this.#notice(this.#blocked);
     // A model that thought and then wrote nothing would leave the user with nothing at all on screen. Counts only in the log.
     else if (calls.length === 0 && isBlank(text) && !signal.aborted) {
-      writeLog(this.#agent.settings.logger, AgentLog.emptyAnswer, { TurnId: this.#id, Round: round, Finish: finish ?? "none",
+      writeLog(this.#agent.settings.logger, AgentLog.emptyAnswer, { TurnId: this.#id, Round: round,
+        Finish: calledAsText !== undefined ? "text_call" : finish ?? "none",
         PromptTokens: callTokens?.input ?? 0, CompletionTokens: callTokens?.output ?? 0, Nudged: nudged }, this.#scope);
-      await this.#notice(emptyAnswer(finish));
+      await this.#notice(calledAsText !== undefined
+        ? { outcome: "empty_answer", stage: "output", category: "text_call", message: "The model wrote a tool's arguments as text instead of an answer." }
+        : emptyAnswer(finish));
     }
     return planned;
   }

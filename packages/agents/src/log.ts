@@ -73,6 +73,8 @@ export const AgentLog = Object.freeze({
     "Turn {TurnId}, round {Round}: the model stopped without an answer after tool results; it is asked once more"),
   emptyAnswer: defineLog(AGENT_LOG_CATEGORY, 2099, "EmptyAnswer", "information",
     "Turn {TurnId}, round {Round} ended without an answer: finish {Finish}, {PromptTokens} prompt and {CompletionTokens} completion tokens, asked again {Nudged}"),
+  textCall: defineLog(AGENT_LOG_CATEGORY, 2031, "TextCall", "information",
+    "Turn {TurnId}, round {Round}: the model wrote a tool's arguments as text, not as a call; it is asked once more"),
 
   // The off-switch and "Stop everything" (core 0.7.1, release plan 8.3 and 8.11): the agent's slug and counts, never content (ASVS 5.0 V16).
   agentTurnedOff: defineLog(AGENT_LOG_CATEGORY, 2090, "AgentTurnedOff", "warning",
