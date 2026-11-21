@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { FadenstackApiError } from "@fadenstack/client";
-import { EntryTypes, StageOrder, TurnStatus, defineTool, type AgentEvent, type TranscriptEntry } from "@fadenstack/agents";
+import { FadenstackApiError, type ChatMessage } from "@fadenstack/client";
+import { EntryTypes, StageOrder, TurnStatus, defineTool, type AgentBuilder, type AgentEvent, type TranscriptEntry } from "@fadenstack/agents";
 import { lastToolResults, type FakeModel } from "@fadenstack/testing";
 
-import { ContextBuilder, cutResult, cutResultReadBack, droppedMarker, droppedMarkerReadBack, droppedTurns, tokens, withoutReadBack, type ContextBudget } from "../src/contextBuilder.js";
+import { ContextBuilder, NOTE_BREAK, cutResult, cutResultReadBack, droppedMarker, droppedMarkerReadBack, droppedTurns, marksSentence, preview, tokens, withoutReadBack, type ContextBudget } from "../src/contextBuilder.js";
 import { READ_RESULT_MAX_LENGTH, readFromTranscript } from "../src/readResult.js";
 import { collect, setup } from "./helpers.js";
 
@@ -102,14 +102,15 @@ describe("the cut on first delivery", () => {
 describe("the batch drop", () => {
   const twelve = (): TranscriptEntry[] => Array.from({ length: 12 }, (_, i) => turn(`t${i + 1}`, `Question ${i + 1}.`, pdf(20_000))).flat();
 
-  it("drops the oldest turns in one batch and a marker says so", () => {
+  it("drops the oldest turns in one batch and a note at the end of the newest question says so", () => {
     const built = new ContextBuilder().buildWithin(twelve(), qwen32k);
     expect(built.turnsDropped).toBeGreaterThan(0);
-    expect(built.messages[0]).toEqual({
-      role: "system",
-      content: `[The first ${built.turnsDropped} turns of this conversation are not included here. If the question needs them, read the source again or tell the person that you no longer have that part. Do not guess.]`,
-    });
-    expect(built.messages.some((m) => m.content === "Question 12.")).toBe(true); // the newest turn always stays
+    expect(built.messages.some((m) => m.role === "system")).toBe(false); // a gateway merges system lines into the first: the note goes last
+    const users = built.messages.filter((m) => m.role === "user");
+    expect(users[users.length - 1]!.content).toBe(`Question 12.\n\n[Note from the app, not from the person: the first ${built.turnsDropped} turns of this conversation `
+      + "are not included here. If this question needs them, read the source again or tell the person that you no longer have that part. Do not guess, "
+      + "and do not say that something was never given.]");
+    expect(built.messages.filter((m) => typeof m.content === "string" && m.content.includes("[Note from the app"))).toHaveLength(1);
     expect(built.messages.some((m) => m.content === "Question 1.")).toBe(false);
   });
 
@@ -118,7 +119,10 @@ describe("the batch drop", () => {
     const before = builder.buildWithin(twelve(), qwen32k);
     const after = builder.buildWithin([...twelve(), ...turn("t13", "A short one?")], qwen32k);
     expect(after.turnsDropped).toBe(before.turnsDropped);
-    expect(texts(after.messages).slice(0, before.messages.length)).toEqual(texts(before.messages));
+    // The same up to the question the note was on: the note moves to the newest question, so only the last turn is read again.
+    const noted = before.messages.map((m) => m.role).lastIndexOf("user");
+    expect(texts(after.messages).slice(0, noted)).toEqual(texts(before.messages).slice(0, noted));
+    expect(after.messages[noted]!.content).toBe("Question 12.");
   });
 
   it.each([
@@ -134,7 +138,7 @@ describe("the batch drop", () => {
   });
 
   it("names one dropped turn in the singular", () => {
-    expect(droppedMarker(1).startsWith("[The first turn of this conversation is not included here.")).toBe(true);
+    expect(droppedMarker(1).startsWith("[Note from the app, not from the person: the first turn of this conversation is not included here.")).toBe(true);
   });
 });
 
@@ -164,7 +168,8 @@ describe("in a session", () => {
     expect(s.agent.profile.contextLength).toBe(32_768);
     const sent = lastToolResults(s.gateway.modelCalls[1]!).values().next().value as string;
     expect(sent.length).toBeLessThan(30_000);
-    expect(sent).toContain('For the rest, call read_result with id "call-1" and offset'); // part B: the window is known, so read_result is offered
+    // Part B: the window is known, so read_result is offered, and the turn's first request carried it past the stages.
+    expect(sent).toContain('To read on, call read_result with id "call-1" and offset');
     expect(trimmed(events)).toEqual([{ type: "context_trimmed", turnId: expect.any(String), turnsDropped: 0, resultsCut: 1, resultsStubbed: 0, retried: false }]);
     const kept = session.transcript.find((e) => e.type === EntryTypes.toolComplete)!;
     expect((kept.data["result"] as string).length).toBe(50_000);
@@ -218,8 +223,8 @@ describe("part B: previews", () => {
     expect(built.resultsStubbed).toBe(2);
     const first = resultOf(built.messages, "call-t1");
     expect(first.startsWith('[Earlier result, not repeated here: nc_read_file, 9,000 characters. It begins: "[Page 1] Wiring')).toBe(true);
-    expect(first.endsWith('To quote or check anything in it, call read_result with id "call-t1" and an offset and length, or with find; '
-      + "read only the part you need. Do not answer details of it from memory.]")).toBe(true);
+    expect(first.endsWith('To quote or check anything in it, call read_result with id "call-t1": find goes to a page, a heading or a term, and an '
+      + "offset and length read a known part; read only the part you need. Do not answer details of it from memory.]")).toBe(true);
     expect(first.length).toBeLessThan(1_200);
     expect(resultOf(built.messages, "call-t3")).toHaveLength(9_000); // the three newest stay whole
     expect(resultOf(built.messages, "call-t5")).toHaveLength(9_000);
@@ -252,12 +257,28 @@ describe("part B: previews", () => {
     expect(stub).toContain(`It begins: "${"a".repeat(799)}" To quote`);
   });
 
-  it("points the cut footer and the marker to read_result", () => {
-    expect(cutResultReadBack("a".repeat(100), 2, "c1").endsWith('[Cut at 8 of 100 characters. For the rest, call read_result with id "c1" and offset 8, or use find.]')).toBe(true);
-    expect(droppedMarkerReadBack(4)).toBe("[The first 4 turns of this conversation are not included here. They are kept: search them with read_result (find) if the "
-      + "question needs them. Do not answer from memory.]");
-    expect(droppedMarkerReadBack(1)).toBe("[The first turn of this conversation is not included here. It is kept: search it with read_result (find) if the question needs it. "
-      + "Do not answer from memory.]");
+  it("points the cut footer and the note to read_result", () => {
+    expect(cutResultReadBack("a".repeat(100), 2, "c1").endsWith('[Cut at 8 of 100 characters. To read on, call read_result with id "c1" and offset 8; '
+      + "to go to a page, a heading or a term, use find, not a guessed offset.]")).toBe(true);
+    expect(droppedMarkerReadBack(4)).toBe("[Note from the app, not from the person: the first 4 turns of this conversation are not included here, but they are kept. "
+      + "If this question needs them, search them with read_result and find, without an id. Do not answer from memory, and do not say that "
+      + "something was never given.]");
+    expect(droppedMarkerReadBack(1)).toBe("[Note from the app, not from the person: the first turn of this conversation is not included here, but it is kept. "
+      + "If this question needs it, search it with read_result and find, without an id. Do not answer from memory, and do not say that "
+      + "something was never given.]");
+  });
+
+  it("names a text's part marks, so the model finds a page by its mark", () => {
+    // The Nextcloud kit, 21 Nov: asked for page 10, the model guessed offsets three times and never used find.
+    const book = Array.from({ length: 40 }, (_, i) => `[Page ${i + 1}] Text of page ${i + 1}. ${"x".repeat(500)} `).join("");
+    expect(cutResultReadBack(book, 1_000, "c1").endsWith('use find, not a guessed offset. It marks its parts "[Page 1]", "[Page 2]" and so on: to go to one, find its mark.]')).toBe(true);
+    expect(preview(book, "nc_read_file", "c1").endsWith('read only the part you need. It marks its parts "[Page 1]", "[Page 2]" and so on: to go to one, find its mark. '
+      + "Do not answer details of it from memory.]")).toBe(true);
+    // A mark must come twice with different numbers, of one word; the word with the most marks wins over a few references.
+    expect(marksSentence("[Ref 4] text [Page 1] text [Page 1]")).toBe("");
+    expect(marksSentence("[Ref 4] Vorwort [Ref 9] [Seite 1] Text [Seite 2] Text [Seite 3]"))
+      .toBe(' It marks its parts "[Seite 1]", "[Seite 2]" and so on: to go to one, find its mark.');
+    expect(marksSentence("a".repeat(100))).toBe("");
   });
 });
 
@@ -268,16 +289,23 @@ describe("part B: read_result", () => {
 
   it("reads a part with an offset and a length, and says where to read on", () => {
     const part = run({ id: "call-t1", offset: 100, length: 50 });
-    expect(part.startsWith(`[read_result call-t1: characters 100 to 150 of ${book.length.toLocaleString("en-US")}]\n`)).toBe(true);
+    const length = book.length.toLocaleString("en-US");
+    expect(part.startsWith(`[read_result call-t1: characters 100 to 150 of ${length}, within "[Page 1]"]\n`)).toBe(true);
     expect(part).toContain("\n[More from offset 150.]");
+    // An offset read says which pages its slice spans, so a guessed offset shows where it landed.
+    expect(run({ id: "call-t1", offset: 2_000, length: 2_000 }).startsWith(`[read_result call-t1: characters 2,000 to 4,000 of ${length}, from "[Page 4]" to "[Page 8]"]`)).toBe(true);
     const all = run({ id: "call-t2" });
     expect(all).toBe("[read_result call-t2: characters 0 to 28 of 28]\nPrice list: X1 costs 40 EUR.");
   });
 
   it("finds passages in one result", () => {
+    // A part's mark gets that part whole: from its mark to the next.
     const page3 = run({ id: "call-t1", find: "[page 3]" });
-    expect(page3).toContain('1 passage(s) for "[page 3]"');
-    expect(page3).toContain("Text of page 3.");
+    expect(page3.startsWith('[read_result call-t1: the part "[page 3]", characters ')).toBe(true);
+    expect(page3).toContain("[Page 3] Text of page 3.");
+    expect(page3).not.toContain("[Page 4]");
+    expect(page3).not.toContain("[More from offset");
+    expect(run({ id: "call-t1", find: "Text of page 3" })).toContain('passage(s) for "Text of page 3"'); // words: passages, as before
     expect(run({ id: "call-t1", find: "zebra" })).toBe(`[read_result call-t1: "zebra" is not in its ${book.length.toLocaleString("en-US")} characters.]`);
   });
 
@@ -356,29 +384,65 @@ describe("part B: in a session", () => {
     expect(trimmedOf(events)).toMatchObject([{ resultsStubbed: expect.any(Number) }]);
   });
 
-  it("when an app's stage drops read_result the history never points the model to it", async () => {
-    // The Nextcloud kit, 21 Nov: the app's own stage narrowed the tools, and the footer and the preview still named read_result.
+  /** An app's stage that keeps only its own tools (the Nextcloud app's scope policy did this): read_result goes while `narrowing.on`. */
+  const narrowing = { on: true };
+  const onlyAppTools = (b: AgentBuilder) => b.addTools(readFile).addChatStage(StageOrder.custom, (inner) => ({
+    stream: (messages, options) => inner.stream(messages, narrowing.on && options?.tools
+      ? { ...options, tools: options.tools.filter((t) => t.name !== "read_result") } : options),
+  }));
+
+  it("when an app's stage drops read_result the results stay whole or cut and never become previews", async () => {
+    // The Nextcloud kit, 21 Nov: the app's own stage narrowed the tools, the older reads became previews the model could not open, and
+    // a 14B model answered one file's question from another's. Without read_result at the transport, part A only, as rc.1 and A did.
+    narrowing.on = true;
     const model = scripted(
       call("c-a", "nc_read_file", { path: "a.pdf" }), { text: "Read a." },
       call("c-b", "nc_read_file", { path: "b.pdf" }), { text: "Read b." },
       call("c-c", "nc_read_file", { path: "c.pdf" }), { text: "Read c." },
       call("c-d", "nc_read_file", { path: "d.pdf" }), { text: "Read d." },
       { text: "I can read the first file again for that page." });
-    const s = await setup({ agents: [{ slug: "docs", contract: [READ], contextLength: 32_768 }], model }, undefined,
-      (b) => b.addTools(readFile).addChatStage(StageOrder.custom, (inner) => ({
-        stream: (messages, options) => inner.stream(messages, options?.tools ? { ...options, tools: options.tools.filter((t) => t.name !== "read_result") } : options),
-      })));
+    const s = await setup({ agents: [{ slug: "docs", contract: [READ], contextLength: 32_768 }], model }, undefined, onlyAppTools);
     const session = await s.agent.startSession();
     for (const file of ["a", "b", "c", "d"]) await session.send(`Read ${file}.pdf.`);
     await session.send("What did page 1 of the first say?");
 
+    for (const request of s.gateway.modelCalls) expect(JSON.stringify(request)).not.toContain("read_result");
     const last = s.gateway.modelCalls[s.gateway.modelCalls.length - 1]!;
-    expect(last.tools.map((t) => t.name)).not.toContain("read_result");
-    expect(JSON.stringify(last.messages)).not.toContain("read_result");
-    const first = resultOf(last.messages, "c-a");
-    expect(first.startsWith("[Earlier result, not repeated here: nc_read_file, 50,000 characters.")).toBe(true);
-    expect(first.endsWith("To quote or check anything in it, call nc_read_file again and read only the part you need. Do not answer details of it from memory.]")).toBe(true);
-    expect(resultOf(last.messages, "c-d")).toContain("call nc_read_file again with a narrower range");
+    const results = last.messages.filter((m) => m.role === "tool").map((m) => m.content as string);
+    expect(results.some((r) => r.startsWith("[Earlier result"))).toBe(false);
+    for (const r of results) expect(r).toContain("call nc_read_file again with a narrower range");
+  });
+
+  it("when a stage takes read_result out later, the guard turns the read-back texts", async () => {
+    // The session saw read_result reach the transport, so the history has previews; then a stage takes it out: the guard rewords the
+    // texts of that request, and the session builds the next one without them.
+    narrowing.on = false;
+    try {
+      const model = scripted(
+        call("c-a", "nc_read_file", { path: "a.pdf" }), { text: "Read a." },
+        call("c-b", "nc_read_file", { path: "b.pdf" }), { text: "Read b." },
+        call("c-c", "nc_read_file", { path: "c.pdf" }), { text: "Read c." },
+        call("c-d", "nc_read_file", { path: "d.pdf" }), { text: "Read d." },
+        { text: "I can read the first file again for that page." }, { text: "Fine." });
+      const s = await setup({ agents: [{ slug: "docs", contract: [READ], contextLength: 32_768 }], model }, undefined, onlyAppTools);
+      const session = await s.agent.startSession();
+      for (const file of ["a", "b", "c", "d"]) await session.send(`Read ${file}.pdf.`);
+      narrowing.on = true;
+
+      await session.send("What did page 1 of the first say?");
+
+      const asked = s.gateway.modelCalls[s.gateway.modelCalls.length - 1]!;
+      expect(JSON.stringify(asked)).not.toContain("read_result");
+      const first = resultOf(asked.messages, "c-a");
+      expect(first.startsWith("[Earlier result, not repeated here: nc_read_file, 50,000 characters.")).toBe(true);
+      expect(first.endsWith("To quote or check anything in it, call nc_read_file again and read only the part you need. Do not answer details of it from memory.]")).toBe(true);
+
+      await session.send("And page 2?");
+      const next = s.gateway.modelCalls[s.gateway.modelCalls.length - 1]!;
+      expect(next.messages.some((m) => m.role === "tool" && (m.content as string).startsWith("[Earlier result"))).toBe(false); // part A from then on
+    } finally {
+      narrowing.on = true;
+    }
   });
 
   it("when the server's governance takes read_result out, the session stops pointing to it", async () => {
@@ -404,8 +468,11 @@ describe("part B: in a session", () => {
     expect(JSON.stringify(last)).not.toContain("read_result"); // neither offered nor named once the server took it out
     const sent = texts(last.messages);
     expect(sent.some((m) => m.startsWith("tool:") && m.includes("call nc_read_file again with a narrower range"))).toBe(true);
-    // Without previews the reads pass the budget, so the oldest turns go, and part A's marker says so.
-    expect(sent.some((m) => m.startsWith("system:") && m.includes("read the source again or tell the person"))).toBe(true);
+    // Without previews the reads pass the budget, so the oldest turns go, and part A's note says so at the end of the question.
+    const users = last.messages.filter((m) => m.role === "user");
+    const question = users[users.length - 1]!.content as string;
+    expect(question.startsWith("What did page 1 of the first say?\n\n[Note from the app")).toBe(true);
+    expect(question).toContain("read the source again or tell the person");
   });
 
   it("offers read_result only when the model's window is known", async () => {
@@ -439,12 +506,16 @@ describe("part B: in a session", () => {
 const trimmedOf = (events: AgentEvent[]) => events.filter((e) => e.type === "context_trimmed");
 
 describe("part B: the read-back texts without read_result", () => {
-  it("the marker without read-back is part A's, and unchanged messages stay the same array", () => {
-    const messages = [{ role: "system", content: droppedMarkerReadBack(3) }, { role: "user", content: "Hi." }] as const;
+  it("the note without read-back is part A's, and unchanged messages stay the same array", () => {
+    const messages: ChatMessage[] = [{ role: "user", content: "Earlier." }, { role: "user", content: `Hi.${NOTE_BREAK}${droppedMarkerReadBack(3)}` }];
     const shown = withoutReadBack(messages);
     expect(shown.changed).toBe(true);
-    expect(shown.messages[0]).toEqual({ role: "system", content: droppedMarker(3) });
-    expect(withoutReadBack([{ role: "system", content: droppedMarkerReadBack(1) }]).messages[0]).toEqual({ role: "system", content: droppedMarker(1) });
+    expect(shown.messages[1]).toEqual({ role: "user", content: `Hi.${NOTE_BREAK}${droppedMarker(3)}` });
+    expect(shown.messages[0]).toBe(messages[0]);
+    // With a picture, the note is a text part of its own.
+    const picture: ChatMessage = { role: "user", content: [{ type: "text", text: "Look." }, { type: "image_url", image_url: { url: "data:image/png;base64,AA==" } },
+      { type: "text", text: NOTE_BREAK + droppedMarkerReadBack(1) }] };
+    expect(withoutReadBack([picture]).messages[0]).toEqual({ ...picture, content: [...(picture.content as unknown[]).slice(0, 2), { type: "text", text: NOTE_BREAK + droppedMarker(1) }] });
     const plain = [{ role: "user", content: "Hi." }] as const;
     const same = withoutReadBack(plain);
     expect(same.messages).toBe(plain);

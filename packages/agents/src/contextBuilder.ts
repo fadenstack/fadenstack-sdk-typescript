@@ -107,9 +107,10 @@ export class ContextBuilder {
    * Open WebUI and Claude Code). With a known window: the history budget H = min(`tokenBudget`, P - tool definitions) - instructions,
    * where P = (window - reply reserve) x 0.9, times the factor (lower after the model refused a request as too long), so it can only be
    * smaller than before; each tool result is cut to a quarter of H, with a footer that names its tool and how to read on; and when the
-   * history passes H, the oldest whole turns go until it is at or under 60% of H, a marker line in their place. The cut is found by
-   * replaying the history's growth from the first turn, so every build lands on the same one and the prompt's start stays the same
-   * between two cuts. The newest turn always stays. Without a known window, today's rule: the oldest turns go one by one.
+   * history passes H, the oldest whole turns go until it is at or under 60% of H, and a note at the end of the person's newest message
+   * says so (`droppedMarker`). The cut is found by replaying the history's growth from the first turn, so every build lands on the same
+   * one and the prompt's start stays the same between two cuts. The newest turn always stays. Without a known window, today's rule: the
+   * oldest turns go one by one.
    * .NET: `ContextBuilder.Build(entries, budget)`.
    */
   buildWithin(entries: readonly TranscriptEntry[], budget: ContextBudget): ContextBuild {
@@ -135,9 +136,9 @@ export class ContextBuilder {
       }
     }
     const dropped = droppedTurns(turns.map((t) => t.reduce((sum, m) => sum + messageTokens(m), 0)), history);
-    const kept = turns.slice(dropped).flat();
-    if (dropped > 0) kept.unshift({ role: "system", content: readBack ? droppedMarkerReadBack(dropped) : droppedMarker(dropped) });
-    return { messages: merge(kept), turnsDropped: dropped, resultsCut, resultsStubbed, historyTokens: history };
+    const kept = merge(turns.slice(dropped).flat());
+    if (dropped > 0) withNote(kept, readBack ? droppedMarkerReadBack(dropped) : droppedMarker(dropped));
+    return { messages: kept, turnsDropped: dropped, resultsCut, resultsStubbed, historyTokens: history };
   }
 
   /** The history budget H for a known window, in tokens (never below a small floor: the newest turn goes anyway). */
@@ -229,29 +230,97 @@ function previews(turns: ChatMessage[][], ended: readonly boolean[], tools: Read
   return replaced;
 }
 
+/** What sets the note about dropped turns apart from the person's own words. .NET: `NoteBreak`. */
+export const NOTE_BREAK = "\n\n";
+
+/**
+ * The note about dropped turns at the end of the person's newest message (the Nextcloud kit, 21 Nov: a 14B model passed over it as a
+ * system line at the start, and a gateway merges every system message into the first for a template that takes only one). For the
+ * model only: the transcript keeps the message as the person wrote it. .NET: `ContextBuilder.WithNote`.
+ */
+function withNote(messages: ChatMessage[], note: string): void {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!;
+    if (message.role !== "user") continue;
+    messages[i] = typeof message.content === "string"
+      ? { ...message, content: message.content + NOTE_BREAK + note }
+      : { ...message, content: [...message.content, { type: "text", text: NOTE_BREAK + note }] };
+    return;
+  }
+  messages.unshift({ role: "user", content: note }); // no message of the person kept: cannot happen, the newest turn stays
+}
+
 /** An older result's preview: its tool, its size, its first characters (contained as an attachment's), and how to read it back. .NET: `Preview`. */
 export function preview(text: string, tool: string | undefined, callId: string): string {
   let first = text.slice(0, PREVIEW_LENGTH);
   const last = first.charCodeAt(first.length - 1);
   if (first.length > 0 && last >= 0xd800 && last <= 0xdbff) first = first.slice(0, -1);
   const n = text.length.toLocaleString("en-US", { maximumFractionDigits: 0 });
-  return `[Earlier result, not repeated here: ${tool === undefined || isBlank(tool) ? "a tool" : tool}, ${n} characters. It begins: "${contained(first)}" `
-    + `To quote or check anything in it, call read_result with id "${callId}" and an offset and length, or with find; read only the part you need. `
-    + "Do not answer details of it from memory.]";
+  return `[Earlier result, not repeated here: ${tool === undefined || isBlank(tool) ? "a tool" : tool}, ${n} characters. It begins: "${contained(first)}"`
+    + previewTail(callId) + marksSentence(text) + PREVIEW_END;
 }
 
-/** The marker when the dropped turns can be searched (part B). .NET: `DroppedMarkerReadBack`. */
+/** The start of a preview's read-back sentence, for the call `callId` (the guard finds it by this). .NET: `PreviewTail`. */
+export function previewTail(callId: string): string {
+  return ` To quote or check anything in it, call read_result with id "${callId}": find goes to a page, a heading or a term, and an offset and `
+    + "length read a known part; read only the part you need.";
+}
+
+/** A preview's last sentence. .NET: `PreviewEnd`. */
+export const PREVIEW_END = " Do not answer details of it from memory.]";
+
+/** The note when the dropped turns can be searched (part B). .NET: `DroppedMarkerReadBack`. */
 export function droppedMarkerReadBack(turns: number): string {
-  return (turns === 1 ? "[The first turn of this conversation is not included here. It is kept: search it with read_result (find) if the question needs it."
-    : `[The first ${turns} turns of this conversation are not included here. They are kept: search them with read_result (find) if the question needs them.`)
-    + " Do not answer from memory.]";
+  return (turns === 1
+    ? "[Note from the app, not from the person: the first turn of this conversation is not included here, but it is kept. If this question needs it, search it with read_result and find, without an id."
+    : `[Note from the app, not from the person: the first ${turns} turns of this conversation are not included here, but they are kept. If this question needs them, search them with read_result and find, without an id.`)
+    + " Do not answer from memory, and do not say that something was never given.]";
+}
+
+/** A part mark in a text, such as "[Page 3]" or "[Seite 3]": a word of letters, a space, a number, in brackets. .NET: `PartMark`. */
+const PART_MARK = /\[(?<word>\p{L}{1,16}) (?<n>[0-9]{1,5})\]/gu;
+
+/** A text's own part marks: its first two marks of different numbers, and where each of its marks is. .NET: `ContextBuilder.PartMarks`. */
+export interface PartMarks {
+  first: string;
+  second: string;
+  all: { at: number; mark: string }[];
+}
+
+/**
+ * The text's own part marks (the Nextcloud kit, 21 Nov: the model guessed offsets for "page 10" and never used find): of the words that
+ * mark at least two parts with different numbers, the one with the most marks (a page mark beats a few references; the earlier on a
+ * tie). Undefined when there is none. .NET: `ContextBuilder.PartMarks`.
+ */
+export function partMarks(text: string): PartMarks | undefined {
+  const words = new Map<string, { at: number; mark: string; n: string }[]>();
+  for (const m of text.matchAll(PART_MARK)) {
+    const word = m.groups!.word!;
+    let marks = words.get(word);
+    if (!marks) words.set(word, marks = []);
+    marks.push({ at: m.index, mark: m[0], n: m.groups!.n! });
+  }
+  let best: { at: number; mark: string; n: string }[] | undefined;
+  for (const marks of words.values()) { // in the order the words first came
+    if (new Set(marks.map((x) => x.n)).size > 1 && (best === undefined || marks.length > best.length)) best = marks;
+  }
+  if (best === undefined) return undefined;
+  const first = best[0]!;
+  return { first: first.mark, second: best.find((x) => x.n !== first.n)!.mark, all: best.map(({ at, mark }) => ({ at, mark })) };
+}
+
+/** The sentence that names the text's part marks, so the model finds a part by its mark; empty when it has none. .NET: `MarksSentence`. */
+export function marksSentence(text: string): string {
+  const marks = partMarks(text);
+  return marks ? ` It marks its parts "${marks.first}", "${marks.second}" and so on: to go to one, find its mark.` : "";
 }
 
 /** A tool result's text cut to `limit` tokens, with the footer that says where and how to read on with read_result (part B). .NET: `CutResultReadBack`. */
 export function cutResultReadBack(text: string, limit: number, callId: string): string {
   const at = cutPoint(text, limit);
   const n = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 0 });
-  return `${text.slice(0, at)}\n\n[Cut at ${n(at)} of ${n(text.length)} characters. For the rest, call read_result with id "${callId}" and offset ${at}, or use find.]`;
+  return `${text.slice(0, at)}\n\n[Cut at ${n(at)} of ${n(text.length)} characters. To read on, call read_result with id "${callId}" and offset ${at}; `
+    + `to go to a page, a heading or a term, use find, not a guessed offset.${marksSentence(text)}]`;
 }
 
 /** About how many tokens a text takes (4 characters a token, rounded up as .NET does): what the history budget leaves room for. */
@@ -278,11 +347,11 @@ export function droppedTurns(sizes: readonly number[], budget: number): number {
   return cut;
 }
 
-/** The marker in place of dropped turns: for the model only, in English, the same text until the cut moves again. .NET: `DroppedMarker`. */
+/** The note about dropped turns, at the end of the person's newest message: for the model only, in English, the same text until the cut moves again. .NET: `DroppedMarker`. */
 export function droppedMarker(turns: number): string {
-  return (turns === 1 ? "[The first turn of this conversation is not included here."
-    : `[The first ${turns} turns of this conversation are not included here.`)
-    + " If the question needs them, read the source again or tell the person that you no longer have that part. Do not guess.]";
+  return (turns === 1 ? "[Note from the app, not from the person: the first turn of this conversation is not included here."
+    : `[Note from the app, not from the person: the first ${turns} turns of this conversation are not included here.`)
+    + " If this question needs them, read the source again or tell the person that you no longer have that part. Do not guess, and do not say that something was never given.]";
 }
 
 /** A tool result's text cut to `limit` tokens, with the footer that says where and how to read on. .NET: `CutResult`. */
@@ -469,12 +538,20 @@ function attr(value: string | undefined): string {
 
 // ---- the read-back texts without read_result (ReadBackGuard; .NET `ContextBuilder.WithoutReadBack`) -----------------------------------
 
-const READ_BACK_FOOTER = /\[Cut at (?<kept>[0-9,]+) of (?<total>[0-9,]+) characters\. For the rest, call read_result with id "[^"]*" and offset [0-9]+, or use find\.\]$/;
-const READ_BACK_MARKER = /^\[The first (?:turn of this conversation is not included here\. It is kept|(?<n>[0-9]+) turns of this conversation are not included here\. They are kept): search (?:it|them) with read_result \(find\) if the question needs (?:it|them)\. Do not answer from memory\.\]$/;
+const READ_BACK_FOOTER = /^\n\n\[Cut at (?<kept>[0-9,]+) of (?<total>[0-9,]+) characters\. To read on, call read_result with id "[^"]*" and offset [0-9]+; to go to a page, a heading or a term, use find, not a guessed offset\.(?: It marks its parts [^\n]*)?\]$/;
+const READ_BACK_NOTE = /\n\n\[Note from the app, not from the person: the first (?:turn|(?<n>[0-9]{1,9}) turns) [^\n]*\]$/;
+
+/** Part A's note in place of the read-back note that ends `text`, as the same text; undefined when it ends with none. */
+function plainNote(text: string): string | undefined {
+  const note = READ_BACK_NOTE.exec(text);
+  if (!note) return undefined;
+  const turns = note.groups?.n !== undefined ? Number.parseInt(note.groups.n, 10) : 1;
+  return text.slice(note.index) === NOTE_BREAK + droppedMarkerReadBack(turns) ? text.slice(0, note.index) + NOTE_BREAK + droppedMarker(turns) : undefined;
+}
 
 /**
- * The messages with every read-back text turned into its form without `read_result`: a preview's last sentence names the tool that gave
- * the result, a cut footer becomes part A's, the marker part A's. The very same array when there was none (`changed` false).
+ * The messages with every read-back text turned into its form without `read_result`: a preview's last sentences name the tool that gave
+ * the result, a cut footer becomes part A's, the note part A's. The very same array when there was none (`changed` false).
  * .NET: `ContextBuilder.WithoutReadBack`.
  */
 export function withoutReadBack(messages: readonly ChatMessage[]): { messages: readonly ChatMessage[]; changed: boolean } {
@@ -485,11 +562,16 @@ export function withoutReadBack(messages: readonly ChatMessage[]): { messages: r
   }
   const shown: ChatMessage[] = [];
   for (const message of messages) {
-    if (message.role === "system") {
-      const marker = READ_BACK_MARKER.exec(message.content);
-      if (marker) {
+    if (message.role === "user") {
+      // The note is the SDK's: a text that ends a string, or a text part of its own (the person's own words never count as one).
+      const content = message.content;
+      const last = typeof content === "string" ? undefined : content.length > 0 ? content[content.length - 1] : undefined;
+      const plain = typeof content === "string" ? plainNote(content)
+        : last?.type === "text" && last.text.startsWith(NOTE_BREAK) ? plainNote(last.text) : undefined;
+      if (plain !== undefined && (typeof content !== "string" || plain !== content)) {
         changed = true;
-        shown.push({ role: "system", content: droppedMarker(marker.groups?.n !== undefined ? Number.parseInt(marker.groups.n, 10) : 1) });
+        shown.push(typeof content === "string" ? { ...message, content: plain }
+          : { ...message, content: [...content.slice(0, -1), { type: "text", text: plain }] });
         continue;
       }
     }
@@ -507,14 +589,14 @@ export function withoutReadBack(messages: readonly ChatMessage[]): { messages: r
 }
 
 function withoutReadBackText(text: string, callId: string, tool: string): string {
-  const previewTail = ` To quote or check anything in it, call read_result with id "${callId}" and an offset and length, or with find; `
-    + "read only the part you need. Do not answer details of it from memory.]";
-  if (text.startsWith("[Earlier result, not repeated here: ") && text.endsWith(previewTail)) {
-    return `${text.slice(0, text.length - previewTail.length)} To quote or check anything in it, call ${tool} again and read only the part you need. Do not answer details of it from memory.]`;
+  const tail = text.lastIndexOf(previewTail(callId));
+  if (text.startsWith("[Earlier result, not repeated here: ") && text.endsWith(PREVIEW_END) && tail >= 0) {
+    return `${text.slice(0, tail)} To quote or check anything in it, call ${tool} again and read only the part you need. Do not answer details of it from memory.]`;
   }
-  const footer = READ_BACK_FOOTER.exec(text);
+  const footerAt = text.lastIndexOf("\n\n[Cut at ");
+  const footer = footerAt >= 0 ? READ_BACK_FOOTER.exec(text.slice(footerAt)) : null;
   if (footer) {
-    return `${text.slice(0, footer.index)}[Cut at ${footer.groups!.kept} of ${footer.groups!.total} characters. For the part you need, call ${tool} again with a narrower range, `
+    return `${text.slice(0, footerAt)}\n\n[Cut at ${footer.groups!.kept} of ${footer.groups!.total} characters. For the part you need, call ${tool} again with a narrower range, `
       + "or search in the source; do not answer details of the rest from memory.]";
   }
   return text;

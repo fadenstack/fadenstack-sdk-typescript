@@ -1,4 +1,4 @@
-import { inclusion, isBlank } from "./contextBuilder.js";
+import { inclusion, isBlank, partMarks } from "./contextBuilder.js";
 import { defineTool, type AgentTool, type ToolCallContext } from "./tools.js";
 import { EntryTypes, type TranscriptEntry } from "./transcript.js";
 
@@ -14,9 +14,10 @@ export const READ_RESULT_PASSAGE_LENGTH = 1_000;
 
 const DESCRIPTION =
   "Reads again an earlier tool result of this conversation, or part of it: the ones the history shows only as a preview or cut. "
-  + "Give the earlier call's id with an offset and a length in characters, or with find and a few words to get up to three passages "
-  + "around them. Without an id, find searches the whole conversation, the turns left out of the history included. Read only the part "
-  + "you need.";
+  + "Give the earlier call's id with find: a few words get up to three passages around them, and a part's mark such as \"[Page 10]\" "
+  + "gets that part whole. Or give the id with an offset and a length in characters, to read on from where a cut or an earlier read "
+  + "ended; an offset is not a page number. Without an id, find searches the whole conversation, the turns left out of the history "
+  + "included. Read only the part you need.";
 
 type Args = { id?: unknown; offset?: unknown; length?: unknown; find?: unknown };
 
@@ -69,6 +70,11 @@ export function readFromTranscript(transcript: readonly TranscriptEntry[], args:
   const text = result?.data["result"];
   if (typeof text !== "string") return `No earlier result of this conversation has the id "${safe(call)}".`;
   const total = n(text.length);
+  const marked = words !== undefined ? part(text, words) : undefined;
+  if (marked) {
+    return `[read_result ${safe(call)}: the part "${safe(words!)}", characters ${n(marked.start)} to ${n(marked.end)} of ${total}]\n`
+      + text.slice(marked.start, marked.end) + (marked.whole ? "" : `\n[More from offset ${marked.end}.]`);
+  }
   if (words !== undefined) {
     const found = passages(text, words);
     return found.length === 0 ? `[read_result ${safe(call)}: "${safe(words)}" is not in its ${total} characters.]`
@@ -78,8 +84,34 @@ export function readFromTranscript(transcript: readonly TranscriptEntry[], args:
   const start = Math.max(0, Math.min(whole(args.offset) ?? 0, text.length));
   const take = Math.max(1, Math.min(whole(args.length) ?? READ_RESULT_DEFAULT_LENGTH, READ_RESULT_MAX_LENGTH));
   const end = Math.min(text.length, start + take);
-  return `[read_result ${safe(call)}: characters ${n(start)} to ${n(end)} of ${total}]\n${text.slice(start, end)}`
+  return `[read_result ${safe(call)}: characters ${n(start)} to ${n(end)} of ${total}${spans(text, start, end)}]\n${text.slice(start, end)}`
     + (end < text.length ? `\n[More from offset ${end}.]` : "");
+}
+
+/**
+ * The part a mark such as "[Page 10]" starts, when `words` is one of the text's own part marks (`partMarks`): from the mark to the next
+ * one, at most `READ_RESULT_MAX_LENGTH` characters. Whole when the next mark, or the text's end, ends it. .NET: `ReadResult.Part`.
+ */
+function part(text: string, words: string): { start: number; end: number; whole: boolean } | undefined {
+  const marks = partMarks(text);
+  if (!marks) return undefined;
+  const wanted = fold(words);
+  const at = marks.all.findIndex((m) => fold(m.mark) === wanted);
+  if (at < 0) return undefined;
+  const start = marks.all[at]!.at;
+  const next = at + 1 < marks.all.length ? marks.all[at + 1]!.at : text.length;
+  const end = Math.min(next, start + READ_RESULT_MAX_LENGTH);
+  return { start, end, whole: end === next };
+}
+
+/** Which of the text's part marks a slice spans, such as `, from "[Page 6]" to "[Page 8]"`; empty when it has none. .NET: `ReadResult.Spans`. */
+function spans(text: string, start: number, end: number): string {
+  const marks = end > start ? partMarks(text) : undefined;
+  if (!marks) return "";
+  const from = [...marks.all].reverse().find((m) => m.at <= start)?.mark ?? marks.all.find((m) => m.at < end)?.mark;
+  const to = [...marks.all].reverse().find((m) => m.at < end)?.mark;
+  if (from === undefined || to === undefined) return "";
+  return from === to ? `, within "${from}"` : `, from "${from}" to "${to}"`;
 }
 
 /** Up to three passages of the whole conversation around `words`: the questions, the answers and the tool results. */

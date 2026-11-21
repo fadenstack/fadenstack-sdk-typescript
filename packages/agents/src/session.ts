@@ -48,6 +48,7 @@ import { ContextBuilder, instructionsTokens, isBlank, tokens, type ContextBudget
 import { EventQueue } from "./eventQueue.js";
 import type { AgentEvent, AgentResult, ToolOutcome } from "./events.js";
 import type { ToolInvocation, ToolInvoker, ToolServiceCall } from "./stages.js";
+import { watchReadBack } from "./readBackGuard.js";
 import { READ_RESULT_NAME } from "./readResult.js";
 import { FIND_TOOL_NAME, checkArguments, type AgentTool, type ToolServiceKey, type ToolServices } from "./tools.js";
 import { EntryTypes, TurnStatus, newId, type TranscriptEntry } from "./transcript.js";
@@ -337,6 +338,12 @@ export class ChatSession {
 
   /** @internal The server's governance took read_result out of a request of this session (faden.tool_denied): no read-back texts from then on (rc.4). */
   readBackDenied = false;
+
+  /**
+   * @internal The last request of this session that reached the transport carried read_result past every stage (rc.4, the Nextcloud
+   * kit's finding): only then does the history shorten earlier results to previews and point to it. False until one did.
+   */
+  readBackReached = false;
 
   /** @internal The history for one request within `budget` (rc.4, compaction part A): see `ContextBuilder.buildWithin`. */
   buildHistory(budget: ContextBudget): ContextBuild {
@@ -952,7 +959,8 @@ class Turn {
       instructionsTokens: instructionsTokens(this.#agent.settings.instructions),
       toolTokens: toolTokens(options.tools),
       factor: this.#session.contextFactor,
-      readBack: this.#agent.readsBack && !this.#session.readBackDenied,
+      // Offered in this request (not denied, not hidden by the tool mode) and carried past the stages before.
+      readBack: this.#session.readBackReached && options.tools?.some((t) => t.name === READ_RESULT_NAME) === true,
     };
     const built = this.#session.buildHistory(budget);
     this.#session.trimmed(built, budget, this.#id, (e) => this.#emit(e));
@@ -1011,6 +1019,7 @@ class Turn {
         agentName: this.#agent.slug, sessionId: this.#session.id, turnId: this.#id, round: round + 1, model: modelName,
         messageCount: history.length, toolCount: tools.length, messages: hooks.content ? Object.freeze([...history]) : undefined,
       }, signal);
+      const probe = watchReadBack(options, tools.some((t) => t.name === READ_RESULT_NAME));
       try {
         for await (const update of this.#agent.settings.chat.stream(history, options)) {
           switch (update.type) {
@@ -1057,6 +1066,8 @@ class Turn {
           continue;
         }
         throw error;
+      } finally {
+        if (probe.reached !== undefined) this.#session.readBackReached = probe.reached; // what the next request may point to
       }
     }
     await hooks.afterModel(modelResult(this.#blocked ? "denied" : "ok", hooks.content ? text : undefined), signal);
