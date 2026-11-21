@@ -41,7 +41,7 @@ describe("a reason for declining", () => {
 
     await session.send("write");
 
-    expect(told.startsWith("The user declined to run 'write_page'. Their reason: Not on page 8.x")).toBe(true);
+    expect(told.startsWith("The person declined this call of 'write_page' and it was not run. Do not retry this call unless the person asks for it. Their reason: Not on page 8.x")).toBe(true);
     expect(told.includes("\u202E")).toBe(false);
     const kept = decisions(session)[0]!["reason"] as string;
     expect(kept.length).toBe(MAX_REASON_CHARS);

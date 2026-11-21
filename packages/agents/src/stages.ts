@@ -28,6 +28,13 @@ export interface ToolInvocation {
   arguments: Record<string, unknown>;
   readonly toolClass: ToolClass;
   readonly context: ToolCallContext;
+  /**
+   * SHA-256, lowercase hex, of the call's arguments as the model sent them (sdk 0.3.1-rc.4): the same value the hooks get
+   * (`ToolCallContext.argumentsSha256` of the hooks), the approval card (`ApprovalRequest.argumentsSha256`) and the record of tool calls, so a host ties
+   * what it looked at, what the person approved and what runs by one value. Taken before any stage changes `arguments`. Undefined for a call the SDK
+   * makes itself. TS mirror of .NET `ToolInvocation.ArgumentsSha256`.
+   */
+  readonly argumentsSha256?: string;
 }
 
 export type ToolInvoker = (invocation: ToolInvocation) => Promise<unknown>;

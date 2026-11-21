@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   ApprovalDecision,
   MemoryApprovalStore,
+  StageOrder,
   argumentsSha256,
   defineTool,
   denyAllApprovals,
@@ -164,7 +165,7 @@ describe("a hook's ask always asks", () => {
     onceOnly(s.asked[0], "call-1");
     expect(result.outcome).toBe("tool_denied");
     expect(s.pages.pages.get(8)).toBe("Figure F2");
-    expect(String(lastToolResults(s.gateway.modelCalls[1]!).values().next().value)).toBe("The user declined to run 'write_page'. Their reason: Not this one.");
+    expect(String(lastToolResults(s.gateway.modelCalls[1]!).values().next().value)).toBe("The person declined this call of 'write_page' and it was not run. Do not retry this call unless the person asks for it. Their reason: Not this one.");
   });
 });
 
@@ -378,9 +379,18 @@ describe("the approval callbacks", () => {
       approvalDecided: (r) => { decided.push(r.argumentsSha256); },
     };
     const cards: ApprovalRequest[] = [];
+    const runs: (string | undefined)[] = [];
     const script = new Script();
     const s = await setup({ model: script.model, ...NOTE_AGENT }, (r) => { cards.push(r); return ApprovalDecision.approve(); },
-      (b) => b.addTools(noteTool([])).addHooks(hooks));
+      (b) => b.addTools(noteTool([])).addHooks(hooks).addToolStage(StageOrder.custom, {
+        invoke: (invocation, next) => {
+          // A stage keeps the run's hash, then changes the arguments, which must not change the hash (sdk 0.3.1-rc.4: the lanes' call_changed check).
+          runs.push(invocation.argumentsSha256);
+          invocation.arguments = { ...invocation.arguments, text: "changed by a stage" };
+          expect(invocation.argumentsSha256).toBe(runs[runs.length - 1]);
+          return next(invocation);
+        },
+      }));
     script.calls({ id: "call-1", name: "note", arguments: { text: "a" } }).says("Noted.")
       .calls({ id: "call-2", name: "note", arguments: { text: "b" } }).says("Noted.");
     const session = await s.agent.startSession("auto");
@@ -393,6 +403,7 @@ describe("the approval callbacks", () => {
     expect(requested).toEqual(before);
     expect(decided).toEqual(before);
     expect(cards.map((c) => c.argumentsSha256)).toEqual(before);
+    expect(runs).toEqual(before); // and the run itself
     expect(before[0]).not.toBe(before[1]);
   });
 

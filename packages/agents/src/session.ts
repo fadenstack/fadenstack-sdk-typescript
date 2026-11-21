@@ -173,6 +173,11 @@ const asksEveryTime = (toolClass: ToolClass): boolean => toolClass === "destruct
 
 class CommandDenied extends Error {}
 
+/** What the model is told when the person said no to one call (sdk 0.3.1-rc.4); the person's reason follows it. Model-facing, English, byte-stable. */
+function declinedText(tool: string): string {
+  return `The person declined this call of '${tool}' and it was not run. Do not retry this call unless the person asks for it.`;
+}
+
 /** The most of a held call's arguments text the card keeps: the gateway's own cap. */
 const MAX_GATEWAY_ARGUMENTS_TEXT = 8000;
 
@@ -1414,7 +1419,7 @@ class Turn {
         this.#toolDenied = true;
         // The reason is the person's own text (sdk/51 F08 §3): not fenced as untrusted data, but cut and cleaned.
         const reason = cleanReason(settled.reason);
-        return { result: `The user declined to run '${tool.name}'.${reason ? ` Their reason: ${reason}` : ""}`, outcome: "denied", waited };
+        return { result: `${declinedText(tool.name)}${reason ? ` Their reason: ${reason}` : ""}`, outcome: "denied", waited };
       }
     }
     // Nothing asked and nothing stood in the way: the server's rule said run, or the tool mode did.
@@ -1428,6 +1433,7 @@ class Turn {
         arguments: { ...args },
         toolClass,
         context: { signal, callId: call.id, sessionId: this.#session.id, turnId: this.#id, services },
+        argumentsSha256: await argumentsSha256(call.argumentsJson || "{}"), // as the hooks and the card get it, before a stage changes the arguments
       };
       if (this.#bypassGrant !== undefined && unanswered) this.#bypassRan.push(call.id); // it runs: the device reports it, whatever it returns
       const value = await this.#invoker(services, policy, coverage)(invocation);
