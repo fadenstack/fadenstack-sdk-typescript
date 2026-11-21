@@ -1,7 +1,10 @@
 import {
+  EndpointContextLengthError,
+  ErrorCodes,
   FadenstackApiError,
   FadenstackError,
   FadenstackRateLimitedError,
+  FadenstackStreamError,
   FadenstackSignInRequiredError,
   writeLog,
   conversationOnly,
@@ -29,6 +32,7 @@ import {
   type ReceiptNote,
   type ToolCall,
   type ToolClass,
+  type ToolDefinition,
   type ToolMode,
   type Usage,
 } from "@fadenstack/client";
@@ -40,7 +44,7 @@ import { AuditDecisions, AuditOutcomes, AuditScopes, argumentsSha256 } from "./a
 import { approvalCovers } from "./approvalStore.js";
 import { BypassSignInError } from "./stepUp.js";
 import { attachmentData, type MessageAttachment } from "./attachments.js";
-import { ContextBuilder, instructionsTokens, isBlank } from "./contextBuilder.js";
+import { ContextBuilder, instructionsTokens, isBlank, tokens, type ContextBudget, type ContextBuild } from "./contextBuilder.js";
 import { EventQueue } from "./eventQueue.js";
 import type { AgentEvent, AgentResult, ToolOutcome } from "./events.js";
 import type { ToolInvocation, ToolInvoker, ToolServiceCall } from "./stages.js";
@@ -173,6 +177,28 @@ const asksEveryTime = (toolClass: ToolClass): boolean => toolClass === "destruct
 
 class CommandDenied extends Error {}
 
+/** The share of the history budget after the model refused a request as too long: once, then for the session (Roo Code's 25% cut). */
+const CONTEXT_RETRY_SHARE = 0.75;
+
+/** About how many tokens the tool definitions take: each one's name, description and parameters' schema. .NET: `ToolTokens`. */
+function toolTokens(tools: readonly ToolDefinition[] | undefined): number {
+  let total = 0;
+  for (const tool of tools ?? []) total += 8 + tokens(tool.name) + tokens(tool.description) + tokens(JSON.stringify(tool.parameters ?? {}));
+  return total;
+}
+
+/**
+ * The model refused the request as longer than its window: the endpoint's own error, or a server's or a stream's `context_length_exceeded`
+ * (core 0.7.2), by its code, never its text. The error or its cause chain (depth 8).
+ */
+function isContextOverflow(error: unknown): boolean {
+  for (let e: unknown = error, depth = 0; e instanceof Error && depth < 8; e = e.cause, depth++) {
+    if (e instanceof EndpointContextLengthError) return true;
+    if ((e instanceof FadenstackApiError || e instanceof FadenstackStreamError) && e.code === ErrorCodes.contextLengthExceeded) return true;
+  }
+  return false;
+}
+
 /** What the model is told when the person said no to one call (sdk 0.3.1-rc.4); the person's reason follows it. Model-facing, English, byte-stable. */
 function declinedText(tool: string): string {
   return `The person declined this call of '${tool}' and it was not run. Do not retry this call unless the person asks for it.`;
@@ -234,6 +260,11 @@ export class ChatSession {
   /** "Allow for this chat": this object's only, in memory. A session opened again starts asking again. */
   readonly #approvedForSession = new Set<string>();
   readonly #context: ContextBuilder;
+  /** The share of the history budget this session uses: 1, or 0.75 once the model refused a request as too long (rc.4). */
+  #contextFactor = 1;
+  // What the history last left out (said once per change), and whether the fixed parts' size was warned about.
+  #trimmed = { dropped: 0, cut: 0, retried: false };
+  #fixedPartsWarned = false;
   #running = false;
   // The running turn's stop (the controller of its stream), while one runs.
   #stopper: AbortController | undefined;
@@ -291,6 +322,39 @@ export class ChatSession {
   /** What the next request would carry as history. */
   get history(): ChatMessage[] {
     return this.#context.build(this.#entries, instructionsTokens(this.agent.settings.instructions));
+  }
+
+  /** @internal The share of the history budget this session uses: 1, or 0.75 once the model refused a request as too long (rc.4). */
+  get contextFactor(): number {
+    return this.#contextFactor;
+  }
+
+  /** @internal The model refused a request as too long: the session keeps this share of its budget (rc.4). */
+  set contextFactor(factor: number) {
+    this.#contextFactor = factor;
+  }
+
+  /** @internal The history for one request within `budget` (rc.4, compaction part A): see `ContextBuilder.buildWithin`. */
+  buildHistory(budget: ContextBudget): ContextBuild {
+    return this.#context.buildWithin(this.#entries, budget);
+  }
+
+  /**
+   * @internal Tells the app what a request's history left out, when that changed (`context_trimmed`: counts only), and logs once
+   * when the instructions and tool definitions take more than 30% of the window: then little is left for the chat. .NET: `Trimmed`.
+   */
+  trimmed(built: ContextBuild, budget: ContextBudget, turnId: string, emit: (event: AgentEvent) => void): void {
+    const window = budget.window;
+    const fixed = (budget.instructionsTokens ?? 0) + (budget.toolTokens ?? 0);
+    if (window !== undefined && window > 0 && !this.#fixedPartsWarned && fixed > window * 0.3) {
+      this.#fixedPartsWarned = true;
+      writeLog(this.agent.settings.logger, AgentLog.fixedPartsLarge, { Tokens: fixed, Window: window }, { ConversationId: this.id, TurnId: turnId });
+    }
+    const now = { dropped: built.turnsDropped, cut: built.resultsCut, retried: (budget.factor ?? 1) < 1 };
+    const last = this.#trimmed;
+    if (now.dropped === last.dropped && now.cut === last.cut && now.retried === last.retried) return;
+    this.#trimmed = now;
+    emit({ type: "context_trimmed", turnId, turnsDropped: now.dropped, resultsCut: now.cut, retried: now.retried });
   }
 
   /** Tools the user approved for the rest of this session ("Allow for this chat"), while this object lives. */
@@ -870,6 +934,32 @@ class Turn {
     if (this.#agent.turnedOff) throw new AgentTurnedOffError();
   }
 
+  /**
+   * This request's history within its budget (rc.4, compaction part A): the model's window from the profile, the answer's reserve, the
+   * instructions and the tool definitions, and the session's share after a refusal. Says what it left out (`context_trimmed`) when
+   * that changed, and warns once when the fixed parts take more than 30% of the window. .NET: `BuildHistory`.
+   */
+  #buildHistory(options: ChatOptions): ChatMessage[] {
+    const thinks = this.#effort !== undefined && this.#effort !== "none";
+    const window = this.#agent.profile.contextLength;
+    const budget: ContextBudget = {
+      window: window !== undefined && window > 0 ? window : undefined,
+      replyReserve: options.maxTokens ?? (thinks ? 8_192 : 4_096),
+      instructionsTokens: instructionsTokens(this.#agent.settings.instructions),
+      toolTokens: toolTokens(options.tools),
+      factor: this.#session.contextFactor,
+    };
+    const built = this.#session.buildHistory(budget);
+    this.#session.trimmed(built, budget, this.#id, (e) => this.#emit(e));
+    const history = built.messages;
+    if (this.#bypassEnded) {
+      // Before the person's newest message, every round of this turn: what the model may and may not do now.
+      const newest = history.map((m) => m.role).lastIndexOf("user");
+      history.splice(Math.max(0, newest), 0, { role: "system", content: BYPASS_ENDED_NOTE });
+    }
+    return history;
+  }
+
   /** One model call; returns the calls of the agent's own tools to run. */
   async #request(signal: AbortSignal, round: number): Promise<PlannedCall[]> {
     // The gateway's word on a call holds for its round only: a later call with the same id is judged anew.
@@ -897,66 +987,72 @@ class Turn {
     const calls: ToolCall[] = [];
     const receipts: ReceiptNote[] = [];
     let marking: EndpointMarking | undefined;
-    const history = this.#session.history;
-    if (this.#bypassEnded) {
-      // Before the person's newest message, every round of this turn: what the model may and may not do now.
-      const newest = history.map((m) => m.role).lastIndexOf("user");
-      history.splice(Math.max(0, newest), 0, { role: "system", content: BYPASS_ENDED_NOTE });
-    }
     this.#grantsSince = this.#agent.grants.generation;
     const hooks = this.#agent.hooks;
     const modelName = this.#agent.profile.model ?? undefined;
-    const modelStarted = performance.now();
+    let modelStarted = performance.now();
     let callTokens: { input: number; output: number } | undefined;
-    await hooks.beforeModel({
-      agentName: this.#agent.slug, sessionId: this.#session.id, turnId: this.#id, round: round + 1, model: modelName,
-      messageCount: history.length, toolCount: tools.length, messages: hooks.content ? Object.freeze([...history]) : undefined,
-    }, signal);
     const modelResult = (outcome: HookOutcome, answer: string | undefined) => ({
       agentName: this.#agent.slug, sessionId: this.#session.id, turnId: this.#id, round: round + 1, model: modelName, outcome,
       durationMs: Math.round(performance.now() - modelStarted), inputTokens: callTokens?.input, outputTokens: callTokens?.output,
       toolCallCount: calls.length, text: answer,
     });
-    try {
-      for await (const update of this.#agent.settings.chat.stream(history, options)) {
-        switch (update.type) {
-          case "text":
-            text += update.text;
-            this.#emit({ type: "text", turnId: this.#id, text: update.text });
-            break;
-          case "reasoning":
-            this.#emit({ type: "reasoning", turnId: this.#id, text: update.text });
-            break;
-          case "tool_calls":
-            calls.push(...update.calls);
-            break;
-          case "usage":
-            this.#addUsage(update.usage);
-            callTokens = { input: (callTokens?.input ?? 0) + update.usage.promptTokens, output: (callTokens?.output ?? 0) + update.usage.completionTokens };
-            break;
-          case "refused":
-            this.#blocked = update.notice;
-            break;
-          case "event":
-            await this.#onGatewayEvent(update.event, signal);
-            break;
-          case "receipt":
-            receipts.push(update.receipt);
-            break;
-          case "endpoint_marking":
-            marking = update.marking; // a person's own endpoint says what it did about its watermark (F10)
-            break;
-          case "finish":
-            finish = update.reason;
-            if (update.reason === "content_filter" && !this.#blocked) {
-              this.#blocked = { outcome: "response_blocked", stage: "output", message: "The answer was stopped." };
-            }
-            break;
+    // At most two tries: when the model refuses the request as longer than its window before it said anything, the history is built
+    // again at 75% of its budget, once, and the session keeps that share (rc.4; Cline's and Roo's cut and retry).
+    for (let attempt = 0; ; attempt++) {
+      const history = this.#buildHistory(options);
+      modelStarted = performance.now();
+      await hooks.beforeModel({
+        agentName: this.#agent.slug, sessionId: this.#session.id, turnId: this.#id, round: round + 1, model: modelName,
+        messageCount: history.length, toolCount: tools.length, messages: hooks.content ? Object.freeze([...history]) : undefined,
+      }, signal);
+      try {
+        for await (const update of this.#agent.settings.chat.stream(history, options)) {
+          switch (update.type) {
+            case "text":
+              text += update.text;
+              this.#emit({ type: "text", turnId: this.#id, text: update.text });
+              break;
+            case "reasoning":
+              this.#emit({ type: "reasoning", turnId: this.#id, text: update.text });
+              break;
+            case "tool_calls":
+              calls.push(...update.calls);
+              break;
+            case "usage":
+              this.#addUsage(update.usage);
+              callTokens = { input: (callTokens?.input ?? 0) + update.usage.promptTokens, output: (callTokens?.output ?? 0) + update.usage.completionTokens };
+              break;
+            case "refused":
+              this.#blocked = update.notice;
+              break;
+            case "event":
+              await this.#onGatewayEvent(update.event, signal);
+              break;
+            case "receipt":
+              receipts.push(update.receipt);
+              break;
+            case "endpoint_marking":
+              marking = update.marking; // a person's own endpoint says what it did about its watermark (F10)
+              break;
+            case "finish":
+              finish = update.reason;
+              if (update.reason === "content_filter" && !this.#blocked) {
+                this.#blocked = { outcome: "response_blocked", stage: "output", message: "The answer was stopped." };
+              }
+              break;
+          }
         }
+        break;
+      } catch (error) {
+        await hooks.afterModel(modelResult(signal.aborted ? "cancelled" : "error", undefined), signal);
+        if (attempt === 0 && text === "" && calls.length === 0 && receipts.length === 0 && !signal.aborted && isContextOverflow(error)) {
+          this.#session.contextFactor = CONTEXT_RETRY_SHARE;
+          writeLog(this.#agent.settings.logger, AgentLog.contextRetried, { TurnId: this.#id, Round: round }, this.#scope);
+          continue;
+        }
+        throw error;
       }
-    } catch (error) {
-      await hooks.afterModel(modelResult(signal.aborted ? "cancelled" : "error", undefined), signal);
-      throw error;
     }
     await hooks.afterModel(modelResult(this.#blocked ? "denied" : "ok", hooks.content ? text : undefined), signal);
     if (this.#blocked) calls.length = 0; // a refused answer's tool calls never run

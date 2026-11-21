@@ -28,6 +28,11 @@ export interface AgentProfile {
   model: string | null;
   /** Whether the agent's model sees pictures; null: the server does not say (an older one). */
   vision: boolean | null;
+  /**
+   * The model's context window in tokens (core 0.7.2's `context_length`, the smallest over its instances; in standalone mode the endpoint
+   * check's), or missing when nobody knows it. The history budget follows it (sdk 0.3.1-rc.4). .NET: `AgentProfile.ContextLength`.
+   */
+  contextLength?: number;
   /** Whether the agent's tools can make pictures: an image model is set up. */
   images: boolean;
   /**
@@ -192,6 +197,8 @@ export function toAgentProfile(json: unknown): AgentProfile {
     draft: p["draft"] === true,
     model: str(p["model"]) ?? null,
     vision: typeof p["vision"] === "boolean" ? (p["vision"] as boolean) : null,
+    ...(typeof p["context_length"] === "number" && Number.isFinite(p["context_length"]) && p["context_length"] > 0
+      ? { contextLength: Math.floor(p["context_length"]) } : {}),
     images: p["images"] === true,
     enabled: p["enabled"] !== false,
     skills: p["skills"] === true,

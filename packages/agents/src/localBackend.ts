@@ -161,6 +161,8 @@ export class LocalBackend implements AgentBackend {
       draft: false,
       model: endpoint?.model ? endpoint.model : report?.model || null,
       vision: options?.vision ?? report?.vision ?? null,
+      // The window the check measured (the person's setting, else the server's running one): the history budget follows it (rc.4).
+      ...(report?.contextLength && report.contextLength > 0 ? { contextLength: report.contextLength } : {}),
       images: false, // pictures in standalone wait for D17 (owner, 14 Nov)
       enabled: true,
       skills: false, // no server list; local skills come with F04

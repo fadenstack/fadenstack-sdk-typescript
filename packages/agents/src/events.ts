@@ -38,6 +38,13 @@ export type AgentEvent =
   | { type: "notice"; turnId: string; notice: GovernanceNotice }
   /** Any other gateway event (citations, a PII notice, events core does not know yet). */
   | { type: "gateway_event"; turnId: string; event: FadenstackEvent }
+  /**
+   * The model's requests leave part of the chat out to fit its window, or no longer do (sdk 0.3.1-rc.4, compaction): how many of the
+   * oldest turns go (a line tells the model so), how many tool results are cut to their share, and whether the session went down to 75%
+   * of its budget after the model refused a request as too long. Counts only, said when they change, never sent to a server; an app can
+   * tell the person. .NET: `ContextTrimmed`.
+   */
+  | { type: "context_trimmed"; turnId: string; turnsDropped: number; resultsCut: number; retried: boolean }
   | { type: "turn_completed"; turnId: string; result: AgentResult };
 
 export type ToolOutcome = "ok" | "error" | "denied" | "cancelled";

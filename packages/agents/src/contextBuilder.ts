@@ -30,6 +30,44 @@ const BLANK = /^[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u
 export const isBlank = (text: string): boolean => BLANK.test(text);
 
 /**
+ * What one request's history may take (sdk 0.3.1-rc.4, compaction part A): the model's window when it is known (the endpoint check in
+ * standalone mode, the profile's `context_length` with a server), what the answer needs, and the fixed parts that go with every
+ * request. Unknown window: today's rule. .NET: `ContextBudget`.
+ */
+export interface ContextBudget {
+  /** The model's context window in tokens; missing when nobody knows it. */
+  window?: number | undefined;
+  /** The tokens kept for the answer: the request's `max_tokens`, else 4,096 (8,192 when the model thinks). Default 4,096. */
+  replyReserve?: number;
+  /** The instructions' tokens (a standalone agent's; with a server the gateway adds its own). */
+  instructionsTokens?: number;
+  /** The tool definitions' tokens. */
+  toolTokens?: number;
+  /** The share of the budget to use: 1 (default), or 0.75 once the model refused a request of this session as too long. */
+  factor?: number;
+}
+
+/** A request's history and what the budget did to it (`ContextBuilder.buildWithin`). .NET: `ContextBuild`. */
+export interface ContextBuild {
+  messages: ChatMessage[];
+  /** How many of the oldest turns are left out (a marker line says so). */
+  turnsDropped: number;
+  /** How many tool results are cut to the per-result share. */
+  resultsCut: number;
+  /** The history budget H; missing without a known window. */
+  historyTokens?: number;
+}
+
+/** The share of the window a request may fill, the rest a margin for the estimate (Copilot's `* 0.9`). */
+export const WINDOW_SHARE = 0.9;
+/** The most of the history budget one tool result takes on its own (CrewAI's 25%). */
+export const RESULT_SHARE = 0.25;
+/** When the history passes its budget, the oldest whole turns go until it is at or under this share (Open WebUI keeps 40%, summarizes 60%). */
+export const LOW_WATER = 0.6;
+/** The fewest tokens a cut result keeps, whatever the budget: enough to say what it is. */
+const MINIMUM_RESULT_TOKENS = 256;
+
+/**
  * Builds a request's history from the transcript, with the session rule applied on the device: a
  * refused prompt, a failed or cancelled turn is left out whole; of a refused answer only the question stays;
  * consecutive user messages are merged; and the oldest turns go when the history passes the budget. Pictures go
@@ -48,6 +86,53 @@ export class ContextBuilder {
    * such as a standalone agent's instructions (sdk/51 I03 4a). .NET: `ContextBuilder.Build(entries, reservedTokens)`.
    */
   build(entries: readonly TranscriptEntry[], reservedTokens = 0): ChatMessage[] {
+    return merge(this.#trim(this.#turns(entries).turns, Math.max(0, reservedTokens)));
+  }
+
+  /**
+   * The history for one request within `budget` (sdk 0.3.1-rc.4, compaction part A; planning's design of 21 Nov from Copilot, CrewAI,
+   * Open WebUI and Claude Code). With a known window: the history budget H = min(`tokenBudget`, P - tool definitions) - instructions,
+   * where P = (window - reply reserve) x 0.9, times the factor (lower after the model refused a request as too long), so it can only be
+   * smaller than before; each tool result is cut to a quarter of H, with a footer that names its tool and how to read on; and when the
+   * history passes H, the oldest whole turns go until it is at or under 60% of H, a marker line in their place. The cut is found by
+   * replaying the history's growth from the first turn, so every build lands on the same one and the prompt's start stays the same
+   * between two cuts. The newest turn always stays. Without a known window, today's rule: the oldest turns go one by one.
+   * .NET: `ContextBuilder.Build(entries, budget)`.
+   */
+  buildWithin(entries: readonly TranscriptEntry[], budget: ContextBudget): ContextBuild {
+    const window = budget.window;
+    if (window === undefined || !(window > 0)) {
+      return { messages: this.build(entries, Math.max(0, budget.instructionsTokens ?? 0)), turnsDropped: 0, resultsCut: 0 };
+    }
+    const history = this.historyTokens(budget, window);
+    const { turns, tools } = this.#turns(entries);
+    const cap = Math.max(MINIMUM_RESULT_TOKENS, Math.floor(history * RESULT_SHARE));
+    let resultsCut = 0;
+    for (const turn of turns) {
+      for (let m = 0; m < turn.length; m++) {
+        const message = turn[m]!;
+        if (message.role === "tool" && typeof message.content === "string" && tokens(message.content) > cap) {
+          turn[m] = { ...message, content: cutResult(message.content, cap, tools.get(message.tool_call_id)) };
+          resultsCut++;
+        }
+      }
+    }
+    const dropped = droppedTurns(turns.map((t) => t.reduce((sum, m) => sum + messageTokens(m), 0)), history);
+    const kept = turns.slice(dropped).flat();
+    if (dropped > 0) kept.unshift({ role: "system", content: droppedMarker(dropped) });
+    return { messages: merge(kept), turnsDropped: dropped, resultsCut, historyTokens: history };
+  }
+
+  /** The history budget H for a known window, in tokens (never below a small floor: the newest turn goes anyway). */
+  historyTokens(budget: ContextBudget, window: number): number {
+    const prompt = Math.floor((window - Math.max(0, budget.replyReserve ?? 4_096)) * WINDOW_SHARE);
+    const history = Math.min(this.tokenBudget, prompt - Math.max(0, budget.toolTokens ?? 0)) - Math.max(0, budget.instructionsTokens ?? 0);
+    const factor = budget.factor !== undefined && budget.factor > 0 && budget.factor <= 1 ? budget.factor : 1;
+    return Math.max(MINIMUM_RESULT_TOKENS * 2, Math.floor(history * factor));
+  }
+
+  /** The included turns as messages, in order, and each tool call's name by its id (for a cut result's footer). */
+  #turns(entries: readonly TranscriptEntry[]): { turns: ChatMessage[][]; tools: Map<string, string> } {
     const status = new Map<string, string>();
     const commands = new Set(entries.filter(e => e.type === EntryTypes.userCommand && e.turnId).map(e => e.turnId));
     for (const e of entries) if (e.type === EntryTypes.turnEnd && e.turnId) status.set(e.turnId, e.status ?? TurnStatus.ok);
@@ -64,18 +149,20 @@ export class ContextBuilder {
     };
     const withPictures = newestPictures(entries.filter((e) => e.turnId && included(e)));
     const turns: ChatMessage[][] = [];
+    const tools = new Map<string, string>();
     let current: string | null = null;
     for (const entry of entries) {
       if (!entry.turnId || !included(entry)) continue;
       const message = toMessage(entry, { pictures: withPictures.has(entry) });
       if (!message) continue;
+      if (message.role === "assistant") for (const call of message.tool_calls ?? []) tools.set(call.id, call.function.name);
       if (entry.turnId !== current) {
         turns.push([]);
         current = entry.turnId;
       }
       turns[turns.length - 1]!.push(message);
     }
-    return merge(this.#trim(turns, Math.max(0, reservedTokens)));
+    return { turns, tools };
   }
 
   #trim(turns: ChatMessage[][], reservedTokens: number): ChatMessage[] {
@@ -94,6 +181,76 @@ export class ContextBuilder {
 /** About how many tokens a text takes (4 characters a token, rounded up as .NET does): what the history budget leaves room for. */
 export function instructionsTokens(text: string | undefined): number {
   return text === undefined ? 0 : Math.floor((text.length + 3) / 4);
+}
+
+/**
+ * How many of the oldest turns go: replayed from the first turn, the cut moves forward only when the kept span passes `budget`, and
+ * then until it is at or under `LOW_WATER` of it; the newest turn always stays. .NET: `ContextBuilder.DroppedTurns`.
+ */
+export function droppedTurns(sizes: readonly number[], budget: number): number {
+  const low = Math.floor(budget * LOW_WATER);
+  let cut = 0;
+  let span = 0;
+  for (let i = 0; i < sizes.length; i++) {
+    span += sizes[i]!;
+    if (span <= budget) continue;
+    while (cut < i && span > low) {
+      span -= sizes[cut]!;
+      cut++;
+    }
+  }
+  return cut;
+}
+
+/** The marker in place of dropped turns: for the model only, in English, the same text until the cut moves again. .NET: `DroppedMarker`. */
+export function droppedMarker(turns: number): string {
+  return (turns === 1 ? "[The first turn of this conversation is not included here."
+    : `[The first ${turns} turns of this conversation are not included here.`)
+    + " If the question needs them, read the source again or tell the person that you no longer have that part. Do not guess.]";
+}
+
+/** A tool result's text cut to `limit` tokens, with the footer that says where and how to read on. .NET: `CutResult`. */
+export function cutResult(text: string, limit: number, tool: string | undefined): string {
+  const at = cutPoint(text, limit);
+  const name = tool === undefined || isBlank(tool) ? "the tool that gave it" : tool;
+  const n = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 0 });
+  return `${text.slice(0, at)}\n\n[Cut at ${n(at)} of ${n(text.length)} characters. For the part you need, call ${name} again with a narrower range, `
+    + "or search in the source; do not answer details of the rest from memory.]";
+}
+
+// The first characters of the text that come to about this many tokens; never between the two halves of a surrogate pair.
+function cutPoint(text: string, limit: number): number {
+  let used = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    used += c < 0x80 ? 0.25 : 1;
+    if (used > limit) return i > 0 && c >= 0xdc00 && c <= 0xdfff ? i - 1 : i;
+  }
+  return text.length;
+}
+
+/**
+ * About how many tokens a text is for a model's tokenizer, never fewer: a quarter for each ASCII character (English runs at four to
+ * five a token), one for any other (a CJK character is about one token; an umlaut costs less, so this errs on the safe side). The second
+ * half of a surrogate pair counts nothing, so a pair is one. .NET: `ContextBuilder.Tokens`.
+ */
+export function tokens(text: string | null | undefined): number {
+  if (!text) return 0;
+  let ascii = 0;
+  let other = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x80) ascii++;
+    else if (c < 0xdc00 || c > 0xdfff) other++;
+  }
+  return Math.floor((ascii + 3) / 4) + other;
+}
+
+function messageTokens(message: ChatMessage): number {
+  const content = typeof message.content === "string" ? tokens(message.content)
+    : Array.isArray(message.content) ? message.content.reduce((n, p) => n + ("text" in p ? tokens(p.text) : PICTURE_CHARACTERS / 4), 0) : 0;
+  const calls = message.role === "assistant" ? (message.tool_calls ?? []).reduce((n, c) => n + 8 + tokens(c.function.arguments), 0) : 0;
+  return content + calls;
 }
 
 /** The user messages whose pictures still go: the newest, up to `MAX_HISTORY_PICTURES` pictures in all. */

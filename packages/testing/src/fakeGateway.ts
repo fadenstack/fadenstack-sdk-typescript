@@ -101,6 +101,11 @@ export interface FakeAgent {
   /** Whether its model sees pictures (`vision` in the profile); not said by default, as an older server. */
   vision?: boolean;
   /**
+   * The profile's `context_length` (core 0.7.2: the model's window in tokens, the smallest over its instances); not sent at all unless set,
+   * as an older server. The SDK's history budget follows it (sdk 0.3.1-rc.4). .NET test kit: `Gateway.ContextLength`.
+   */
+  contextLength?: number;
+  /**
    * The profile's `images` (whether the server has an image model for the agent's tools); false unless set, as core 0.7.1 says
    * it always. The images route answers as core 0.7.1 does whatever this says: 403, `invalid_request_error`, `images_disabled`.
    */
@@ -958,7 +963,8 @@ export class FakeGateway {
     const user = this.#users.find((u) => u.id === signIn.userId)!;
     return {
       object: "agent.profile", id: agent.id, slug: agent.slug, name: agent.name, version: agent.version, draft: false,
-      model: agent.model ?? "fake-model", ...(agent.vision !== undefined ? { vision: agent.vision } : {}), images: agent.images === true,
+      model: agent.model ?? "fake-model", ...(agent.vision !== undefined ? { vision: agent.vision } : {}),
+      ...(agent.contextLength !== undefined ? { context_length: agent.contextLength } : {}), images: agent.images === true,
       enabled: !this.#off, skills: agent.skills !== undefined, instructions_sha256: "0".repeat(64),
       host_tool_contract: agent.contract ?? [], server_tools: null, knowledge: [],
       local_mcp: { mode: agent.localMcpMode ?? "disable", developer_mode: user.developerMode ?? false,

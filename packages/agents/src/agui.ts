@@ -183,6 +183,8 @@ class Translator {
           out.push({ type: "CUSTOM", timestamp: this.#now(), name: e.event.name, value: e.event.value ?? null });
         }
         break;
+      case "context_trimmed":
+        break; // counts for an app's own screen; AG-UI has no event for them
       case "turn_completed": {
         this.#start(out);
         this.#closeMessages(out);

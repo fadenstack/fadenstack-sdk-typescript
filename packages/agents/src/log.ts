@@ -61,6 +61,12 @@ export const AgentLog = Object.freeze({
   webSearchFailed: defineLog(AGENT_LOG_CATEGORY, 2081, "WebSearchFailed", "warning", "A web search with {Provider} failed ({Kind})"),
   webSearchOff: defineLog(AGENT_LOG_CATEGORY, 2082, "WebSearchOff", "debug", "Web search is not offered ({Reason})"),
 
+  // Compaction part A (sdk 0.3.1-rc.4): counts only.
+  contextRetried: defineLog(AGENT_LOG_CATEGORY, 2095, "ContextRetried", "information",
+    "Turn {TurnId}, round {Round}: the model refused the request as longer than its window; built again at 75% of the history budget"),
+  fixedPartsLarge: defineLog(AGENT_LOG_CATEGORY, 2096, "FixedPartsLarge", "warning",
+    "The instructions and tool definitions take about {Tokens} tokens of the model's {Window}-token window, more than 30%: little is left for the chat"),
+
   // The off-switch and "Stop everything" (core 0.7.1, release plan 8.3 and 8.11): the agent's slug and counts, never content (ASVS 5.0 V16).
   agentTurnedOff: defineLog(AGENT_LOG_CATEGORY, 2090, "AgentTurnedOff", "warning",
     "Agent {Agent} was turned off by the organisation: its turns stopped and its grants ended"),
