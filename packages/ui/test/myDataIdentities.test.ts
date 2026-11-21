@@ -27,9 +27,9 @@ describe("the other identities in the removal's confirmation", () => {
       ["lab.example.test:8443", "Chats: 1", false], // the port when not the default; no date when none is known
       ["An earlier server connection", "Chats: 200 · last used 10/3/26", false],
     ]);
-    expect(vm.othersHeading).toBe("Your other connections on this device");
+    expect(vm.othersHeading).toBe("Your other connections in this browser");
     expect(vm.othersIntro).toBe("Their data stays unless you tick them:");
-    expect(vm.staysText).toBe(`Stays on this device: ${list(["Your own AI", "ai.example.test", "lab.example.test:8443", "An earlier server connection"])}.`);
+    expect(vm.staysText).toBe(`Stays in this browser: ${list(["Your own AI", "ai.example.test", "lab.example.test:8443", "An earlier server connection"])}.`);
     expect(source.identityScopes).toEqual(["thisApp"]);
     expect(JSON.stringify(vm.otherIdentities)).not.toMatch(/user|tenant/i);
   });
@@ -48,11 +48,11 @@ describe("the other identities in the removal's confirmation", () => {
 
     vm.setIdentityChecked(ids[0]!, true);
     expect(vm.otherIdentities[0]!.checked).toBe(true);
-    expect(vm.staysText).toBe(`Stays on this device: ${list(["ai.example.test", "lab.example.test:8443", "An earlier server connection"])}.`);
+    expect(vm.staysText).toBe(`Stays in this browser: ${list(["ai.example.test", "lab.example.test:8443", "An earlier server connection"])}.`);
     for (const id of ids.slice(1)) vm.setIdentityChecked(id, true);
     expect(vm.staysText).toBe("");
     vm.setIdentityChecked(ids[1]!, false);
-    expect(vm.staysText).toBe("Stays on this device: ai.example.test.");
+    expect(vm.staysText).toBe("Stays in this browser: ai.example.test.");
     vm.setIdentityChecked("identity-99", true); // an unknown id changes nothing
     vm.setIdentityChecked("nonsense", true);
     expect(vm.otherIdentities.filter((c) => c.checked)).toHaveLength(3);

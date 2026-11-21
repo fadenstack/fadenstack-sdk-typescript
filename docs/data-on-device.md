@@ -169,7 +169,7 @@ identity is the same person, and nothing of it goes without its tick.
   `serverUrl`. A kept sign-in is keyed by server and agent, not by person, so an identity on the server in use is marked
   `sharesSignInWithCurrent`: skip its sign-ins, or the person is signed out of the identity in use.
 - **The control:** `MyDataSettingsViewModel.otherIdentities` (`name`, `detail`, `checked`), `setIdentityChecked`, `othersHeading`,
-  `othersIntro`, `staysText` ("Stays on this device: …", a live line the skins always render), and "Other connections removed: N." in
+  `othersIntro`, `staysText` ("Stays in this browser: …", a live line the skins always render), and "Other connections removed: N." in
   the result; five languages. A `MyDataSource` that has `identities` and `delete` offers them; the agent's source does.
 
 ## What your app keeps
