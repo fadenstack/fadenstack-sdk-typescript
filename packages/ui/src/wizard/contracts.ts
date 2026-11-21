@@ -439,6 +439,13 @@ export interface WizardOptions {
    * none, so a Chrome app sets false and shows no search box.
    */
   canSearchThisComputer?: boolean;
+  /**
+   * The time-stamp authority the app's provenance backend sends record fingerprints to (the `timestampAuthority` it gave
+   * `LocalProvenanceOptions`, or `DEFAULT_TIMESTAMP_AUTHORITY` when it kept DigiCert's). The "Use your own AI" terms page then says so
+   * (`WizardOwnTimestamp`; with another host than DigiCert's, `WizardOwnTimestampOther` with only the host name). Omit it, or give
+   * `null`, for an app that time-stamps nothing (the Nextcloud app): the page shows no such line.
+   */
+  timestampAuthority?: string | URL | null;
   /** The version of the own-AI terms the person accepts, kept in the acceptance record. */
   termsVersion?: string;
   /** The app's own steps. */

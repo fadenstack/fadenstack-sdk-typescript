@@ -10,6 +10,7 @@ import {
   germanStrings,
   immediateScheduler,
   minutesAndSeconds,
+  picturesUnchecked,
   stringsFor,
   withStrings,
   type UiStrings,
@@ -63,14 +64,14 @@ describe("the connection wizard's texts", () => {
     return value as string | Record<string, string>;
   };
 
-  it("has 137 texts: 106 members and the 31 values of four enum-keyed ones", () => {
+  it("has 139 texts: 108 members and the 31 values of four enum-keyed ones", () => {
     let count = 0;
     for (const key of wizardKeys) {
       const value = said(englishStrings, key);
       count += typeof value === "string" ? 1 : Object.keys(value).length;
     }
-    expect(wizardKeys).toHaveLength(110);
-    expect(count).toBe(137);
+    expect(wizardKeys).toHaveLength(112);
+    expect(count).toBe(139);
   });
 
   it.each(Object.entries(builtInStrings))("%s has every wizard text, and its placeholders are English's", (tag, strings) => {
@@ -92,6 +93,15 @@ describe("the connection wizard's texts", () => {
         }
       }
     }
+  });
+
+  it("picks the unchecked-pictures note by count, then name", () => {
+    const s = englishStrings;
+    expect(picturesUnchecked(s, 3, "a.png")).toBe(s.picturesUncheckedMany("3"));
+    expect(picturesUnchecked(s, 1, "a.png")).toBe(s.picturesUncheckedNamed("a.png"));
+    expect(picturesUnchecked(s, 1, "  ")).toBe(s.picturesUncheckedOne);
+    expect(picturesUnchecked(s, 1)).toBe(s.picturesUncheckedOne);
+    expect(picturesUnchecked(germanStrings, 2)).toContain("2 Bilder gingen deshalb unverändert");
   });
 
   it("counts down as m:ss, rounded up and never below zero", () => {

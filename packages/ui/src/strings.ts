@@ -280,6 +280,14 @@ export interface UiStrings {
   pictureMissing: string;
   /** The gateway does not take pictures given as embeddings (`embeds_not_allowed`). */
   embedsNotAllowed: string;
+  picturesRefusedUnchecked: string;
+  picturesUncheckedOne: string;
+  picturesUncheckedNamed(name: string): string;
+  picturesUncheckedMany(count: string): string;
+  failureTooLong: string;
+  failureServerError(status: string): string;
+  failureBrokeOff: string;
+  failureGeneric: string;
   // content made with AI, where an agent places it (@fadenstack/provenance)
   // approvals that last: grants, Bypass, Settings -> Approvals
   /** Why a card asks although the user let the agent work in a place: a link (a symbolic link, a junction) leads out of it; realPlace is where it really leads. */
@@ -545,6 +553,8 @@ export interface UiStrings {
   wizardPasswordFailure: Record<PasswordFailure, string>;
   wizardOwnTitle: string;
   wizardOwnDataFlow: string;
+  wizardOwnTimestamp: string;
+  wizardOwnTimestampOther(host: string): string;
   wizardOwnProviderTerms: string;
   /** The standalone notice (F15, owner 14 Nov): the report's draft without pictures (D17). Counsel reviews; German is binding. */
   wizardOwnNotice: string;
@@ -998,6 +1008,7 @@ export interface UiStrings {
   myDataStays(names: string): string;
   myDataRemovedOthers(count: string): string;
   myDataHostStoresLeft: string;
+  myDataFoldersInUse: string;
   myDataExportFailed: string;
   myDataRemoveFailed: string;
   myDataAuditIntact(count: string, since: string): string;
@@ -1262,6 +1273,14 @@ export const englishStrings: UiStrings = {
   pictureTypeNotAllowed: "This picture's format can't be sent. Use a PNG, JPEG, WebP or GIF picture.",
   pictureMissing: "A picture in your message was empty, so nothing was sent.",
   embedsNotAllowed: "The server does not accept pictures in this form.",
+  picturesRefusedUnchecked: "Pictures are not checked for personal data, and your organisation does not send them unchecked. Remove the picture and send again.",
+  picturesUncheckedOne: "Pictures are not checked for personal data, so the picture went to the model as it is.",
+  picturesUncheckedNamed: (name) => `Pictures are not checked for personal data, so ${name} went to the model as it is.`,
+  picturesUncheckedMany: (count) => `Pictures are not checked for personal data, so ${count} pictures went to the model as they are.`,
+  failureTooLong: "This chat is too long for the model. Start a new chat, or send a shorter message.",
+  failureServerError: (status) => `The AI server could not answer (error ${status}). Try again.`,
+  failureBrokeOff: "The answer broke off. Try again.",
+  failureGeneric: "Something went wrong. Try again.",
   approvalLeadsOutside: (realPlace) => `This path leads through a link outside the places you let it work in: to ${realPlace}.`,
   allowMore: "More ways to allow",
   resetApprovalsHint: "Ask again before the tools you allowed for this chat or always",
@@ -1473,6 +1492,8 @@ export const englishStrings: UiStrings = {
   },
   wizardOwnTitle: "Use your own AI",
   wizardOwnDataFlow: "What you write goes to the AI server you choose, and its answers come from there. Nothing goes to Fadenstack.",
+  wizardOwnTimestamp: "To date the records of its marks, the agent sends a fingerprint (hash) of each record, not its content, to DigiCert's time-stamp service, which also sees your IP address; your organisation's policy can name another service or switch time-stamps off.",
+  wizardOwnTimestampOther: (host) => `To date the records of its marks, the agent sends a fingerprint (hash) of each record, not its content, to the time-stamp service your organisation set (${host}), which also sees your IP address.`,
   wizardOwnProviderTerms: "The provider's terms are between you and the provider.",
   wizardOwnNotice: "In this mode the agent connects directly to the model endpoint you choose. Fadenstack runs no server in this mode. On your device, the agent marks AI-generated content where this is technically feasible: it writes signed, machine-readable information into document and e-mail properties and keeps a local record. Whether chat text and inserted text also carry an invisible text watermark depends on your endpoint; the agent shows the status for your connection. Server mode can add a text watermark during generation. This mode makes no pictures. Metadata can be lost when content is copied, converted or edited. If you use AI-generated content in your work or publish it, you may have your own disclosure duties, for example under Article 50(4) of the EU AI Act for deep fakes and for texts published to inform the public on matters of public interest. Please do not remove or alter the markings, except for legitimate purposes such as security testing.",
   wizardOwnLiability: "We provide the software free of charge and are therefore liable only for intent and gross negligence (Section 521 of the German Civil Code). Liability under the Product Liability Act and for injury to life, body or health remains unaffected.",
@@ -1956,6 +1977,7 @@ export const englishStrings: UiStrings = {
   myDataStays: (names) => `Stays in this browser: ${names}.`,
   myDataRemovedOthers: (count) => `Other connections removed: ${count}.`,
   myDataHostStoresLeft: "Data in stores your app keeps itself was not removed; the app has to remove that.",
+  myDataFoldersInUse: "Some files are still in use by an open app and stayed on this device. Close the other Fadenstack apps and remove again.",
   myDataExportFailed: "Your data could not be exported. Try again.",
   myDataRemoveFailed: "Your data could not be removed completely. Close other tabs of this app and try again.",
   myDataAuditIntact: (count, since) => `Record of tool calls: ${count} entries since ${since}, intact`,
@@ -1968,6 +1990,15 @@ export const englishStrings: UiStrings = {
 };
 
 /** Minutes and seconds as "9:41" (like .NET's `MinutesAndSeconds`): rounded up to the whole second, never negative. */
+/**
+ * The note under an answer when pictures went to the model unchecked (core 0.7.2 `faden.pii_pictures_unchecked`): the text for `count` pictures,
+ * the one with the picture's name when it is one and has a non-blank name, else the one without. A helper, not a string: the strings objects hold only data.
+ */
+export function picturesUnchecked(strings: UiStrings, count: number, name?: string): string {
+  if (count > 1) return strings.picturesUncheckedMany(formatNumber(count, strings.language));
+  return name !== undefined && name.trim() !== "" ? strings.picturesUncheckedNamed(name.trim()) : strings.picturesUncheckedOne;
+}
+
 export function minutesAndSeconds(ms: number): string {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;

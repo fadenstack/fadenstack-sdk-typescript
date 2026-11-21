@@ -16,6 +16,7 @@ import {
   EndpointUnreachableError,
   ServerCertificateError,
 } from "./endpointErrors.js";
+import { cleanEndpointText, safeEndpointCode } from "./endpointText.js";
 import { endpointBase, endpointOrigin } from "./endpointUrl.js";
 import { hostScope } from "./hostScope.js";
 
@@ -255,10 +256,21 @@ export async function textOf(response: Response): Promise<string> {
 
 /** The typed error for an error answer (review R2: the 429 stays a `FadenstackRateLimitedError`). */
 export function toEndpointError(response: Response, body: string, keySent: boolean): FadenstackError {
+  const { message } = parseEndpointError(body, "");
+  const error = classifyEndpointError(response, body, keySent);
+  error.fromEndpoint = true;
+  error.endpointMessage = cleanEndpointText(message);
+  return error;
+}
+
+// The endpoint's own words decide the kind (a context or model error), but never go into the message: they can echo what was sent
+// (Ollama's "error parsing tool call: raw='{…}'"), and a message reaches logs and screens (sdk 0.3.1-rc.4; ASVS 5.0 V16).
+function classifyEndpointError(response: Response, body: string, keySent: boolean): FadenstackError {
   const status = response.status;
-  const { message, code } = parseEndpointError(body, `${status} ${response.statusText}`.trim());
-  const said = `${message} ${code ?? ""}`.toLowerCase();
-  const detail = message.trim() === "" ? "" : `: ${message}`;
+  const { message, code: rawCode } = parseEndpointError(body, "");
+  const code = safeEndpointCode(rawCode);
+  const said = `${message} ${rawCode ?? ""}`.toLowerCase();
+  const detail = code === undefined ? "" : `: ${code}`;
   switch (status) {
     case 401:
       return new EndpointKeyRejectedError(status, (keySent ? "The endpoint refused the key (401)" : "The endpoint needs a key (401)") + detail, code);
@@ -269,8 +281,8 @@ export function toEndpointError(response: Response, body: string, keySent: boole
     case 429:
       return new FadenstackRateLimitedError(status, `The endpoint's rate limit applied (429)${detail}`, code, retryAfterMs(response.headers));
   }
-  if (isContextLength(said)) return new EndpointContextLengthError(status, `The request is longer than the model's context${detail}`, code);
-  if (isModelNotFound(said, code)) return new EndpointModelNotFoundError(status, `The endpoint does not have that model${detail}`, code);
+  if (isContextLength(said)) return new EndpointContextLengthError(status, `The request is longer than the model's context (${status})${detail}`, code);
+  if (isModelNotFound(said, rawCode)) return new EndpointModelNotFoundError(status, `The endpoint does not have that model (${status})${detail}`, code);
   if (status === 404 || status === 405) {
     return new EndpointNotCompatibleError(status,
       `No OpenAI-compatible chat API at this address (${status}): check the base, which includes /v1${detail}`, code);

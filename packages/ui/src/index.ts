@@ -130,7 +130,7 @@ export {
 } from "./grants.js";
 export { evidenceLevel, grantMay, period, shortPlace } from "./period.js";
 export { AttachmentViewModel, type AttachmentChip, type AttachmentOptions } from "./attachments.js";
-export { citationsRenderer, fallbackRenderer, piiRenderer, unmarkedRenderer, type AgentEventRenderer } from "./renderers.js";
+export { citationsRenderer, fallbackRenderer, piiRenderer, picturesUncheckedRenderer, unmarkedRenderer, type AgentEventRenderer } from "./renderers.js";
 export { buildTurn, groupTurns } from "./transcriptTurns.js";
 export { RenderBatcher } from "./batcher.js";
 export {
@@ -142,7 +142,8 @@ export {
   type ClipboardContent,
   type UiScheduler,
 } from "./services.js";
-export { PLAIN_HTTP_WARNING_VERSION, englishStrings, minutesAndSeconds, withStrings, type UiStrings } from "./strings.js";
+export { PLAIN_HTTP_WARNING_VERSION, englishStrings, minutesAndSeconds, picturesUnchecked, withStrings, type UiStrings } from "./strings.js";
+export { failureText, hostErrorText } from "./failureText.js";
 export { MemoryPreferenceStore, type PreferenceStore } from "./preferences.js";
 export { followsPerson, type FollowsPerson, type PersonSource } from "./person.js";
 export {

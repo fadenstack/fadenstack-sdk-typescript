@@ -222,14 +222,37 @@ describe("what a plain endpoint does that the gateway does not", () => {
     ["data: {\"error\":{\"message\":\"model crashed\",\"code\":\"internal\"}}\n\n", "model crashed"],
     ["data: {\"error\":\"out of memory\"}\n\n", "out of memory"],
     ["data: {\"object\":\"error\",\"message\":\"bad input\",\"type\":\"BadRequestError\"}\n\n", "bad input"],
-  ])("an error inside the stream breaks it off with the server's words: %s", async (sse, message) => {
+  ])("an error inside the stream breaks it off and keeps the endpoint's words out of the message: %s", async (sse, message) => {
+    // rc.4 (ASVS 5.0 V16): an endpoint's words can echo what was sent; only endpointMessage holds them.
     const { client, fake } = make();
     fake.intercept = () => new Response(sse, { headers: { "content-type": "text/event-stream" } });
 
-    const e = await failure(() => streamed(client));
+    const e = await failure(() => streamed(client)) as FadenstackStreamError;
 
     expect(e).toBeInstanceOf(FadenstackStreamError);
-    expect((e as Error).message).toBe(message);
+    expect(e.message.startsWith("The endpoint's answer broke off")).toBe(true);
+    expect(e.message).not.toContain(message);
+    expect([e.fromEndpoint, e.endpointMessage]).toEqual([true, message]);
+  });
+
+  it.each([
+    [500, "{\"error\":\"error parsing tool call: raw='{\\\"iban\\\":\\\"DE02120300000000202051\\\"}', err=x\"}"],
+    [400, "{\"error\":{\"message\":\"Invalid 'messages[3].content': Herr Mustermann\",\"type\":\"invalid_request_error\",\"code\":\"bad value: Herr Mustermann\"}}"],
+    [502, "<html>upstream for Herr Mustermann DE02120300000000202051</html>"],
+  ])("an endpoint's error text stays out of the message, and its code only when it is a plain token (%i)", async (status, body) => {
+    const { client, fake } = make();
+    fake.intercept = () => new Response(body, { status });
+
+    const e = await failure(() => streamed(client)) as FadenstackApiError;
+
+    expect(e).toBeInstanceOf(FadenstackApiError);
+    expect(e.message).not.toContain("Mustermann");
+    expect(e.message).not.toContain("DE0212");
+    expect(e.message).toContain(String(status));
+    expect(e.fromEndpoint).toBe(true);
+    expect(e.endpointMessage).toBeDefined();
+    expect(e.endpointMessage!.length).toBeLessThanOrEqual(303);
+    expect(e.code === undefined || e.code === "invalid_request_error").toBe(true); // "bad value: Herr Mustermann" is no code
   });
 
   it.each([

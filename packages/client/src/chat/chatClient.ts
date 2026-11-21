@@ -1,4 +1,5 @@
 import { FadenstackStreamError } from "../errors.js";
+import { cleanEndpointText, safeEndpointCode } from "../endpoints/endpointText.js";
 import { ClientLog, writeLog, type FadenstackLogger } from "../logging.js";
 import { isRefusal, readNotice, type GovernanceNotice } from "../governance.js";
 import { parseError, toApiError } from "../http/errorReader.js";
@@ -286,6 +287,19 @@ export class StreamAssembler {
     this.#gateway = gateway;
   }
 
+  /**
+   * An error inside the stream. The gateway's words are the server's own, as before. An endpoint's are kept out of the message
+   * (sdk 0.3.1-rc.4; ASVS 5.0 V16): they can echo what was sent, so they go to `endpointMessage`.
+   */
+  #streamError(text: string | undefined, code: string | undefined): FadenstackStreamError {
+    if (this.#gateway) return new FadenstackStreamError(text || "The answer broke off.", code);
+    const safe = safeEndpointCode(code);
+    const error = new FadenstackStreamError(`The endpoint's answer broke off${safe === undefined ? "." : `: ${safe}`}`, safe);
+    error.fromEndpoint = true;
+    error.endpointMessage = cleanEndpointText(text);
+    return error;
+  }
+
   *read(sse: SseEvent): Generator<ChatUpdate> {
     if (sse.name && sse.name !== "message" && !this.#gateway) return; // an endpoint's own named events (a ping, its progress) are no part of the answer
     if (sse.name === "faden") {
@@ -326,12 +340,12 @@ export class StreamAssembler {
     const error = root["error"];
     if (error !== undefined && error !== null && choices.length === 0) {
       // OpenAI's {"error": {...}}; Ollama's {"error": "..."}
-      if (typeof error === "string") throw new FadenstackStreamError(error || "The answer broke off.");
-      if (typeof error === "object") throw new FadenstackStreamError(str(error, "message") ?? "The answer broke off.", codeText(error));
+      if (typeof error === "string") throw this.#streamError(error, undefined);
+      if (typeof error === "object") throw this.#streamError(str(error, "message"), codeText(error));
     }
     if (!this.#gateway && str(root, "object") === "error" && choices.length === 0) {
       // vLLM's and SGLang's {"object": "error", "message": ...}
-      throw new FadenstackStreamError(str(root, "message") ?? "The answer broke off.", str(root, "type"));
+      throw this.#streamError(str(root, "message"), str(root, "type"));
     }
     this.#responseId ??= str(root, "id");
     this.#model ??= str(root, "model");

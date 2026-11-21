@@ -448,6 +448,7 @@ function OwnAccept({ vm, onOpenTerms }: ViewProps & Pick<ConnectionWizardProps, 
   return (
     <Frame vm={vm} title={s.wizardOwnTitle}>
       <p dir="auto">{s.wizardOwnDataFlow}</p>
+      {vm.ownTimestampText ? <p dir="auto">{vm.ownTimestampText}</p> : null}
       <p dir="auto">{s.wizardOwnProviderTerms}</p>
       <div className="fdn-wizard-terms" role="region" tabIndex={0} aria-label={s.wizardOwnTitle}>
         <p dir="auto">{s.wizardOwnNotice}</p>

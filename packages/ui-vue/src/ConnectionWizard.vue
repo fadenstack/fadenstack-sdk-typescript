@@ -327,6 +327,7 @@ function submitKey(): void {
       <!-- path B: the terms -->
       <template v-else-if="vm.step === S.OwnAccept">
         <p dir="auto">{{ s.wizardOwnDataFlow }}</p>
+        <p v-if="vm.ownTimestampText" dir="auto">{{ vm.ownTimestampText }}</p>
         <p dir="auto">{{ s.wizardOwnProviderTerms }}</p>
         <div class="fdn-wizard-terms" role="region" tabindex="0" :aria-label="s.wizardOwnTitle">
           <p dir="auto">{{ s.wizardOwnNotice }}</p>

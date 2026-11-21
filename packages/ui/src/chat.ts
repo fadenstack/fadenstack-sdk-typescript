@@ -2,7 +2,8 @@ import type {
   AgentEvent, ChatSession, FadenstackAgent, HostCommandResult, MarkedCopy, MessageAttachment, ReasoningLevel, TranscriptEntry,
 } from "@fadenstack/agents";
 import { checkPicture, isPicture, isSupportEmail } from "@fadenstack/agents";
-import { EndpointCheck, EndpointPlace, FadenstackSignInRequiredError, SDK_VERSION, TOOL_MODES, isAbortError, narrowestMode, pictureRefusalOf, type PictureRefusal, type SkillOption, type ToolMode } from "@fadenstack/client";
+import { EndpointCheck, EndpointPlace, FadenstackSignInRequiredError, SDK_VERSION, TOOL_MODES, isAbortError, narrowestMode, type PictureRefusal, type SkillOption, type ToolMode } from "@fadenstack/client";
+import { failureText, hostErrorText } from "./failureText.js";
 
 import { aboutView, footerLink, helpLink, refSource, sdkName, serverAddress, type AboutView, type PanelLink } from "./about.js";
 import type { ApprovalBroker, PendingApproval } from "./approvalBroker.js";
@@ -14,7 +15,7 @@ import { formatNumber, formatWhen } from "./format.js";
 import { markdownToHtml } from "./markdown/serialize.js";
 import { Observable } from "./observable.js";
 import { NoticePart, type CopyContent, type CopyResult, type PartContext } from "./parts.js";
-import { citationsRenderer, fallbackRenderer, piiRenderer, unmarkedRenderer, type AgentEventRenderer } from "./renderers.js";
+import { citationsRenderer, fallbackRenderer, piiRenderer, picturesUncheckedRenderer, unmarkedRenderer, type AgentEventRenderer } from "./renderers.js";
 import { timeoutScheduler, writeClipboard, type Clipboard, type UiScheduler } from "./services.js";
 import { builtInStrings, stringsFor } from "./languages/index.js";
 import type { PreferenceStore } from "./preferences.js";
@@ -358,7 +359,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     if (followsPerson(options.preferences)) options.preferences.followPerson(person);
     if (followsPerson(options.prompts)) options.prompts.followPerson(person);
     this.#batcher = new RenderBatcher(options.scheduler ?? timeoutScheduler, options.renderIntervalMs ?? 33);
-    this.#renderers = [...(options.renderers ?? []), citationsRenderer, piiRenderer, unmarkedRenderer, fallbackRenderer];
+    this.#renderers = [...(options.renderers ?? []), citationsRenderer, piiRenderer, picturesUncheckedRenderer, unmarkedRenderer, fallbackRenderer];
     this.#initialTurns = options.initialTurns ?? 30;
     this.#pageSize = options.pageSize ?? 30;
     this.#context = {
@@ -998,7 +999,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
       await this.#refreshGrants();
     } catch (error) {
       if (error instanceof FadenstackSignInRequiredError) this.#signInRequired = true;
-      this.#error = error instanceof Error ? error.message : String(error);
+      this.#error = failureText(this.strings, error);
     }
     this.notify();
   }
@@ -1034,7 +1035,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
           await this.#beforeSend(outgoing, stop.signal);
           stop.signal.throwIfAborted();
         } catch (error) {
-          if (!stop.signal.aborted) this.#error = error instanceof Error ? error.message : String(error);
+          if (!stop.signal.aborted) this.#error = hostErrorText(this.strings, error);
           return;
         }
       }
@@ -1061,7 +1062,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
           stop.signal.throwIfAborted();
         } catch (error) {
           const waiting = turn;
-          this.#batcher.enqueue(() => stop.signal.aborted ? waiting.stop() : waiting.fail(error instanceof Error ? error.message : String(error), errorForReport(error)));
+          this.#batcher.enqueue(() => stop.signal.aborted ? waiting.stop() : waiting.fail(hostErrorText(this.strings, error), errorForReport(error)));
           await this.#batcher.whenFlushed();
           return;
         } finally {
@@ -1117,7 +1118,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
       if (turn) {
         const active = turn;
         this.#batcher.enqueue(() => this.#choseToStop(stop.signal, error) ? active.stop() : active.fail(this.#errorText(error), errorForReport(error)));
-      } else if (!stop.signal.aborted) this.#error = error instanceof Error ? error.message : String(error);
+      } else if (!stop.signal.aborted) this.#error = hostErrorText(this.strings, error); // no turn yet: the host's beforeCommand threw
       if (error instanceof FadenstackSignInRequiredError) this.#signInRequired = true;
     } finally {
       await this.#batcher.whenFlushed();
@@ -1125,7 +1126,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
       this.#stop = undefined;
       this.#busy = false;
       if (turn) this.#touchSession(command.label ?? name);
-      try { this.#afterCommand?.(command); } catch (error) { this.#error = error instanceof Error ? error.message : String(error); }
+      try { this.#afterCommand?.(command); } catch (error) { this.#error = hostErrorText(this.strings, error); }
       this.notify();
     }
     return result;
@@ -1172,7 +1173,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
       this.#markCurrent();
       this.grants.tick();
     } catch (error) {
-      this.#error = error instanceof Error ? error.message : String(error);
+      this.#error = failureText(this.strings, error);
     }
     this.notify();
   }
@@ -1451,10 +1452,10 @@ export class AgentChatViewModel extends Observable implements TurnHost {
         this.notify();
         return true;
       }
-      if (unsaid !== undefined) this.#error = unsaid instanceof Error ? unsaid.message : String(unsaid);
+      if (unsaid !== undefined) this.#error = failureText(this.strings, unsaid);
       return false;
     } catch (error) {
-      if (!ask.signal.aborted) this.#error = error instanceof Error ? error.message : String(error);
+      if (!ask.signal.aborted) this.#error = failureText(this.strings, error);
       return false;
     } finally {
       if (made && this.#session === made && !made.bypass && this.#turns.length === 0) {
@@ -1572,10 +1573,12 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     return reason === "missing" ? this.strings.pictureMissing : reason === "embeds" ? this.strings.embedsNotAllowed : this.strings.pictureTypeNotAllowed;
   }
 
-  /** What a failed turn says: a refused picture in plain words, in the panel's language; otherwise the error's own message. */
+  /**
+   * What a failed turn says, in the panel's language (`failureText`, sdk 0.3.1-rc.4): never an endpoint's raw words or an error's message,
+   * which can echo what was sent; a Fadenstack server's refusal keeps the server's own words.
+   */
   #errorText(error: unknown): string {
-    const refusal = pictureRefusalOf(error);
-    return refusal ? this.#pictureSentence(refusal) : error instanceof Error ? error.message : String(error);
+    return failureText(this.strings, error);
   }
 
   /** Says that a file the user added could not be read as a picture (`error`). */
@@ -1695,7 +1698,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
         } catch (error) {
           if (signal.aborted) throw error;
           const title = a.title;
-          const message = error instanceof Error ? error.message : String(error);
+          const message = hostErrorText(this.strings, error);
           this.#batcher.enqueue(() => turn.addPart(NoticePart.localized(this.#context, "warning",
             (s) => ({ title: s.notAttached(title), message }))));
         }
@@ -1715,7 +1718,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
       } else if (error instanceof FadenstackSignInRequiredError) {
         this.#batcher.enqueue(() => {
           this.#signInRequired = true;
-          turn.fail(error.message, errorForReport(error));
+          turn.fail(failureText(this.strings, error), errorForReport(error));
           this.notify();
         });
       } else {
@@ -1799,7 +1802,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     try {
       this.#afterSend(message);
     } catch (error) {
-      this.#error = error instanceof Error ? error.message : String(error);
+      this.#error = failureText(this.strings, error);
     }
   }
 

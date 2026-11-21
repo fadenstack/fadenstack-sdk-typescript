@@ -140,6 +140,24 @@ describe("ConnectionWizard (Vue): the step's texts", () => {
     expect(draw(de.vm).text()).not.toContain(germanStrings.wizardOwnBindingVersion);
   });
 
+  it("shows the time-stamp line under the data-flow line only when the app time-stamps (A: DigiCert, B: another host)", async () => {
+    const lineFor = async (extra: Partial<typeof DEFAULT_OPTIONS>) => {
+      const h = new Harness(englishStrings, { ...DEFAULT_OPTIONS, ...extra });
+      harnesses.push(h);
+      await h.start();
+      await h.press("chooseOwnAi");
+      return { h, w: draw(h.vm) };
+    };
+    const next = (w: VueWrapper) => w.findAll("p").find((p) => p.text() === englishStrings.wizardOwnDataFlow)!.element.nextElementSibling?.textContent;
+    const a = await lineFor({ timestampAuthority: "http://timestamp.digicert.com" });
+    expect(next(a.w)).toBe(englishStrings.wizardOwnTimestamp);
+    const b = await lineFor({ timestampAuthority: "https://tsa.example.test/tsr?x=1" });
+    expect(next(b.w)).toBe(englishStrings.wizardOwnTimestampOther("tsa.example.test"));
+    const none = await lineFor({});
+    expect(none.h.vm.ownTimestampText).toBeUndefined();
+    expect(next(none.w)).toBe(englishStrings.wizardOwnProviderTerms);
+  });
+
   it("shows Read the full terms only with a listener, and emits open-terms", async () => {
     const { vm } = await at(WizardStep.OwnAccept);
     expect(hasButton(draw(vm), englishStrings.wizardOwnFullTerms)).toBe(false);

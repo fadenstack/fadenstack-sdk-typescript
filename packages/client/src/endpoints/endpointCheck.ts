@@ -442,7 +442,8 @@ function stopOf(e: unknown, problems: EndpointProblem[]): { reachable: boolean; 
 }
 
 const mentions = (e: FadenstackApiError, word: string): boolean =>
-  e.message.toLowerCase().includes(word) || (e.code?.toLowerCase().includes(word) ?? false);
+  // The endpoint's own words too: they are no longer in the message (sdk 0.3.1-rc.4), and only this check reads them.
+  e.message.toLowerCase().includes(word) || (e.endpointMessage?.toLowerCase().includes(word) ?? false) || (e.code?.toLowerCase().includes(word) ?? false);
 
 const withSignal = (options: ChatOptions, signal: AbortSignal | undefined): ChatOptions => (signal ? { ...options, signal } : options);
 

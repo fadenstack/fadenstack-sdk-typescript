@@ -19,7 +19,7 @@ export function agUiJson(event: AgUiEvent): string {
 }
 
 // Governance words the SDK keeps for itself (the gateway round it sends back as history, the approval it turns into a card).
-const PASSED_THROUGH = new Set(["faden.citations", "faden.pii", "faden.attachment_left_out", "faden.provenance"]);
+const PASSED_THROUGH = new Set(["faden.citations", "faden.pii", "faden.pii_pictures_unchecked", "faden.attachment_left_out", "faden.provenance"]);
 
 /**
  * An adapter from the agent's own event stream to AG-UI events, so a third-party AG-UI client can render a Fadenstack

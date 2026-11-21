@@ -1,7 +1,7 @@
 import { RECEIPT_EVENT, eventKind, type FadenstackEvent } from "@fadenstack/client";
 
 import { CitationsPart, NoticePart, type Citation, type PartContext } from "./parts.js";
-import type { UiStrings } from "./strings.js";
+import { picturesUnchecked, type UiStrings } from "./strings.js";
 import type { TurnViewModel } from "./turn.js";
 
 /**
@@ -59,6 +59,25 @@ function piiLabel(s: UiStrings, type: string): string {
   const key = type.toUpperCase();
   return Object.prototype.hasOwnProperty.call(s.piiTypes, key) ? s.piiTypes[key]! : type.replace(/_/g, " ").toLowerCase();
 }
+
+const picturesNoted = new WeakSet<TurnViewModel>();
+
+/**
+ * `faden.pii_pictures_unchecked` (core 0.7.2): the personal-data check ran, and the request's pictures went to the model unchecked. One
+ * line in the panel's language (compliance's text of 21 Nov), never the gateway's English: the owner's "show that this is a limitation".
+ * Once per answer. .NET: `PicturesUncheckedRenderer`.
+ */
+export const picturesUncheckedRenderer: AgentEventRenderer = {
+  render(event, turn, context) {
+    if (eventKind(event) !== "faden.pii_pictures_unchecked") return false;
+    const given = obj(event.value)?.["count"];
+    const count = typeof given === "number" && Number.isInteger(given) ? given : 1;
+    if (count < 1 || picturesNoted.has(turn)) return true;
+    picturesNoted.add(turn);
+    turn.addPart(NoticePart.localized(context, "info", (s) => ({ title: s.piiTitle, message: picturesUnchecked(s, count) })));
+    return true;
+  },
+};
 
 const unmarkedShown = new WeakSet<TurnViewModel>();
 

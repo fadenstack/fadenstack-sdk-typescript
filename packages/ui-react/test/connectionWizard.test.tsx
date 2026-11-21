@@ -112,6 +112,28 @@ describe("ConnectionWizard: the step's texts", () => {
     expect(screen.queryByText(germanStrings.wizardOwnBindingVersion)).toBeNull();
   });
 
+  it("shows the time-stamp line under the data-flow line only when the app time-stamps (A: DigiCert, B: another host)", async () => {
+    const lineFor = async (extra: Partial<typeof DEFAULT_OPTIONS>) => {
+      const h = new Harness(englishStrings, { ...DEFAULT_OPTIONS, ...extra });
+      harnesses.push(h);
+      await h.start();
+      await h.press("chooseOwnAi");
+      draw(h.vm);
+      return h.vm.ownTimestampText;
+    };
+    const flow = () => screen.getByText(englishStrings.wizardOwnDataFlow);
+    const a = await lineFor({ timestampAuthority: "http://timestamp.digicert.com" });
+    expect(a).toBe(englishStrings.wizardOwnTimestamp);
+    expect(flow().nextElementSibling?.textContent).toBe(englishStrings.wizardOwnTimestamp);
+    cleanup();
+    const b = await lineFor({ timestampAuthority: "https://tsa.example.test/tsr?x=1" });
+    expect(b).toBe(englishStrings.wizardOwnTimestampOther("tsa.example.test"));
+    expect(flow().nextElementSibling?.textContent).toBe(b);
+    cleanup();
+    expect(await lineFor({})).toBeUndefined();
+    expect(flow().nextElementSibling?.textContent).toBe(englishStrings.wizardOwnProviderTerms);
+  });
+
   it("hides the search consent when the computer cannot be searched, and Read the full terms without a handler", async () => {
     const h = new Harness(englishStrings, { ...DEFAULT_OPTIONS, canSearchThisComputer: false });
     harnesses.push(h);

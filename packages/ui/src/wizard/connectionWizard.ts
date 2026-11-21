@@ -144,6 +144,8 @@ type Steps = "done" | "stopped" | "stale";
 const sameText = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 /** An address without its query, fragment or closing slash, for comparing a typed address with the policy's. */
 const placeOfUrl = (url: URL): string => `${url.origin}${url.pathname}`.replace(/\/+$/, "").toLowerCase();
+const DIGICERT_DOMAIN = "digicert.com";
+
 const isThenable = <T>(value: T | Promise<T>): value is Promise<T> => typeof (value as { then?: unknown } | null)?.then === "function";
 /** An aborted or timed out request: the same as no answer. */
 const isNoAnswer = (e: unknown): boolean => e instanceof FadenstackUnreachableError || isAbortError(e) || (e instanceof Error && e.name === "TimeoutError");
@@ -433,6 +435,20 @@ export class ConnectionWizardViewModel extends Observable {
     if (value === this.#searchConsent) return;
     this.#searchConsent = value;
     this.notify();
+  }
+
+  /**
+   * The time-stamp line under the data-flow line of the own-AI terms: only when the app time-stamps (`WizardOptions.timestampAuthority`).
+   * DigiCert's authority gets the general text, another one the text with its host name (never the address with a path or query).
+   */
+  get ownTimestampText(): string | undefined {
+    const given = this.#options.timestampAuthority;
+    if (given === undefined || given === null || given === "") return undefined;
+    let host = "";
+    try { host = (given instanceof URL ? given : new URL(String(given))).hostname.toLowerCase(); } catch { /* not an address: nothing can be sent to it */ }
+    if (host === "") return undefined;
+    if (host === DIGICERT_DOMAIN || host.endsWith(`.${DIGICERT_DOMAIN}`)) return this.#strings.wizardOwnTimestamp;
+    return this.#strings.wizardOwnTimestampOther(host);
   }
 
   get canSearchThisComputer(): boolean {

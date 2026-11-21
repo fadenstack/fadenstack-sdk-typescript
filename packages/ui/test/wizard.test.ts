@@ -1175,6 +1175,22 @@ describe("wizard: §3 path B", () => {
     expect(rig.store.acceptances).toEqual([]);
   });
 
+  it("OwnAccept says the app time-stamps only when it names an authority, with the host only for another one than DigiCert's", async () => {
+    const lineOf = async (authority?: string | URL | null) => {
+      const rig = make(made(authority === undefined ? {} : { timestampAuthority: authority }));
+      await rig.start();
+      await rig.press("chooseOwnAi");
+      return rig.vm.ownTimestampText;
+    };
+    expect(await lineOf()).toBeUndefined(); // an app that gave nothing (the Nextcloud app): no line
+    expect(await lineOf(null)).toBeUndefined();
+    expect(await lineOf("http://timestamp.digicert.com")).toBe(germanStrings.wizardOwnTimestamp);
+    expect(await lineOf(new URL("http://timestamp.digicert.com"))).toBe(germanStrings.wizardOwnTimestamp);
+    expect(await lineOf("https://tsa.example.test:8443/path/to/tsr?key=secret")).toBe(germanStrings.wizardOwnTimestampOther("tsa.example.test"));
+    expect(germanStrings.wizardOwnTimestampOther("tsa.example.test")).not.toContain("secret");
+    expect(await lineOf("not an address")).toBeUndefined(); // nothing can be sent to it, so nothing to say
+  });
+
   it("OwnAccept goes to OwnPick, keeps the acceptance record and never searches without consent", async () => {
     const rig = make(made({ termsVersion: "2026-11-14" }));
     await rig.start();

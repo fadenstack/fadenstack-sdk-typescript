@@ -1,5 +1,18 @@
 /** Something went wrong reaching Fadenstack, or the server refused the request. */
 export class FadenstackError extends Error {
+  /**
+   * The error came from the person's own AI endpoint (standalone mode), not from a Fadenstack server (sdk 0.3.1-rc.4). Its `message` is
+   * then the SDK's own sentence with the status and a checked code only. Set by the SDK. .NET: `FromEndpoint`.
+   */
+  fromEndpoint = false;
+  /**
+   * What the endpoint itself said about the error (cut to 300 characters, control characters removed), or undefined. It can echo what
+   * was sent -- the model's raw arguments, what the person wrote (Ollama's `error parsing tool call: raw='…'`) -- so it is kept out of
+   * `message`, the SDK never logs or shows it, and a host that logs it decides that itself (OWASP ASVS 5.0 V16.2, V16.5.1). Set by the
+   * SDK. .NET: `EndpointMessage`.
+   */
+  endpointMessage: string | undefined = undefined;
+
   constructor(message: string, options?: { cause?: unknown }) {
     super(message, options);
     this.name = new.target.name;
@@ -68,10 +81,20 @@ export const ErrorCodes = Object.freeze({
   pictureMissing: "picture_missing",
   /** 400 (core 0.7.1 rc23): an `image_embeds` or `audio_embeds` part. .NET: `ErrorCodes.EmbedsNotAllowed`. */
   embedsNotAllowed: "embeds_not_allowed",
+  /**
+   * 403 (core 0.7.2): with personal-data checks on, the organisation refuses pictures, which are not checked (an administrator's
+   * setting); nothing was sent. .NET: `ErrorCodes.PiiPicturesRefused`.
+   */
+  piiPicturesRefused: "pii_pictures_refused",
+  /** 400 (core 0.7.2, and OpenAI's own code): the request is longer than the model's context. .NET: `ErrorCodes.ContextLengthExceeded`. */
+  contextLengthExceeded: "context_length_exceeded",
 } as const);
 
-/** Why the gateway refused a picture: `type` (`picture_type_not_allowed`), `missing` (`picture_missing`), `embeds` (`embeds_not_allowed`). */
-export type PictureRefusal = "type" | "missing" | "embeds";
+/**
+ * Why the gateway refused a picture: `type` (`picture_type_not_allowed`), `missing` (`picture_missing`), `embeds` (`embeds_not_allowed`),
+ * `notChecked` (`pii_pictures_refused`, a 403 of core 0.7.2: the organisation does not send pictures unchecked for personal data).
+ */
+export type PictureRefusal = "type" | "missing" | "embeds" | "notChecked";
 
 /**
  * Whether `error` (or an error it was caused by) is the gateway's refusal of a picture part (a 400 with one of the three picture
@@ -79,6 +102,7 @@ export type PictureRefusal = "type" | "missing" | "embeds";
  */
 export function pictureRefusalOf(error: unknown): PictureRefusal | undefined {
   for (let e: unknown = error, depth = 0; e instanceof Error && depth < 8; e = e.cause, depth++) {
+    if (e instanceof FadenstackApiError && e.status === 403 && e.code === ErrorCodes.piiPicturesRefused) return "notChecked";
     if (!(e instanceof FadenstackApiError) || e.status !== 400) continue;
     if (e.code === ErrorCodes.pictureTypeNotAllowed) return "type";
     if (e.code === ErrorCodes.pictureMissing) return "missing";
