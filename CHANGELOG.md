@@ -77,6 +77,10 @@ Fields added or changed since 0.3.0; no field is removed. A row marked Yes goes 
 - A governed server that names both tenant and user `standalone` no longer gets the stores of the person's own AI (`...:standalone:standalone`: chats, keys, skills, `localStorage` entries), and can no longer make "Remove my data" delete them. That person's stores are now `...:standalone:governed:standalone`; the standalone stores do not move, and no other person's stores change. OWASP ASVS 5.0 V8 (data protection: separation of one person's data from another's).
 - The client logs a request's route as a template, as the .NET SDK does (`@fadenstack/client`, the `Route` field of `Request` and `RequestFailed`): every segment that is not a plain lower-case word shows as `{id}`, so `/v1/sessions/{id}/messages`. Before, it logged the whole path, so ids, file names and a key that some proxies keep in an endpoint's base path reached the host's logger, and with 0.3.1 the browser log and "Report a problem"'s "Copy details". OWASP ASVS 5.0 V16 (no sensitive data in logs).
 
+### Known issues
+
+- **One corner where two governed people share stores** (since 0.3.0; fixed with .NET's folder names after 8 December 2026). The stores are named with the tenant and the user id escaped one-to-one, so ids that differ in case or characters never share them. Only a server whose tenant is `standalone` and that names one user literally `governed:standalone` and another `standalone` gives the two the same stores in one browser profile: each sees the other's chats and choices there, and "Remove my data" takes both. Core's own ids are UUIDs.
+
 ## [0.3.0] - 2026-11-18
 
 ### Data fields
