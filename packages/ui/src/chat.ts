@@ -2,7 +2,7 @@ import type {
   AgentEvent, ChatSession, FadenstackAgent, HostCommandResult, MarkedCopy, MessageAttachment, ReasoningLevel, TranscriptEntry,
 } from "@fadenstack/agents";
 import { checkPicture, isPicture, isSupportEmail } from "@fadenstack/agents";
-import { EndpointCheck, EndpointPlace, FadenstackSignInRequiredError, SDK_VERSION, TOOL_MODES, isAbortError, narrowestMode, type PictureRefusal, type SkillOption, type ToolMode } from "@fadenstack/client";
+import { EndpointCheck, EndpointPlace, FadenstackSignInRequiredError, SDK_VERSION, TOOL_MODES, isAbortError, narrowestMode, pictureRefusalOf, type PictureRefusal, type SkillOption, type ToolMode } from "@fadenstack/client";
 import { failureText, hostErrorText } from "./failureText.js";
 
 import { aboutView, footerLink, helpLink, refSource, sdkName, serverAddress, type AboutView, type PanelLink } from "./about.js";
@@ -1117,7 +1117,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     } catch (error) {
       if (turn) {
         const active = turn;
-        this.#batcher.enqueue(() => this.#choseToStop(stop.signal, error) ? active.stop() : active.fail(this.#errorText(error), errorForReport(error)));
+        this.#batcher.enqueue(() => this.#choseToStop(stop.signal, error) ? active.stop() : active.fail(this.#errorText(error), errorForReport(error), refusedByRule(error)));
       } else if (!stop.signal.aborted) this.#error = hostErrorText(this.strings, error); // no turn yet: the host's beforeCommand threw
       if (error instanceof FadenstackSignInRequiredError) this.#signInRequired = true;
     } finally {
@@ -1533,6 +1533,29 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     this.notify();
   }
 
+  /** @internal The forced profile re-read a refused picture started (`attachPicture`); done when there is none. Tests await it. */
+  pictureSupportCheck: Promise<void> = Promise.resolve();
+
+  #picturesRereadAt = Number.NEGATIVE_INFINITY;
+
+  /**
+   * A picture met a profile that does not say the model sees pictures: the agent reads its profile again now, at most every 30 seconds (the
+   * App Session, 21 Nov: a panel started during a gateway restart kept "does not see pictures"). When it now does, the message goes and the
+   * person can add the picture again. Never for an agent that is off; a failed read keeps the profile held. .NET: `RereadForPicturesAsync`.
+   */
+  async #rereadForPictures(): Promise<void> {
+    const now = Date.now();
+    if (!this.#agent.isStarted || this.#agent.turnedOff || now - this.#picturesRereadAt < 30_000) return;
+    this.#picturesRereadAt = now;
+    try {
+      await this.#agent.checkAgain(); // reads the profile again now, whatever its age
+    } catch {
+      return;
+    }
+    if (this.canAttachPictures && this.#error === this.strings.picturesNotSeen) this.#error = undefined;
+    this.notify();
+  }
+
   /**
    * A picture for the next message, as a chip. Only for a model that sees pictures: otherwise nothing is added,
    * `error` says why, and it returns false.
@@ -1541,6 +1564,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     if (!this.canAttachPictures) {
       this.#error = this.strings.picturesNotSeen;
       this.notify();
+      this.pictureSupportCheck = this.#rereadForPictures();
       return false;
     }
     // The data's first bytes decide whether it is a picture the gateway takes, and which type it is: not what the URL claims. Nothing is
@@ -1722,7 +1746,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
           this.notify();
         });
       } else {
-        this.#batcher.enqueue(() => turn.fail(this.#errorText(error), errorForReport(error)));
+        this.#batcher.enqueue(() => turn.fail(this.#errorText(error), errorForReport(error), refusedByRule(error)));
       }
     }
   }
@@ -1927,4 +1951,12 @@ function abortError(): Error {
   const error = new Error("Stopped.");
   error.name = "AbortError";
   return error;
+}
+
+/**
+ * The organisation's rule refused what was sent, not a fault (sdk 0.3.1; the App Session's picture rows, 21 Nov): a 403 `pii_pictures_refused`
+ * today. The turn then says "Not sent" without "Report a problem" and "Try again" (`TurnViewModel.isRefused`). .NET: `RefusedByRule`.
+ */
+export function refusedByRule(error: unknown): boolean {
+  return pictureRefusalOf(error) === "notChecked";
 }

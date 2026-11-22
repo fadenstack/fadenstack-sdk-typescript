@@ -61,6 +61,7 @@ export class TurnViewModel extends Observable {
   #state: TurnState;
   #outcome: ChatOutcome | undefined;
   #error: string | undefined;
+  #refused = false;
   #errorReport: ReportedError | undefined;
   #tokens: number | undefined;
   #durationText = "";
@@ -115,7 +116,7 @@ export class TurnViewModel extends Observable {
       case "stopped":
         return s.stopped;
       case "failed":
-        return s.failed;
+        return this.errorTitle;
       default:
         return "";
     }
@@ -134,7 +135,7 @@ export class TurnViewModel extends Observable {
 
   /** The turn failed and the chat can open "Report a problem" for it: the link next to the error. */
   get canReportProblem(): boolean {
-    return this.#state === "failed" && this.#host?.openReportProblem !== undefined;
+    return this.#state === "failed" && !this.#refused && this.#host?.openReportProblem !== undefined;
   }
 
   /** Opens "Report a problem" with this turn's error code (and request id, where the error has one) added. Nothing of the turn's text goes with it. */
@@ -157,8 +158,21 @@ export class TurnViewModel extends Observable {
 
   /** A failed or stopped turn, or one whose answer came back empty, can be sent again. */
   get canRetry(): boolean {
-    return this.#host !== undefined
+    return this.#host !== undefined && !this.#refused
       && (this.#state === "failed" || this.#state === "stopped" || (this.#state === "completed" && this.#unanswered));
+  }
+
+  /**
+   * The organisation's rule refused what was sent (sdk 0.3.1; a 403 such as `pii_pictures_refused`): the turn says "Not sent" with the
+   * server's reason, and offers neither "Report a problem" nor "Try again" (the same message would be refused again). .NET: `IsRefused`.
+   */
+  get isRefused(): boolean {
+    return this.#refused;
+  }
+
+  /** The heading of a failed turn: "Something went wrong", or "Not sent" for a refusal by the organisation's rule. .NET: `ErrorTitle`. */
+  get errorTitle(): string {
+    return this.#refused ? this.#context.strings.notSent : this.#context.strings.failed;
   }
 
   /** Explicit commands have no prompt to edit or resend. */
@@ -325,7 +339,8 @@ export class TurnViewModel extends Observable {
   }
 
   /** @internal */
-  fail(message: string, report?: ReportedError): void {
+  fail(message: string, report?: ReportedError, refused = false): void {
+    this.#refused = refused;
     this.#error = message;
     this.#errorReport = report;
     this.#finish("failed");

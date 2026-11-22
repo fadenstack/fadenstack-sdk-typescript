@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { FadenstackClient, loginWithPassword } from "@fadenstack/client";
-import { FadenstackAgent, MemorySessionStore, defineTool } from "@fadenstack/agents";
+import { FadenstackApiError, FadenstackClient, loginWithPassword } from "@fadenstack/client";
+import { FadenstackAgent, MemorySessionStore, StageOrder, defineTool } from "@fadenstack/agents";
 import {
   AgentChatViewModel,
   ApprovalBroker,
@@ -200,6 +200,51 @@ describe("pictures", () => {
     expect(vm.attachPicture({ dataUrl: PICTURE })).toBe(false);
     expect(vm.attachments).toEqual([]);
     expect(vm.error).toBe("This agent's model does not see pictures.");
+  });
+
+  it("read the profile again when a picture meets a model that does not see them, and are then taken", async () => {
+    // The App Session, 21 Nov: Chrome's panel, started during a gateway restart, kept "does not see pictures" for the whole chat.
+    const { chat: vm, gateway } = await chat({ vision: false });
+    gateway.updateAgent("page", { vision: true }); // the server knows its model again
+    expect(vm.attachPicture({ dataUrl: PICTURE })).toBe(false);
+    expect(vm.error).toBe("This agent's model does not see pictures.");
+    await vm.pictureSupportCheck;
+    expect(vm.canAttachPictures).toBe(true);
+    expect(vm.error).toBeUndefined();
+    expect(vm.attachPicture({ dataUrl: PICTURE })).toBe(true);
+  });
+
+  it("ask the server at most every 30 seconds", async () => {
+    const { chat: vm, gateway } = await chat({ vision: false });
+    const reads = () => gateway.requests.filter((r) => r.path.endsWith("/profile")).length;
+    const before = reads();
+    vm.attachPicture({ dataUrl: PICTURE });
+    await vm.pictureSupportCheck;
+    vm.attachPicture({ dataUrl: PICTURE });
+    await vm.pictureSupportCheck;
+    expect(reads()).toBe(before + 1);
+    expect(vm.error).toBe("This agent's model does not see pictures.");
+  });
+
+  it("refused by the organisation's rule say Not sent, without Report a problem or Try again", async () => {
+    // The App Session's picture rows on .22 (21 Nov): the refusal showed under "Something went wrong" with "Report a problem".
+    const gateway = new FakeGateway({ agents: [{ slug: "page", name: "Page assistant", vision: true }] });
+    const { client, tokens } = FadenstackClient.forAgent({ serverUrl: gateway.serverUrl, agent: "page", fetch: gateway.fetch });
+    await tokens.signIn(await loginWithPassword({ apiUrl: gateway.serverUrl, email: "user@example.com", password: "secret", fetch: gateway.fetch }));
+    const approvals = new ApprovalBroker();
+    const refusing = { stream: () => { throw new FadenstackApiError(403, "Pictures are not checked for personal data, and your organisation does not send them "
+      + "unchecked. Remove the picture and send again.", { code: "pii_pictures_refused" }); } };
+    const built = FadenstackAgent.createBuilder().useClient(client).useSessionStore(new MemorySessionStore()).useApprovals(approvals)
+      .addChatStage(StageOrder.custom, () => refusing).build();
+    const vm = new AgentChatViewModel(built, approvals, { ...testServices(), scheduler: immediateScheduler, locale: "en-GB" });
+    await vm.initialize();
+    vm.attachPicture({ dataUrl: PICTURE });
+    await vm.send("What does this say?");
+    const turn = vm.turns[0]!;
+    expect(turn.state).toBe("failed");
+    expect([turn.isRefused, turn.statusText, turn.errorTitle]).toEqual([true, "Not sent", "Not sent"]);
+    expect(turn.canReportProblem).toBe(false);
+    expect(turn.canRetry).toBe(false);
   });
 
   it("are refused by a server that does not say whether its model sees them", async () => {
