@@ -57,6 +57,7 @@ import { isChangingToolSource, type AgentContext, type ToolServiceCall, type Too
 import type { AnswerCopy, AnswerCopyMarker, MarkedCopy } from "./answerCopy.js";
 import { AgentLog } from "./log.js";
 import { buildDevice, describeDeviceOs } from "./device.js";
+import { isBlank } from "./contextBuilder.js";
 import { READ_RESULT_NAME, readResultTool } from "./readResult.js";
 import { isCoreToolSource, isReservedToolName, settleHostTools, toDefinition, type AgentTool, type ToolOutput } from "./tools.js";
 import { newId, type SessionInfo } from "./transcript.js";
@@ -730,7 +731,7 @@ export class FadenstackAgent implements AgentSwitch {
     this.#sourceTools = fromSources;
     this.#tools = this.#compose(hosts, fromSources, (profile.contextLength ?? 0) > 0);
     this.#settleStores(profile.principal);
-    await this.#recordApp(profile.principal);
+    await this.#recordApp(profile.principal, profile.name);
     this.#reasoningChoices = ReasoningChoices.fromUi(profile.ui);
     this.#reasoningPick = await this.#picks?.get(this.slug).catch(() => undefined);
     this.#retentionPick = await this.#retentionStore?.get().catch(() => undefined);
@@ -1218,7 +1219,7 @@ export class FadenstackAgent implements AgentSwitch {
   #identityContext(): IdentityContext {
     const principal = this.profile.principal;
     return { factory: globalThis.indexedDB, current: principal ? { tenantId: principal.tenantId, userId: principal.userId } : undefined,
-      currentServer: cleanServerUrl(this.#signInServer()), thisApp: this.appName, thisAgent: this.slug, displayNames: this.appDisplayNames,
+      currentServer: cleanServerUrl(this.#signInServer()), thisApp: this.appName, thisAgent: this.slug, displayNames: this.#recordedDisplayNames(),
       storage: pageLocalStorage() };
   }
 
@@ -1238,10 +1239,24 @@ export class FadenstackAgent implements AgentSwitch {
     return cleanDisplayNames(this.app?.displayNames);
   }
 
+  /**
+   * The names "Remove my data" shows for this app here and in other apps: the app's own (`appDisplayNames`), else the agent's name from its
+   * profile in every language, so a panel never names an app by its raw id when the agent has a name (the App Session's Office pane, 22 Nov).
+   * Undefined when neither has one; the id is the last fallback. .NET: `RecordedDisplayNames`.
+   */
+  #recordedDisplayNames(name: string | undefined = this.#profile?.name): AppDisplayNames | undefined {
+    const own = this.appDisplayNames;
+    if (own) return own;
+    // Only an app that does not describe itself (named by its agent's id): a described one keeps its own name.
+    if (this.appName !== this.slug || !name || isBlank(name) || name === this.slug) return undefined;
+    return cleanDisplayNames({ en: name, de: name, fr: name, es: name, "zh-Hans": name });
+  }
+
   async #myDataApps(): Promise<MyDataApp[]> {
-    if (!this.profile.principal) return [{ name: this.appName, ...(this.appDisplayNames ? { displayNames: this.appDisplayNames } : {}), agents: [this.slug], isThisApp: true, recorded: false }];
+    const names = this.#recordedDisplayNames();
+    if (!this.profile.principal) return [{ name: this.appName, ...(names ? { displayNames: names } : {}), agents: [this.slug], isThisApp: true, recorded: false }];
     const records = await this.#appRecords?.list().catch(() => []) ?? [];
-    return listMyDataApps(records, await this.#agentsWithData(), this.appName, this.slug, this.appDisplayNames);
+    return listMyDataApps(records, await this.#agentsWithData(), this.appName, this.slug, names);
   }
 
   async #myDataPlan(): Promise<MyDataPlan> {
@@ -1268,11 +1283,11 @@ export class FadenstackAgent implements AgentSwitch {
   }
 
   /** Records that this app runs this agent for the person (names and times). Never fails the start: an app without a record is inferred from its data, which keeps the shared data (the safe side). */
-  async #recordApp(principal: AgentPrincipal | undefined): Promise<void> {
+  async #recordApp(principal: AgentPrincipal | undefined, agentName: string | undefined): Promise<void> {
     if (!principal || (this.settings.sessions && this.settings.approvalStore)) return;
     try {
       // The server too (where its sign-in is kept), so another identity's "Remove my data" can name this one and forget that sign-in (0.3.1); none for the own AI.
-      await this.#appRecords?.record(this.appName, this.slug, new Date(this.clock()).toISOString(), this.appDisplayNames, this.#signInServer());
+      await this.#appRecords?.record(this.appName, this.slug, new Date(this.clock()).toISOString(), this.#recordedDisplayNames(agentName), this.#signInServer());
     } catch {
       // inferred from its data instead
     }

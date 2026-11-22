@@ -355,6 +355,19 @@ describe("my data per app", () => {
     expect((await a.myDataApps())[0]).toMatchObject({ name: AGENT_A, isThisApp: true, recorded: true });
   });
 
+  it("an app that is not described shows its agent's name, not its id, here and in the other apps' lists", async () => {
+    // The App Session's Office pane (22 Nov): "Remove my data" named the other apps "desktop-assistant", "console-assistant".
+    const gw = new FakeGateway({ users, principal: true, model: () => ({ text: "Done." }), agents: [{ slug: AGENT_A, name: "Desktop assistant" }, { slug: AGENT_B }] });
+    const a = await app(gw, AGENT_A, undefined);
+    await a.start();
+    const names = { en: "Desktop assistant", de: "Desktop assistant", fr: "Desktop assistant", es: "Desktop assistant", "zh-Hans": "Desktop assistant" };
+    expect((await a.myDataApps())[0]).toMatchObject({ name: AGENT_A, displayNames: names });
+    const [record] = await rows(db("fadenstack-apps"), "apps");
+    expect(record).toMatchObject({ app: AGENT_A, displayNames: names }); // so another app's panel shows it too
+    const b = await app(gw, AGENT_B, APP_B);
+    expect((await b.myDataApps()).find((x) => x.name === AGENT_A)).toMatchObject({ displayNames: names });
+  });
+
   it("from a gateway that names no user, this app's removal takes this agent's data and leaves the shared databases and the other agent", async () => {
     const gw = new FakeGateway({ users, principal: false, model: () => ({ text: "Done." }), agents: [{ slug: AGENT_A }, { slug: AGENT_B }] });
     const a = await app(gw, AGENT_A, APP_A);
