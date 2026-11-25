@@ -55,7 +55,7 @@ describe("whose skills these are", () => {
     await agent.dispose();
   });
 
-  it("governed with local skills off: the module still knows the person, and offers the model no skills", async () => {
+  it("governed with local skills off: the module still knows the person, and offers the model none of their skills", async () => {
     const factory = new IDBFactory();
     const module = skillsModule({ indexedDB: factory, bundled: [BUNDLED_SLIDE_DESIGN] });
     const agent = await governedAs({ localSkills: { mode: "disable" } }, module);
@@ -66,7 +66,7 @@ describe("whose skills these are", () => {
     await (await agent.startSession()).send("Hi");
 
     expect(module.instructions).toBeUndefined();
-    expect(module.skillNames).toEqual([]);
+    expect(module.skillNames).toEqual([BUNDLED_SLIDE_DESIGN.name]); // built-in skills have their own switch (0.3.1); none of the person's
     await agent.dispose();
   });
 

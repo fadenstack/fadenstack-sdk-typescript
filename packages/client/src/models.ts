@@ -65,6 +65,12 @@ export interface AgentProfile {
    * allowed them. Absent from a server that does not say (read as `disable`). .NET: `AgentProfile.LocalSkills`.
    */
   localSkills?: { mode: string; developerMode: boolean };
+  /**
+   * Whether the agent may use the skills its app ships with (`builtin_skills`, sdk 0.3.1; the owner's decision O-6): `allow`, or
+   * absent (a server that does not say), means on; `disable` or anything else means off. The agent sets it to `disable` where the
+   * machine policy forbids built-in skills. .NET: `AgentProfile.BuiltinSkills`.
+   */
+  builtinSkills?: { mode: string };
   toolModes: ToolModeSettings;
   /** Absent on pre-0.7 servers. Never infer grants from the feature name alone. */
   approvals?: ApprovalSettings;
@@ -238,6 +244,7 @@ export function toAgentProfile(json: unknown): AgentProfile {
       plainHttp: localMcp["plain_http"] === "allow" ? "allow" : "deny" },
     ...(p["local_skills"] !== undefined ? { localSkills: { mode: str(obj(p["local_skills"])["mode"]) ?? "disable",
       developerMode: obj(p["local_skills"])["developer_mode"] === true } } : {}),
+    ...(p["builtin_skills"] !== undefined ? { builtinSkills: { mode: str(obj(p["builtin_skills"])["mode"]) ?? "allow" } } : {}),
     toolModes: {
       // Never Bypass (sdk/38 D2): a default the server names as Bypass is Ask.
       default: ((d) => (d && d !== "bypass" ? d : "ask"))(parseToolMode(str(modes["default"]))),

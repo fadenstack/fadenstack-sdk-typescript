@@ -1,8 +1,8 @@
 # Machine policy
 
 An organisation that manages its computers can set, for every app built on the SDK, whether its agents may use the
-person's own model, which endpoints, and whether local MCP servers, local skills, web search and plain http in the local
-network are allowed. The app reads the policy from its managed location; the SDK enforces it. A browser has no policy
+person's own model, which endpoints, and whether local MCP servers, local skills, the app's built-in skills, web search
+and plain http in the local network are allowed. The app reads the policy from its managed location; the SDK enforces it. A browser has no policy
 file: a Chrome extension hands `chrome.storage.managed`'s object to the SDK.
 
 ```ts
@@ -29,6 +29,7 @@ const agent = FadenstackAgent.createBuilder()
 | `mcp` | `allowed`, `forbidden`, or a list of allowed local MCP sources | like `standalone` |
 | `skills` | `allowed`, `forbidden`, or a list of allowed skill folders | like `standalone` |
 | `webSearch` | `allowed`, `forbidden` | like `standalone` |
+| `builtinSkills` | `allowed`, `forbidden`: the skills the app ships with (0.3.1). `forbidden` keeps them out of every turn, with a server and on the person's own AI, and sets the profile's `builtin_skills.mode` to `disable`; the person's switch per skill still counts. Anything else is `forbidden`. See [Skills](skills.md#where-skills-come-from-and-who-decides). | `allowed`, also with `server` |
 | `contentLogging` | `allowed`, `forbidden`: whether an app can switch prompts and answers into its logs, even for a time. `forbidden` makes `agent.startContentLogging` throw `ContentLoggingError` and hides the control; anything else is `forbidden` | `allowed` |
 | `chatRetention` | An object that fixes how long a standalone agent keeps old chats: `{ "autoDelete": true, "maxAgeDays": 30, "maxSessions": 100 }`. `autoDelete` is true or false (default true), `maxAgeDays` a whole number from 1 to 3650 (default 90), `maxSessions` from 1 to 10000 (default 50). The person sees the values in their settings and cannot change them. A governed agent ignores it: the server decides. | the person chooses |
 | `auditRetentionDays` | A whole number from 30 to 3650: how many days entries of the person's [record of tool calls](audit-log.md#keeping-and-removing-it) are kept, in governed and standalone mode. A value out of bounds, or not a whole number, is reported in `policy.warnings` and the default applies. It is `policy.auditRetentionDays` (undefined when the key is absent) and `agent.auditRetentionDays` says the number in force. | 180 |
@@ -38,7 +39,7 @@ const agent = FadenstackAgent.createBuilder()
 ## Rules
 
 - **Fail closed.** An unknown key is ignored and reported in `policy.warnings`; an unknown value narrows to `forbidden`; a
-  policy that is not an object forbids standalone, local MCP, local skills, web search and plain http, and turns
+  policy that is not an object forbids standalone, local MCP, local skills, built-in skills, web search and plain http, and turns
   time-stamps off. A warning names the key, never the value. `MachinePolicy.fromJson` throws a `SyntaxError` for text that
   is not JSON: forbid in that case too.
 - **A source that fails:** where the app cannot read its managed location at all (`chrome.storage.managed.get()` throws or

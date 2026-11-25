@@ -262,7 +262,8 @@ describe("the pre-selection", () => {
 
   it("leaves the instructions of an agent with a server to the module alone, and adds nothing the policy does not allow", async () => {
     const module = skillsModule({ bundled: [slideDesign()], store: false });
-    const { gateway, agent } = await governed({ localSkills: { mode: "disable" } }, module, undefined, (b) => b.useMachinePolicy(MachinePolicy.none));
+    const { gateway, agent } = await governed({ localSkills: { mode: "disable" }, builtinSkills: { mode: "disable" } }, module, undefined,
+      (b) => b.useMachinePolicy(MachinePolicy.none));
 
     await (await agent.startSession()).send("A pitch deck, please");
 

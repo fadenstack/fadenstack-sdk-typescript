@@ -405,6 +405,7 @@ export class FadenstackAgent implements AgentSwitch {
       // plainHttp: this computer's policy forbids plain http, so the local network is off whatever the profile says (sdk/51 F05)
       localMcp: policy.plainHttp === PolicyAccess.Allowed ? localMcp : { ...localMcp, plainHttp: "deny" },
       ...(policy.skills.allowsAny ? {} : { localSkills: off }),
+      ...(policy.builtinSkills === PolicyAccess.Allowed ? {} : { builtinSkills: { mode: "disable" } }),
     };
   }
 

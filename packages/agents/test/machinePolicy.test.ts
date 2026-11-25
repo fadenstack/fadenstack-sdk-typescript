@@ -40,7 +40,7 @@ describe("reading", () => {
     const policy = MachinePolicy.fromJson(`
       {"server":"https://ai.example.test","standalone":"allowed","endpoints":["http://localhost:11434","https://llm.example.test/v1"],
        "plainHttp":"forbidden","mcp":["notes-db"],"skills":"allowed","webSearch":"forbidden","timestamping":"off",
-       "chatRetention":{"autoDelete":false,"maxAgeDays":30,"maxSessions":100},"contentLogging":"forbidden","auditRetentionDays":90,"supportEmail":"it-help@corp.example"}`);
+       "chatRetention":{"autoDelete":false,"maxAgeDays":30,"maxSessions":100},"contentLogging":"forbidden","auditRetentionDays":90,"supportEmail":"it-help@corp.example","builtinSkills":"forbidden"}`);
     expect(policy.supportEmail).toBe("it-help@corp.example");
 
     expect(policy.contentLogging).toBe(PolicyAccess.Forbidden);
@@ -54,6 +54,7 @@ describe("reading", () => {
     expect(policy.mcp.allows("other")).toBe(false);
     expect(policy.skills).toBe(PolicyRule.allowed);
     expect(policy.webSearch).toBe(PolicyAccess.Forbidden);
+    expect(policy.builtinSkills).toBe(PolicyAccess.Forbidden);
     expect(policy.timestamping).toBe(TimestampingPolicy.off);
     expect(policy.chatRetention).toEqual({ autoDelete: false, maxAgeDays: 30, maxSessions: 100 });
     expect([...policy.locked].sort()).toEqual([...MachinePolicy.keys].sort());
@@ -78,6 +79,7 @@ describe("reading", () => {
     expect(policy.skills).toBe(PolicyRule.forbidden);
     expect(policy.webSearch).toBe(PolicyAccess.Forbidden);
     expect(policy.plainHttp).toBe(PolicyAccess.Allowed);
+    expect(policy.builtinSkills).toBe(PolicyAccess.Allowed); // the app's own skills stay on (O-6); the server's profile can turn them off
     expect(policy.timestamping).toBe(TimestampingPolicy.on);
     expect(policy.locked).toEqual(["server"]);
   });
@@ -91,11 +93,11 @@ describe("reading", () => {
     expect(policy.locked).toEqual([]);
   });
 
-  it.each(["standalone", "plainHttp", "webSearch", "mcp", "skills"])("an unknown value narrows to forbidden: %s", (key) => {
+  it.each(["standalone", "plainHttp", "webSearch", "mcp", "skills", "builtinSkills"])("an unknown value narrows to forbidden: %s", (key) => {
     const policy = MachinePolicy.fromJson(`{"${key}":"sometimes"}`);
 
     const access = { standalone: policy.standalone, plainHttp: policy.plainHttp, webSearch: policy.webSearch, mcp: policy.mcp.access,
-      skills: policy.skills.access }[key];
+      skills: policy.skills.access, builtinSkills: policy.builtinSkills }[key];
     expect(access).toBe(PolicyAccess.Forbidden);
     expect(policy.warnings.some((w) => w.includes(key) && !w.includes("sometimes"))).toBe(true); // never the value itself
   });
@@ -177,13 +179,14 @@ describe("reading", () => {
     expect([policy.standalone, policy.plainHttp, policy.webSearch]).toEqual([PolicyAccess.Forbidden, PolicyAccess.Forbidden, PolicyAccess.Forbidden]);
     expect([policy.mcp, policy.skills]).toEqual([PolicyRule.forbidden, PolicyRule.forbidden]);
     expect(policy.mcp.allowsAny || policy.skills.allowsAny).toBe(false);
+    expect(policy.builtinSkills).toBe(PolicyAccess.Forbidden);
     expect(policy.timestamping).toBe(TimestampingPolicy.off);
     expect(policy.chatRetention).toEqual({ autoDelete: true, maxAgeDays: 90, maxSessions: 50 }); // the defaults, fixed
     expect(policy.allowsEndpoint("http://localhost:11434/v1")).toBe(false);
     expect(policy.server).toBeUndefined();
     expect([...policy.locked].sort()).toEqual(MachinePolicy.keys.filter((k) => k !== "server").sort());
     expect(policy.warnings).toEqual([
-      "The machine policy could not be read: standalone, local MCP, local skills, web search and plain http are forbidden; time-stamps are off.",
+      "The machine policy could not be read: standalone, local MCP, local skills, built-in skills, web search and plain http are forbidden; time-stamps are off.",
     ]);
     expect(Object.isFrozen(policy)).toBe(true);
   });
@@ -280,6 +283,24 @@ describe("enforced in the SDK", () => {
     expect(open.machinePolicy.mcp.access).toBe(PolicyAccess.Listed); // the module enforces the list
     expect(free.profile.localMcp.mode).toBe("allow");
     expect(free.profile.localSkills?.mode).toBe("allow");
+  });
+
+  it("built-in skills the policy forbids are off, and the policy never turns them on", async () => {
+    const forbidden = standalone(MachinePolicy.fromJson('{"builtinSkills":"forbidden"}')).build();
+    const free = standalone(MachinePolicy.none).build();
+    const server = await setup({ agents: [{ slug: "docs", builtinSkills: { mode: "disable" } }] }, undefined,
+      (b) => b.useMachinePolicy(MachinePolicy.fromJson('{"builtinSkills":"allowed"}')));
+    const governedOff = await setup({ agents: [{ slug: "docs" }] }, undefined, (b) => b.useMachinePolicy(MachinePolicy.fromJson('{"builtinSkills":"forbidden"}')));
+
+    await forbidden.start();
+    await free.start();
+    await server.agent.start();
+    await governedOff.agent.start();
+
+    expect(forbidden.profile.builtinSkills?.mode).toBe("disable");
+    expect(free.profile.builtinSkills?.mode ?? "allow").toBe("allow"); // absent counts as allow
+    expect(server.agent.profile.builtinSkills?.mode).toBe("disable"); // the server's disable stays
+    expect(governedOff.agent.profile.builtinSkills?.mode).toBe("disable");
   });
 
   it("the policy never turns on what the person left off", async () => {

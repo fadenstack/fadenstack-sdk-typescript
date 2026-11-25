@@ -68,6 +68,7 @@ export interface MachinePolicyInit {
   mcp?: PolicyRule;
   skills?: PolicyRule;
   webSearch?: PolicyAccess;
+  builtinSkills?: PolicyAccess;
   timestamping?: TimestampingPolicy;
   chatRetention?: ChatRetentionChoice | undefined;
   contentLogging?: PolicyAccess;
@@ -77,7 +78,7 @@ export interface MachinePolicyInit {
   warnings?: readonly string[];
 }
 
-const KEYS: readonly string[] = Object.freeze(["server", "standalone", "endpoints", "plainHttp", "mcp", "skills", "webSearch", "timestamping", "chatRetention", "contentLogging", "auditRetentionDays", "supportEmail"]);
+const KEYS: readonly string[] = Object.freeze(["server", "standalone", "endpoints", "plainHttp", "mcp", "skills", "webSearch", "timestamping", "chatRetention", "contentLogging", "auditRetentionDays", "supportEmail", "builtinSkills"]);
 
 /**
  * What IT set for this machine (sdk/51 F09, D6, R3-8): one vocabulary for every app, read from the app's managed location
@@ -96,7 +97,7 @@ export class MachinePolicy {
   /**
    * For a host whose policy source failed (Chrome's `chrome.storage.managed.get()` threw or timed out, a policy the app
    * could not open): use it instead of `none`, which allows everything. It forbids what the person could add or turn on
-   * (standalone, local MCP, local skills, web search, plain http), turns time-stamps off (less leaves the device) and locks
+   * (standalone, local MCP, local skills, built-in skills, web search, plain http), turns time-stamps off (less leaves the device) and locks
    * those keys; `server` stays open, so the person can still sign in to their organisation's server by hand. .NET:
    * `MachinePolicy.Unreadable`.
    */
@@ -119,6 +120,11 @@ export class MachinePolicy {
   readonly skills: PolicyRule;
   /** The `web_search` tool. */
   readonly webSearch: PolicyAccess;
+  /**
+   * The skills the app ships with (`builtinSkills`, sdk 0.3.1; the owner's decision O-6): allowed when the policy does not say, also
+   * with a server, as built-in skills are on by default; `forbidden` keeps them out of every turn. .NET: `BuiltinSkills`.
+   */
+  readonly builtinSkills: PolicyAccess;
   /** RFC 3161 time-stamps for records signed on the device (only a hash leaves the device; F10): on, off, or an own server. */
   readonly timestamping: TimestampingPolicy;
   /**
@@ -155,6 +161,7 @@ export class MachinePolicy {
     this.mcp = init.mcp ?? PolicyRule.allowed;
     this.skills = init.skills ?? PolicyRule.allowed;
     this.webSearch = init.webSearch ?? PolicyAccess.Allowed;
+    this.builtinSkills = init.builtinSkills ?? PolicyAccess.Allowed;
     this.timestamping = init.timestamping ?? TimestampingPolicy.on;
     this.chatRetention = init.chatRetention;
     this.contentLogging = init.contentLogging ?? PolicyAccess.Allowed;
@@ -196,11 +203,11 @@ export class MachinePolicy {
   static #closed(why: string): MachinePolicy {
     return new MachinePolicy({
       standalone: PolicyAccess.Forbidden, plainHttp: PolicyAccess.Forbidden, mcp: PolicyRule.forbidden, skills: PolicyRule.forbidden,
-      webSearch: PolicyAccess.Forbidden, timestamping: TimestampingPolicy.off, contentLogging: PolicyAccess.Forbidden,
+      webSearch: PolicyAccess.Forbidden, builtinSkills: PolicyAccess.Forbidden, timestamping: TimestampingPolicy.off, contentLogging: PolicyAccess.Forbidden,
       chatRetention: DEFAULT_CHAT_RETENTION, // old chats are deleted as by default; the person cannot turn it off
       auditRetentionDays: AuditRetention.defaultDays,
       locked: KEYS.filter((k) => k !== "server"),
-      warnings: [`${why}: standalone, local MCP, local skills, web search and plain http are forbidden; time-stamps are off.`],
+      warnings: [`${why}: standalone, local MCP, local skills, built-in skills, web search and plain http are forbidden; time-stamps are off.`],
     });
   }
 
@@ -239,6 +246,7 @@ export class MachinePolicy {
       mcp: rule(values, "mcp", byDefaultRule, warnings),
       skills: rule(values, "skills", byDefaultRule, warnings),
       webSearch: access(values, "webSearch", byDefault, warnings),
+      builtinSkills: access(values, "builtinSkills", PolicyAccess.Allowed, warnings),
       timestamping: timestamps(values, warnings),
       chatRetention: values.has("chatRetention") ? retention(values.get("chatRetention"), warnings) : undefined,
       contentLogging: access(values, "contentLogging", PolicyAccess.Allowed, warnings),

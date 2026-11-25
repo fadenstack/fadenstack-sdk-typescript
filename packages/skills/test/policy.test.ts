@@ -140,13 +140,15 @@ describe("standalone", () => {
 
   it("lets an app's own policy replace the core one", async () => {
     const logs = new Entries();
-    const rig = standalone({ skills: { bundled: [standard()], policy: { decide: () => ({ allowed: false, reason: "Not here." }) }, logger: logs } });
+    // Built-in skills off too (sdk 0.3.1: they have a switch of their own), so the module is off and says why.
+    const rig = standalone({ skills: { bundled: [standard()], policy: { decide: () => ({ allowed: false, reason: "Not here." }) }, logger: logs },
+      policy: new MachinePolicy({ builtinSkills: PolicyAccess.Forbidden }) });
     const agent = rig.builder.build();
 
     await agent.start();
 
     expect(agent.tools.map((t) => t.name)).not.toContain("load_skill");
-    expect(logs.lines.some((l) => l.message === "Skills are off: Not here.")).toBe(true);
+    expect(logs.lines.some((l) => l.message === "Skills are off: Not here. Built-in skills are off too.")).toBe(true);
     expect(rig.module?.instructions).toBeUndefined();
   });
 });

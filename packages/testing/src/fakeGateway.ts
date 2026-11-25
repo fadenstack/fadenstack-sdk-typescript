@@ -91,6 +91,8 @@ export interface FakeAgent {
   localMcpPlainHttp?: "allow" | "deny";
   /** The profile's `local_skills`, as the wire carries it (core 0.7.1); `mode` is left out when undefined. Not sent at all unless set, as an older server. */
   localSkills?: { mode?: string; developerMode?: boolean };
+  /** The profile's `builtin_skills` (sdk 0.3.1); `mode` is left out when undefined. Not sent at all unless set, as an older server. */
+  builtinSkills?: { mode?: string };
   /** A tool-mode ceiling, as an administrator's rules set it. */
   ceiling?: "off" | "read_only" | "ask" | "auto";
   /** The agent version's default level (`tool_modes.default`; `ask` unless set). Any string, as a later server may send. */
@@ -975,6 +977,7 @@ export class FakeGateway {
       local_mcp: { mode: agent.localMcpMode ?? "disable", developer_mode: user.developerMode ?? false,
         ...(agent.localMcpPlainHttp !== undefined ? { plain_http: agent.localMcpPlainHttp } : {}) },
       ...(agent.localSkills ? { local_skills: { ...(agent.localSkills.mode !== undefined ? { mode: agent.localSkills.mode } : {}), developer_mode: agent.localSkills.developerMode ?? false } } : {}),
+      ...(agent.builtinSkills ? { builtin_skills: agent.builtinSkills.mode !== undefined ? { mode: agent.builtinSkills.mode } : {} } : {}),
       tool_modes: { default: agent.defaultLevel ?? "ask", ceiling: agent.ceiling ?? null,
         ...(agent.maxLevel !== undefined ? { max: agent.maxLevel } : {}), open_world_enforced: false },
       ui: agent.ui ?? {}, extensions: {}, required_client_modules: agent.requiredClientModules ?? [],
