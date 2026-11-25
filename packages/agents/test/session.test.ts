@@ -166,11 +166,13 @@ describe("a turn", () => {
   });
 
   it("stops after the round limit", async () => {
-    const s = await setup({ model: () => ({ toolCalls: [{ name: "read_page", arguments: { page: 7 } }] }) }, undefined, (b) => b.useMaxRounds(3));
+    const s = await setup({ model: (r) => (r.tools.length ? { toolCalls: [{ name: "read_page", arguments: { page: 7 } }] } : { text: "I read page 7 three times." }) },
+      undefined, (b) => b.useMaxRounds(3));
     const session = await s.agent.startSession();
     const result = await session.send("loop");
-    expect(s.gateway.modelCalls).toHaveLength(3);
-    expect(result.notices[0]).toMatchObject({ outcome: "round_limit" });
+    expect(s.gateway.modelCalls).toHaveLength(4); // and once more without tools, for an account (sdk 0.3.1, S-A)
+    expect(result.text).toBe("I read page 7 three times.");
+    expect(result.notices.map((n) => n.outcome)).toEqual(["round_limit"]);
   });
 });
 

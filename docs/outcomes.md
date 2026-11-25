@@ -53,7 +53,14 @@ collected in `result.notices`:
 | `retryAfterMs` | For a limit (429): when to try again, if the server said. Optional. |
 
 A `round_limit` notice means the agent stopped calling tools after the most model calls a turn may make
-(`useMaxRounds`). The turn's outcome is still `completed` or `tool_denied`.
+(`useMaxRounds`). The turn's outcome is still `completed` or `tool_denied`. Since 0.3.1 the model is asked once more first,
+without tools and in the `off` mode, for a short account of what it did, what worked, what failed and what is left; that
+account is the turn's text, and a call it makes then is never run. The note that asks for it goes with that request only.
+
+A call that fails again with the same arguments in one turn (the same tool, the same arguments hash) gets a line at the
+end of its result from the second failure on: "[Note from the app: this call has now failed 2 times with the same
+arguments. Change the arguments or the approach; do not send it again unchanged.]" (0.3.1). The same call twice in one
+round counts once. Log events 2032 (the account asked for) and 2033 (a repeated failure).
 
 An `empty_answer` notice means a model call ended with no text and no tool call, and was not refused or stopped: the
 user would otherwise see nothing. Its `category` is `length` when the model used up its length first, often while

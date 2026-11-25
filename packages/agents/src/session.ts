@@ -793,6 +793,8 @@ class Turn {
   readonly #notices: GovernanceNotice[] = [];
   // The gateway's words on the round's calls, kept until the round's calls are planned (the call ids may be empty or shared).
   #denials: Aim[] = [];
+  /** The turn's failed calls by tool and arguments hash, for the repeated-failure line (S-B): how many rounds failed, and the last. */
+  readonly #failures = new Map<string, { failures: number; round: number }>();
   #marks: { aim: Aim; mark: GatewayMark }[] = [];
   /** Tools the gateway hides in this turn's tool mode (`faden.tool_mode`): refused here too. */
   readonly #hidden = new Set<string>();
@@ -899,6 +901,12 @@ class Turn {
       for (let round = 0; ; round++) {
         this.#throwIfOff();
         if (round === this.#agent.settings.maxRounds) {
+          if (round > 0 && this.#blocked === undefined) {
+            // An honest end (sdk 0.3.1, doc 55 S-A): asked once more, without tools, for a short account of what it did, so the person gets
+            // an answer instead of silence.
+            writeLog(this.#agent.settings.logger, AgentLog.roundLimitAccount, { TurnId: this.#id, Rounds: round }, this.#scope);
+            await this.#request(signal, round, roundLimitNote(round));
+          }
           await this.#notice({ outcome: "round_limit", stage: "tool", message: `Stopped after ${round} rounds of tool calls.` });
           break;
         }
@@ -976,7 +984,11 @@ class Turn {
   }
 
   /** One model call; returns the calls of the agent's own tools to run. */
-  async #request(signal: AbortSignal, round: number): Promise<PlannedCall[]> {
+  /**
+   * One model call of the turn and what it answered. With `closing` (the round after the last, S-A) it is asked with that note, without
+   * tools and in the Off mode, so the gateway offers none either; a call it makes anyway is never run. .NET: `RequestAsync`.
+   */
+  async #request(signal: AbortSignal, round: number, closing?: string): Promise<PlannedCall[]> {
     // The gateway's word on a call holds for its round only: a later call with the same id is judged anew.
     this.#grantUsed.clear();
     this.#marks = [];
@@ -986,10 +998,10 @@ class Turn {
     const options: ChatOptions = {
       conversationId: this.#session.id,
       turnId: this.#id,
-      toolMode: this.#mode,
+      toolMode: closing === undefined ? this.#mode : "off",
       signal,
     };
-    const tools = this.#agent.offer(this.#mode, this.#session);
+    const tools = closing === undefined ? this.#agent.offer(this.#mode, this.#session) : [];
     if (tools.length) options.tools = tools;
     // On every call of the turn, not the first only: the gateway gives a request the skills it names.
     if (this.#skills.length) options.skills = this.#skills;
@@ -1017,11 +1029,12 @@ class Turn {
     // round after tool results ends with a normal stop and nothing written, it is asked again with a note (`nudges`).
     // A reply that is a tool's arguments written as text is no answer either: it is held back while it streams, and asked again once with
     // what it wrote and a note of its own (`textCall`; the desktop lanes demo, gpt-oss).
-    let nudged = false;
+    // The closing request goes out with its note as a nudge would, and is never asked again.
+    let nudged = closing !== undefined;
     let holding: boolean | undefined; // the round's text: held back (it begins with "{"), streamed, or not decided yet
     let calledAsText: string | undefined; // the tool whose arguments the round wrote as text, "" when unsure
     let nudgeText: string | undefined;
-    let nudgeNote: string | undefined;
+    let nudgeNote: string | undefined = closing;
     for (let attempt = 0; ; attempt++) {
       const history = this.#buildHistory(options);
       if (nudged) {
@@ -1116,7 +1129,7 @@ class Turn {
       }
     }
     await hooks.afterModel(modelResult(this.#blocked ? "denied" : "ok", hooks.content ? text : undefined), signal);
-    if (this.#blocked) calls.length = 0; // a refused answer's tool calls never run
+    if (this.#blocked || closing !== undefined) calls.length = 0; // a refused answer's tool calls never run, nor those of the closing request
     if (calledAsText !== undefined) {
       text = ""; // asked again and a call written as text again: no answer, never kept as one
       receipts.length = 0;
@@ -1151,7 +1164,8 @@ class Turn {
       writeLog(this.#agent.settings.logger, AgentLog.emptyAnswer, { TurnId: this.#id, Round: round,
         Finish: calledAsText !== undefined ? "text_call" : finish ?? "none",
         PromptTokens: callTokens?.input ?? 0, CompletionTokens: callTokens?.output ?? 0, Nudged: nudged }, this.#scope);
-      await this.#notice(calledAsText !== undefined
+      // The closing request (S-A) gets no notice of its own: the round_limit notice after it says how the turn ended.
+      if (closing === undefined) await this.#notice(calledAsText !== undefined
         ? { outcome: "empty_answer", stage: "output", category: "text_call", message: "The model wrote a tool's arguments as text instead of an answer." }
         : emptyAnswer(finish));
     }
@@ -1469,6 +1483,20 @@ class Turn {
     // The tool's own time: the user's time on the approval card is reported apart (approval.decided).
     const ran = Math.max(0, performance.now() - started - waited);
     if (tool) await this.#afterToolHooks(hookState, tool, call, outcome === "ok" ? "ok" : outcome === "denied" ? "denied" : "error", ran, result, signal);
+    if (outcome === "error") {
+      // The same call failing again (S-B): from the second failure on, its result says to change the arguments or the approach. The same
+      // call twice in one round counts once: the model had not seen the first failure when it made the second.
+      const key = `${call.name}\n${argumentsHash}`;
+      const before = this.#failures.get(key) ?? { failures: 0, round: -1 };
+      if (before.round !== this.#rounds) {
+        const failures = before.failures + 1;
+        this.#failures.set(key, { failures, round: this.#rounds });
+        if (failures >= 2) {
+          result += (result.length > 0 ? "\n" : "") + repeatedFailureNote(failures);
+          writeLog(this.#agent.settings.logger, AgentLog.repeatedFailure, { TurnId: this.#id, Tool: tool?.name ?? "(unknown)", Failures: failures }, this.#scope);
+        }
+      }
+    }
     await this.#access.append(EntryTypes.toolComplete, this.#id, {
       call_id: call.id, name: call.name, source, result, outcome, duration_ms: Math.round(ran), origin: "client",
       // A hook's notes (short, bounded), kept here in the device's own transcript and never sent to the server.
@@ -2052,6 +2080,20 @@ const MODULE_ENTRY_TYPE = /^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)+$/;
  */
 /** The note a round is asked again with when it ended with nothing after tool results (rc.4; Cline's and Roo's nudge). .NET: `NudgeNote`. */
 export const NUDGE_NOTE = "[Note from the app, not from the person: write your answer to the person now, from the results above.]";
+
+/** The note the round after the last is asked with (sdk 0.3.1, doc 55 S-A): no tools, a short account. .NET: `ChatSession.RoundLimitNote`. */
+export function roundLimitNote(rounds: number): string {
+  return `[Note from the app, not from the person: this turn has reached its limit of ${rounds} rounds of tool calls, and no more tools can be called. `
+    + "Tell the person briefly what you did, what worked, what failed and what is left to do. Say that something was done only where a tool result above shows it.]";
+}
+
+/**
+ * The line a failed call's result gets once the same tool has failed with the same arguments twice or more in the turn (sdk 0.3.1, doc 55
+ * S-B). .NET: `ChatSession.RepeatedFailureNote`.
+ */
+export function repeatedFailureNote(failures: number): string {
+  return `[Note from the app: this call has now failed ${failures} times with the same arguments. Change the arguments or the approach; do not send it again unchanged.]`;
+}
 
 /**
  * Whether to ask a round again (planning, 21 Nov): after tool results only (not the turn's first round), and only when it ended with a

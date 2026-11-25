@@ -123,6 +123,7 @@ describe("the agent's log", () => {
       [2080, "WebSearchRan", "information"], [2081, "WebSearchFailed", "warning"], [2082, "WebSearchOff", "debug"],
       [2095, "ContextRetried", "information"], [2096, "FixedPartsLarge", "warning"], [2097, "ReadBackRemovedByStage", "warning"],
       [2098, "Nudged", "information"], [2099, "EmptyAnswer", "information"], [2031, "TextCall", "information"],
+      [2032, "RoundLimitAccount", "information"], [2033, "RepeatedFailure", "information"],
       [2090, "AgentTurnedOff", "warning"], [2091, "StoppedEverything", "information"],
       [2085, "AuditNotWritten", "warning"], [2086, "AuditNotPruned", "warning"], [2087, "AuditInMemory", "warning"]]);
   });

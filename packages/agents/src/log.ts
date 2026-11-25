@@ -75,6 +75,11 @@ export const AgentLog = Object.freeze({
     "Turn {TurnId}, round {Round} ended without an answer: finish {Finish}, {PromptTokens} prompt and {CompletionTokens} completion tokens, asked again {Nudged}"),
   textCall: defineLog(AGENT_LOG_CATEGORY, 2031, "TextCall", "information",
     "Turn {TurnId}, round {Round}: the model wrote a tool's arguments as text, not as a call; it is asked once more"),
+  // An honest end (sdk 0.3.1, doc 55 S-A and S-B).
+  roundLimitAccount: defineLog(AGENT_LOG_CATEGORY, 2032, "RoundLimitAccount", "information",
+    "Turn {TurnId} reached its limit of {Rounds} rounds; the model is asked once more, without tools, for an account"),
+  repeatedFailure: defineLog(AGENT_LOG_CATEGORY, 2033, "RepeatedFailure", "information",
+    "Turn {TurnId}: {Tool} failed {Failures} times with the same arguments; its result says to change them"),
 
   // The off-switch and "Stop everything" (core 0.7.1, release plan 8.3 and 8.11): the agent's slug and counts, never content (ASVS 5.0 V16).
   agentTurnedOff: defineLog(AGENT_LOG_CATEGORY, 2090, "AgentTurnedOff", "warning",
