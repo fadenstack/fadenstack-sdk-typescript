@@ -124,7 +124,7 @@ describe("the sources", () => {
   });
 
   it("offers no tool and lists nothing while there is no skill", async () => {
-    const rig = standalone({ skills: {} });
+    const rig = standalone({ skills: { store: false } });
 
     await ask(rig, "Hi");
 

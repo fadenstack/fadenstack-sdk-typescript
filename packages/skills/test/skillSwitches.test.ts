@@ -153,6 +153,7 @@ describe("the module honours an off switch", () => {
     const factory = new IDBFactory();
     const store = new IndexedDbSkillStore({ indexedDB: factory });
     await store.add(standard("house-style"));
+    await store.add(standard("kept-own", "Still on.")); // a skill of the person's that stays on, so that the skills are listed (R-1)
     const switches = new IndexedDbSkillSwitches({ indexedDB: factory });
     await switches.set("house-style", false);
     await switches.set("slide-design", false);

@@ -65,11 +65,11 @@ Which of them the agent may use:
 
 The app's bundled skills decide apart from that (0.3.1). They are on unless the profile's `builtin_skills.mode` is
 `disable` (absent counts as `allow`, an unknown value as `disable`) or the machine policy's `builtinSkills` forbids them
-(`AgentProfile.builtinSkills`, `MachinePolicy.builtinSkills`). The person's switch per skill still counts. The module runs
+(`AgentProfile.builtinSkills`, `MachinePolicy.builtinSkills`); `"builtin_skills": null` and `"mode": null` count as absent. The person's switch per skill still counts. The module runs
 when either kind is on and offers only what is: bundled skills when built-in skills are on, the person's own only when
 local skills are. With built-in skills alone the model gets no `load_skill` or `read_skill_resource` and no list. A
 message that matches a bundled skill (a keyword or file type in its `fadenYaml`), or a `$slug` the person names, puts the
-skill's text into the turn. So a server that holds the skill tools back while local skills are off needs no change. A
+skill's text into the turn. So a server that holds the skill tools back while local skills are off needs no change. The same holds where local skills are allowed but the module finds nothing besides the bundled skills (none of the person's skills): a list and two tools for the app's own skills alone would cost tokens on a small context. A skill the person adds brings them at the next turn. A
 bundled skill without `fadenYaml` then comes only by `$slug`; its resources are not reachable without
 `read_skill_resource`. While built-in skills are off, a bundled skill's name stays the app's: no skill of the person's
 takes it.

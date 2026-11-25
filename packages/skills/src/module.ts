@@ -288,7 +288,9 @@ export class SkillsModule implements FadenstackModule, ChangingToolSource {
         take(row, undefined, name);
       }
     }
-    return { candidates, set: new SkillSet(skills), lists };
+    // Nothing besides the app's own skills (none of the person's; R-1): as built-in alone, whatever local_skills says. A list and two tools
+    // for those alone cost tokens on a small context and invite needless calls. A skill the person adds brings them at the next turn.
+    return { candidates, set: new SkillSet(skills), lists: lists && skills.length > this.#bundledKept };
   }
 
   /** What the skill's `faden.yaml` says; a file that is not accepted is ignored and logged, and its skill still works as one without. */

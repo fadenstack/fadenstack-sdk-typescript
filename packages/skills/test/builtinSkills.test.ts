@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { toAgentProfile } from "@fadenstack/client";
 import { MachinePolicy } from "@fadenstack/agents";
 import { OpenAiFake, type FakeGateway } from "@fadenstack/testing";
 import { MemorySkillStore, MemorySkillSwitches, skillsModule, type BundledSkill, type SkillSwitches } from "@fadenstack/skills";
@@ -34,8 +35,9 @@ function systemOf(gateway: FakeGateway): string {
 }
 
 /** A governed agent whose profile says `localSkills` and, when given, `builtinSkills`: the system text and the tools it offered. */
-async function governedRun(localSkills: string, builtinSkills: string | undefined, message: string, policy?: MachinePolicy, store?: MemorySkillStore) {
-  const module = skillsModule({ bundled: [signature()], store: store ?? (await ownStore()), switches: false });
+async function governedRun(localSkills: string, builtinSkills: string | undefined, message: string, policy?: MachinePolicy, store?: MemorySkillStore | false) {
+  // `false`: no store of the person's, the app's own skills only (as the Office add-in has them).
+  const module = skillsModule({ bundled: [signature()], store: store === undefined ? await ownStore() : store, switches: false });
   const { gateway, agent } = await governed({ localSkills: { mode: localSkills }, ...(builtinSkills !== undefined ? { builtinSkills: { mode: builtinSkills } } : {}) },
     module, undefined, policy ? (b) => b.useMachinePolicy(policy) : undefined);
   await (await agent.startSession()).send(message);
@@ -144,5 +146,51 @@ describe("built-in skills", () => {
     expect(system).toContain("there is no need to call load_skill for it");
     expect(system).toContain("<name>house-style</name>");
     expect(tools).toContain("load_skill");
+  });
+});
+
+describe("nothing to offer but the app's own skills (R-1, planning's review of 25 Nov)", () => {
+  it("is built-in alone where local skills are allowed: no tools and no list", async () => {
+    const matched = await governedRun("allow", undefined, "Add the signature.", undefined, false);
+    const quiet = await governedRun("allow", undefined, "Tell me a joke.", undefined, false);
+
+    expect(matched.tools).not.toContain("load_skill");
+    expect(matched.tools).not.toContain("read_skill_resource");
+    expect(matched.system).toContain(ACTIVE);
+    expect(matched.system).toContain(BUNDLED_BODY);
+    expect(matched.system).not.toContain("load_skill");
+    expect(matched.system).not.toContain("available_skills");
+    expect(quiet.system).not.toContain("house-signature");
+  });
+
+  it("offers the tools once the person adds a skill of their own", async () => {
+    const store = new MemorySkillStore();
+    const rig = standalone({ skills: { bundled: [signature()], store } });
+    rig.fake.answers.push(OpenAiFake.text("Hello."), OpenAiFake.text("Hello again."));
+    const agent = rig.builder.build();
+    const session = await agent.startSession();
+
+    await session.send("Tell me a joke.");
+    await store.add(standard()); // the module reads the skills again at the next turn
+    await session.send("Tell me another.");
+
+    const [first, second] = calls(rig.fake);
+    expect(first!.tools).toEqual([]);
+    expect(first!.instructions).toBe(BASE);
+    expect(second!.tools).toContain("load_skill");
+    expect(second!.instructions).toContain("<name>house-style</name>");
+  });
+});
+
+describe("builtin_skills null, or a null mode (R-2)", () => {
+  it.each<[unknown, string | undefined]>([
+    [null, "allow"],
+    [{ mode: null }, "allow"],
+    [{}, "allow"],
+    [undefined, undefined],
+    [{ mode: "disable" }, "disable"],
+  ])("reads %j as %j (absent counts as allow)", (builtin, mode) => {
+    const profile = toAgentProfile({ id: "a", slug: "docs", name: "Docs", ...(builtin !== undefined ? { builtin_skills: builtin } : {}) });
+    expect(profile.builtinSkills?.mode).toBe(mode);
   });
 });

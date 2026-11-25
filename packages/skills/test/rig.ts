@@ -20,7 +20,7 @@ import {
   type LocalProfileOptions,
 } from "@fadenstack/agents";
 import { FakeGateway, OpenAiFake, type FakeAgent, type FakeReply } from "@fadenstack/testing";
-import { skillsModule, type SkillDefinition, type SkillsModule, type SkillsOptions } from "@fadenstack/skills";
+import { MemorySkillStore, skillsModule, type SkillDefinition, type SkillsModule, type SkillsOptions } from "@fadenstack/skills";
 
 /** The agent's own instructions in every test. */
 export const BASE = "You are the docs assistant.";
@@ -102,6 +102,17 @@ export interface RigOptions {
   without?: boolean;
 }
 
+/**
+ * The person's own skills when a test gives none: one that comes only by name (`activation: manual`). A module with nothing but the app's
+ * own skills offers no tools and no list (R-1, `builtinSkills.test.ts`); with this one the tests of the list and the tools work as before,
+ * and nothing more is listed.
+ */
+export function quietOwnStore(): MemorySkillStore {
+  const store = new MemorySkillStore();
+  void store.add(standard("person-notes", "The person's own notes.", { fadenYaml: "activation: manual\n" })); // kept at once: add has no await
+  return store;
+}
+
 /** A standalone agent on a scripted endpoint, with a skills module over memory (no IndexedDB unless a test gives a store). */
 export function standalone(options: RigOptions = {}): Rig {
   const fake = new OpenAiFake();
@@ -118,7 +129,7 @@ export function standalone(options: RigOptions = {}): Rig {
   if (options.logs) builder.useLogging(options.logs);
   if (options.policy) builder.useMachinePolicy(options.policy);
   if (options.mode) builder.useDefaultToolMode(options.mode);
-  const module = options.module ?? (options.without ? undefined : skillsModule({ store: false, ...options.skills, ...(options.logs ? { logger: options.logs } : {}) }));
+  const module = options.module ?? (options.without ? undefined : skillsModule({ store: quietOwnStore(), ...options.skills, ...(options.logs ? { logger: options.logs } : {}) }));
   if (module) builder.use(module);
   return { fake, module, asked, builder };
 }

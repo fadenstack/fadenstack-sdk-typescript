@@ -233,6 +233,7 @@ describe("the pre-selection", () => {
   it("does not let a stored skill bring its faden.yaml over a bundled skill of the same name", async () => {
     const store = new MemorySkillStore();
     await store.add(slideDesign());
+    await store.add(standard()); // a skill of the person's own, so that the skills are listed (R-1)
 
     const rig = await ask({ store, bundled: [{ name: "slide-design", description: "From the app.", body: "Bundled body." }] }, "a pitch deck"); // no faden.yaml
 

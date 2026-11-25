@@ -4,7 +4,7 @@ import { MachinePolicy, PolicyAccess, PolicyRule } from "@fadenstack/agents";
 import { OpenAiFake } from "@fadenstack/testing";
 import { MemorySkillStore, coreLocalSkillsPolicy, skillsModule } from "@fadenstack/skills";
 
-import { BASE, Entries, ask, calls, governed, standalone, standard } from "./rig.js";
+import { BASE, Entries, ask, calls, governed, quietOwnStore, standalone, standard } from "./rig.js";
 
 /**
  * The governed-mode rule (sdk/51 F04, R3-7, D10): with a server local skills are on only when the profile's `local_skills.mode` is
@@ -42,7 +42,7 @@ describe("the core policy", () => {
 
 describe("with a server", () => {
   async function governedOffers(localSkills: { mode?: string; developerMode?: boolean } | undefined): Promise<boolean> {
-    const module = skillsModule({ bundled: [standard()], store: false });
+    const module = skillsModule({ bundled: [standard()], store: quietOwnStore() });
     const { gateway, agent } = await governed(localSkills ? { localSkills } : {}, module);
     const session = await agent.startSession();
     await session.send("Hi");
@@ -66,7 +66,7 @@ describe("with a server", () => {
   });
 
   it("takes the tools as read unless the agent's contract lists them: then the contract's word, never a looser one", async () => {
-    const module = skillsModule({ bundled: [standard()], store: false });
+    const module = skillsModule({ bundled: [standard()], store: quietOwnStore() });
     const { agent } = await governed({ localSkills: { mode: "allow" }, contract: [{ name: "read_page", risk: "read" }, { name: "load_skill", risk: "write" }] }, module);
     await agent.start();
 
@@ -75,7 +75,7 @@ describe("with a server", () => {
   });
 
   it("is off where the machine policy forbids skills, whatever the server says", async () => {
-    const module = skillsModule({ bundled: [standard()], store: false });
+    const module = skillsModule({ bundled: [standard()], store: quietOwnStore() });
     const { agent } = await governed({ localSkills: { mode: "allow" } }, module, undefined, (b) => b.useMachinePolicy(new MachinePolicy({ skills: PolicyRule.forbidden })));
     await agent.start();
     expect(agent.tools.map((t) => t.name)).not.toContain("load_skill");
@@ -112,18 +112,19 @@ describe("standalone", () => {
     expect(agent.tools.map((t) => t.name)).not.toContain("load_skill");
   });
 
-  it("keeps only the bundled skills where the machine policy lists sources (in a browser a list names no folder)", async () => {
+  it("keeps only the bundled skills, as built-in alone, where the machine policy lists sources (in a browser a list names no folder)", async () => {
     const store = new MemorySkillStore();
     await store.add(standard("own-skill", "The person's own."));
     const logs = new Entries();
     const policy = new MachinePolicy({ skills: new PolicyRule(PolicyAccess.Listed, ["/skills/listed"]) });
     const rig = standalone({ skills: { bundled: [standard("bundled-skill", "From the app.")], store }, policy, logs });
 
-    await ask(rig, "Hi");
+    await ask(rig, "Use $bundled-skill and $own-skill.");
 
     const instructions = calls(rig.fake)[0]!.instructions!;
-    expect(instructions).toContain("bundled-skill");
+    expect(instructions).toContain("=== ACTIVE SKILL: bundled-skill ===");
     expect(instructions).not.toContain("own-skill");
+    expect(calls(rig.fake)[0]!.tools).toEqual([]); // nothing but the app's own skills: no tools, no list (R-1)
     expect(logs.lines.some((l) => l.eventId === 3103)).toBe(true);
   });
 
