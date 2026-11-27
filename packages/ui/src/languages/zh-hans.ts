@@ -172,6 +172,8 @@ export const chineseSimplifiedStrings: UiStrings = {
   help: "帮助",
   developerDocs: "开发者文档",
   helpAndContact: "帮助与联系",
+  aboutPublisher: (company) => `Fadenstack 是 ${company} 的产品`,
+  impressum: "法律声明",
   copyDetails: "复制详细信息",
   reportProblem: "报告问题",
   reportGoesTo: (address) => `将发送到 ${address}。`,

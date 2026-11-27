@@ -60,6 +60,7 @@ function copy(): void {
     </div>
     <div class="fdn-about-environment">
       <span v-for="(line, i) in about.environment" :key="i" class="fdn-about-line" dir="auto">{{ line }}</span>
+      <span class="fdn-about-line fdn-about-publisher">{{ about.publisher }}</span>
     </div>
     <div class="fdn-about-links">
       <ExternalLink v-for="link in about.links" :key="link.href" :chat="chat" :link="link" link-class="fdn-about-link" />

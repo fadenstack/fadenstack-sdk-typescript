@@ -177,6 +177,8 @@ export const frenchStrings: UiStrings = {
   help: "Aide",
   developerDocs: "Documentation pour les développeurs",
   helpAndContact: "Aide et contact",
+  aboutPublisher: (company) => `Fadenstack est un produit de la société ${company}`,
+  impressum: "Mentions légales",
   copyDetails: "Copier les détails",
   reportProblem: "Signaler un problème",
   reportGoesTo: (address) => `Ce rapport est envoyé à ${address}.`,

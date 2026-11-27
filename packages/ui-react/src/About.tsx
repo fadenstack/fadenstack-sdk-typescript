@@ -25,8 +25,8 @@ export function ExternalLink({ chat, link, className, iconSize = 12 }: { chat: A
 }
 
 /**
- * Under the composer: that the answers come from an AI, and below it, on a line of its own, the muted Fadenstack
- * link (`branding`).
+ * Under the composer: that the answers come from an AI (`role="note"`, AI Act Art. 50(5)), and below it, on a line of its
+ * own, the muted Fadenstack link (`branding`).
  */
 export function NoticeLine({ chat }: { chat: AgentChatViewModel }): ReactElement | null {
   const notice = chat.strings.aiNotice;
@@ -34,7 +34,7 @@ export function NoticeLine({ chat }: { chat: AgentChatViewModel }): ReactElement
   if (!notice && !link) return null;
   return (
     <div className="fdn-footer">
-      {notice && <p className="fdn-ai-notice" dir="auto">{notice}</p>}
+      {notice && <p className="fdn-ai-notice" role="note" dir="auto">{notice}</p>}
       {link && (
         <p className="fdn-footer-brand">
           <ExternalLink chat={chat} link={link} className="fdn-footer-link" iconSize={0} />
@@ -88,6 +88,7 @@ export function AboutPanel({ chat, onClose }: { chat: AgentChatViewModel; onClos
       )}
       <div className="fdn-about-environment">
         {about.environment.map((line, i) => <span key={i} className="fdn-about-line" dir="auto">{line}</span>)}
+        <span className="fdn-about-line fdn-about-publisher">{about.publisher}</span>
       </div>
       <div className="fdn-about-links">
         {about.links.map((link) => <ExternalLink key={link.href} chat={chat} link={link} className="fdn-about-link" />)}

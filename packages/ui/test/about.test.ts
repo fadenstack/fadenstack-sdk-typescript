@@ -8,6 +8,7 @@ import {
   DEFAULT_REF_SOURCE,
   MemoryClipboard,
   aboutView,
+  builtInStrings,
   englishStrings,
   fadenstackLink,
   footerLink,
@@ -111,7 +112,9 @@ describe("aboutView", () => {
       { label: "Fadenstack", href: "https://fadenstack.com/?ref=office-about&v=0.2" },
       { label: "Help and contact", href: "https://fadenstack.com/support/?ref=office-about&v=0.2" },
       { label: "Developer docs", href: "https://developers.fadenstack.com/?ref=office-about&v=0.2" },
+      { label: "Impressum", href: "https://fadenstack.com/impressum/?ref=office-about&v=0.2" },
     ]);
+    expect(about.publisher).toBe("Fadenstack is a product of Emagin8 UG (haftungsbeschränkt)");
     expect(about.links.find((l) => l.label === "Help and contact")!.href).toBe("https://fadenstack.com/support/?ref=office-about&v=0.2");
     expect(aboutView(facts, germanStrings).links.some((l) => l.label === "Hilfe und Kontakt")).toBe(true);
     expect(about.text).toBe([
@@ -124,15 +127,30 @@ describe("aboutView", () => {
     const about = aboutView({ ...facts, agent: { ...facts.agent, draft: true, model: null }, app: undefined }, germanStrings);
     expect(about.agentDetails).toEqual(["Entwurf"]);
     expect(about.environment).toEqual(["Fadenstack SDK 0.2.0-rc.3 (TypeScript)", "Server: https://ai.example.internal"]);
-    expect(about.links.map((l) => l.label)).toEqual(["Hilfe", "Fadenstack", "Hilfe und Kontakt", "Entwicklerdokumentation"]);
+    expect(about.links.map((l) => l.label)).toEqual(["Hilfe", "Fadenstack", "Hilfe und Kontakt", "Entwicklerdokumentation", "Impressum"]);
+    expect(about.publisher).toBe("Fadenstack ist ein Produkt der Emagin8 UG (haftungsbeschränkt)");
 
     const early = aboutView({ sdkVersion: "0.2.0" }, englishStrings);
     expect(early.agent).toBe("");
     expect(early.agentDetails).toEqual([]);
     expect(early.links.map((l) => l.href)).toEqual([
       "https://fadenstack.com/?ref=sdk-about&v=0.2", "https://fadenstack.com/support/?ref=sdk-about&v=0.2", "https://developers.fadenstack.com/?ref=sdk-about&v=0.2",
+      "https://fadenstack.com/impressum/?ref=sdk-about&v=0.2",
     ]);
     expect(early.text).toBe("Fadenstack SDK 0.2.0 (TypeScript)");
+  });
+
+  it.each([
+    ["en", "Fadenstack is a product of Emagin8 UG (haftungsbeschränkt)", "Impressum"],
+    ["de", "Fadenstack ist ein Produkt der Emagin8 UG (haftungsbeschränkt)", "Impressum"],
+    ["fr", "Fadenstack est un produit de la société Emagin8 UG (haftungsbeschränkt)", "Mentions légales"],
+    ["es", "Fadenstack es un producto de Emagin8 UG (haftungsbeschränkt)", "Aviso legal"],
+    ["zh-Hans", "Fadenstack 是 Emagin8 UG (haftungsbeschränkt) 的产品", "法律声明"],
+  ] as const)("names who makes Fadenstack and links its Impressum last, in %s (DDG § 5, 0.3.1)", (language, publisher, label) => {
+    const about = aboutView(facts, builtInStrings[language]!);
+    expect(about.publisher).toBe(publisher);
+    expect(about.links.at(-1)).toEqual({ label, href: "https://fadenstack.com/impressum/?ref=office-about&v=0.2" });
+    expect(about.text).not.toContain("Emagin8"); // "Copy details" is for a support request
   });
 
   it("puts nothing about the agent, the app, the user or the server into a link to fadenstack.com", () => {
@@ -185,6 +203,7 @@ describe("AgentChatViewModel's About", () => {
       `https://fadenstack.com/?ref=chrome-about&v=${sdkMinor}`,
       `https://fadenstack.com/support/?ref=chrome-about&v=${sdkMinor}`,
       `https://developers.fadenstack.com/?ref=chrome-about&v=${sdkMinor}`,
+      `https://fadenstack.com/impressum/?ref=chrome-about&v=${sdkMinor}`,
     ]);
     expect(chat.footerLink!.href).toBe(`https://fadenstack.com/?ref=chrome-panel&v=${sdkMinor}`);
   });
@@ -218,7 +237,7 @@ describe("AgentChatViewModel's About", () => {
     expect(chat.isAboutOpen).toBe(true);
     expect(chat.about.links.map((l) => l.href).slice(1)).toEqual([
       `https://fadenstack.com/?ref=sdk-about&v=${sdkMinor}`, `https://fadenstack.com/support/?ref=sdk-about&v=${sdkMinor}`,
-      `https://developers.fadenstack.com/?ref=sdk-about&v=${sdkMinor}`,
+      `https://developers.fadenstack.com/?ref=sdk-about&v=${sdkMinor}`, `https://fadenstack.com/impressum/?ref=sdk-about&v=${sdkMinor}`,
     ]);
     const plain = await chatWith();
     expect(plain.chat.footerLink).toEqual({ label: "Fadenstack", href: `https://fadenstack.com/?ref=sdk-panel&v=${sdkMinor}` });

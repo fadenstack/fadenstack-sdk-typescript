@@ -169,6 +169,10 @@ export interface UiStrings {
   developerDocs: string;
   /** The link to Fadenstack's help and contact page. */
   helpAndContact: string;
+  /** About's line naming the company that makes Fadenstack (0.3.1): "Fadenstack is a product of {company}". */
+  aboutPublisher(company: string): string;
+  /** About's link to the Impressum (legal notice) on fadenstack.com: the word the website's footer uses (0.3.1). */
+  impressum: string;
   copyDetails: string;
   // Report a problem (0.3.1): the sheet, the mail's labels and its subject; values in the mail are never translated
   /** The sheet's title, About's button and the failed turn's link. */
@@ -1196,6 +1200,8 @@ export const englishStrings: UiStrings = {
   help: "Help",
   developerDocs: "Developer docs",
   helpAndContact: "Help and contact",
+  aboutPublisher: (company) => `Fadenstack is a product of ${company}`,
+  impressum: "Impressum",
   copyDetails: "Copy details",
   reportProblem: "Report a problem",
   reportGoesTo: (address) => `This goes to ${address}.`,

@@ -17,6 +17,10 @@ export const FADENSTACK_WEBSITE = "https://fadenstack.com/";
 export const FADENSTACK_DEVELOPERS = "https://developers.fadenstack.com/";
 /** Fadenstack's help and contact page. */
 export const FADENSTACK_SUPPORT = "https://fadenstack.com/support/";
+/** The Impressum (legal notice, DDG § 5) of the company that makes Fadenstack. */
+export const FADENSTACK_IMPRESSUM = "https://fadenstack.com/impressum/";
+/** The company that makes Fadenstack, as in NOTICE and the Impressum; a name, never translated. */
+export const FADENSTACK_PUBLISHER = "Emagin8 UG (haftungsbeschränkt)";
 /** The `refSource` of a panel whose host names none, or names one that is not allowed. */
 export const DEFAULT_REF_SOURCE = "sdk";
 
@@ -45,7 +49,7 @@ export function majorMinor(version: string | null | undefined): string | undefin
 }
 
 /**
- * A page of Fadenstack's (`FADENSTACK_WEBSITE`, `FADENSTACK_SUPPORT`, `FADENSTACK_DEVELOPERS`) with `?ref=<ref>&v=<major.minor>`, and
+ * A page of Fadenstack's (`FADENSTACK_WEBSITE`, `FADENSTACK_SUPPORT`, `FADENSTACK_DEVELOPERS`, `FADENSTACK_IMPRESSUM`) with `?ref=<ref>&v=<major.minor>`, and
  * nothing else. `version` is this SDK's by default; `v` is left out for `null` or a version without a major.minor.
  * Throws for a `ref` that is not a plain tag.
  */
@@ -102,9 +106,11 @@ export interface AboutView {
   agentDetails: readonly string[];
   /** The app it runs in (when the host described it), the SDK, and the server's address. */
   environment: readonly string[];
-  /** Help (the organisation's), the website, Fadenstack's help and contact page, and the developer docs. */
+  /** Who makes Fadenstack, whatever app or agent the panel shows: "Fadenstack is a product of Emagin8 UG (haftungsbeschränkt)" (0.3.1). */
+  publisher: string;
+  /** Help (the organisation's), the website, Fadenstack's help and contact page, the developer docs, and the Impressum (0.3.1). */
   links: readonly PanelLink[];
-  /** All of it as text lines, for "Copy details". */
+  /** The agent, its details and the environment as text lines, for "Copy details". */
   text: string;
 }
 
@@ -131,9 +137,14 @@ export function aboutView(facts: AboutFacts, strings: UiStrings): AboutView {
     { label: FADENSTACK, href: fadenstackLink(FADENSTACK_WEBSITE, ref, sdkVersion) },
     { label: strings.helpAndContact, href: fadenstackLink(FADENSTACK_SUPPORT, ref, sdkVersion) },
     { label: strings.developerDocs, href: fadenstackLink(FADENSTACK_DEVELOPERS, ref, sdkVersion) },
+    { label: strings.impressum, href: fadenstackLink(FADENSTACK_IMPRESSUM, ref, sdkVersion) },
   ];
   const name = agent?.name ?? "";
-  return { agent: name, agentDetails, environment, links, text: [name, ...agentDetails, ...environment].filter(Boolean).join("\n") };
+  // The publisher is not part of "Copy details": that is for a support request.
+  return {
+    agent: name, agentDetails, environment, publisher: strings.aboutPublisher(FADENSTACK_PUBLISHER), links,
+    text: [name, ...agentDetails, ...environment].filter(Boolean).join("\n"),
+  };
 }
 
 function safely<T>(make: () => T): T | undefined {
