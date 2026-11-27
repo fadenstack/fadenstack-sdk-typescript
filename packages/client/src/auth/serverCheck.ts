@@ -1,4 +1,4 @@
-import { FadenstackApiError, FadenstackUnreachableError } from "../errors.js";
+import { FadenstackApiError, FadenstackUnreachableError, hostFetchError, isNetworkFailure } from "../errors.js";
 import { redirectError, requireSecureUrl, type FetchLike } from "../http/transport.js";
 
 /** How long the server may take (sdk/51 I15 §2). .NET: `ServerCheck.Timeout`. */
@@ -49,6 +49,7 @@ export async function checkServer(options: ServerCheckOptions): Promise<void> {
       if (timedOut) {
         throw new FadenstackUnreachableError(`The server did not answer within ${SERVER_CHECK_TIMEOUT_MS / 1000} s.`, { cause: error });
       }
+      if (!isNetworkFailure(error)) throw hostFetchError(error);
       throw new FadenstackUnreachableError(`The server could not be reached: ${(error as Error).message}`, { cause: error });
     }
     const redirected = redirectError(response, url);

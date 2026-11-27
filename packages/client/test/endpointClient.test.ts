@@ -12,8 +12,10 @@ import {
   EndpointPlainHttpRefusedError,
   EndpointUnreachableError,
   FadenstackApiError,
+  FadenstackError,
   FadenstackRateLimitedError,
   FadenstackStreamError,
+  FadenstackUnreachableError,
   ServerCertificateError,
   StaticTokenProvider,
   StreamAssembler,
@@ -608,6 +610,17 @@ describe("the errors", () => {
 
     await expect(streamed(down.client)).rejects.toBeInstanceOf(EndpointUnreachableError);
     await expect(streamed(tls.client)).rejects.toBeInstanceOf(ServerCertificateError);
+  });
+
+  it("an error of the app's own fetch is not the endpoint unreachable (sdk 0.3.1)", async () => {
+    const guarded = make("https://api.example.test/v1");
+    const refused = new Error("Access to this source ended.");
+    guarded.fake.intercept = () => { throw refused; };
+
+    const error = await streamed(guarded.client).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(FadenstackError);
+    expect(error).not.toBeInstanceOf(FadenstackUnreachableError);
+    expect((error as FadenstackError).cause).toBe(refused);
   });
 
   it("an answer that is no chat completion is not compatible", async () => {

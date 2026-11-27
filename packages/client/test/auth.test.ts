@@ -206,7 +206,8 @@ describe("plain http", () => {
       expect(() => new AgentTokenProvider({ apiUrl: url, agent: "a" })).not.toThrow();
     }
     expect(() => new AgentTokenProvider({ apiUrl: "http://faden.lan", agent: "a", allowInsecureHttp: true })).not.toThrow();
+    // It reaches the fetch: the fake's own error, a plain FadenstackError since it is not a network failure (sdk 0.3.1).
     await expect(loginWithPassword({ apiUrl: "http://faden.lan", ...login, fetch: never, allowInsecureHttp: true }))
-      .rejects.toThrow("could not be reached");
+      .rejects.toThrow("nothing may be sent");
   });
 });

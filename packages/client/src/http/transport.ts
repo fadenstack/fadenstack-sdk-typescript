@@ -1,5 +1,5 @@
 import type { TokenProvider } from "../auth/tokens.js";
-import { FadenstackApiError, FadenstackError, FadenstackHttpsRequiredError, FadenstackUnreachableError } from "../errors.js";
+import { FadenstackApiError, FadenstackError, FadenstackHttpsRequiredError, FadenstackUnreachableError, hostFetchError, isNetworkFailure } from "../errors.js";
 import { ClientLog, writeLog, type FadenstackLogger } from "../logging.js";
 import { toApiError } from "./errorReader.js";
 import { routeTemplate } from "./routeTemplate.js";
@@ -173,6 +173,7 @@ export class FadenstackTransport {
         if (signal.aborted) throw signal.reason ?? error;
         writeLog(this.#logger, ClientLog.requestFailed, { Method: spec.method, Route: routeTemplate(spec.url),
           ErrorType: error instanceof Error ? error.name : typeof error, DurationMs: Math.round(performance.now() - started), Attempt: attempt + 1 });
+        if (!isNetworkFailure(error)) throw hostFetchError(error);
         throw new FadenstackUnreachableError(`Fadenstack could not be reached: ${describe(error)}`, { cause: error });
       }
       writeLog(this.#logger, ClientLog.request, { Method: spec.method, Route: routeTemplate(spec.url), Status: response.status,

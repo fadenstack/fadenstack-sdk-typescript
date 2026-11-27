@@ -1,5 +1,5 @@
 import type { TokenProvider } from "../auth/tokens.js";
-import { FadenstackApiError, FadenstackError, FadenstackRateLimitedError } from "../errors.js";
+import { FadenstackApiError, FadenstackError, FadenstackRateLimitedError, hostFetchError, isNetworkFailure } from "../errors.js";
 import { parseError, retryAfterMs } from "../http/errorReader.js";
 import { routeTemplate } from "../http/routeTemplate.js";
 import type { FetchLike } from "../http/transport.js";
@@ -120,7 +120,7 @@ export class EndpointTransport {
         if (signal.aborted) throw signal.reason ?? error;
         writeLog(this.#logger, ClientLog.requestFailed, { Method: spec.method, Route: route,
           ErrorType: error instanceof Error ? error.name : typeof error, DurationMs: Math.round(performance.now() - started), Attempt: attempt + 1 });
-        throw unreachable(error);
+        throw isNetworkFailure(error) ? unreachable(error) : hostFetchError(error);
       }
       writeLog(this.#logger, ClientLog.request, { Method: spec.method, Route: route, Status: response.status,
         DurationMs: Math.round(performance.now() - started), Attempt: attempt + 1 });

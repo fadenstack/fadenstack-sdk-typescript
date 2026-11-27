@@ -85,13 +85,13 @@ All the SDK's errors derive from `FadenstackError`:
 | Error | When |
 |---|---|
 | `FadenstackSignInRequiredError` | The agent's sign-in is gone: never made, expired or revoked. Sign in again. |
-| `FadenstackUnreachableError` | No answer at all: the address is wrong, the server is down, or its certificate is not trusted (a browser does not say which). `cause` is the platform's error. |
+| `FadenstackUnreachableError` | No answer at all: the address is wrong, the server is down, or its certificate is not trusted (a browser does not say which). `cause` is the platform's error. Only a network failure of `fetch`, or its own timeout or abort, counts (0.3.1). |
 | `FadenstackApiError` | The server answered with an error. `status` is the HTTP status, and `code`, `type` and `param` are the error's fields. |
 | `FadenstackAuthenticationError` | A `FadenstackApiError` for 401. The client has already retried once with a renewed token. |
 | `FadenstackPermissionError` | A `FadenstackApiError` for 403: the user may not do this, for example without a grant for the agent or when the agent is retired. |
 | `FadenstackRateLimitedError` | A `FadenstackApiError` for 429. `retryAfterMs` says when to try again, if the server said, and `code` which limit applied. In an agent's turn this becomes the outcome `rate_limited` instead. |
 | `FadenstackStreamError` | An answer that had started broke off, and the server said so. `code` is the server's code. |
-| `FadenstackError` | Also thrown on its own, for example when the server did not answer within `timeoutMs`, or when the agent's profile requires a module the builder does not have. |
+| `FadenstackError` | Also thrown on its own, for example when the server did not answer within `timeoutMs`, when the agent's profile requires a module the builder does not have, or when your own `fetch` threw something other than a network failure (its error is the `cause`; 0.3.1). |
 
 When you stop a turn with an `AbortSignal`, the signal's reason is thrown. `isAbortError(error)` from
 `@fadenstack/client` is true for it, so you can tell a stop from a failure.

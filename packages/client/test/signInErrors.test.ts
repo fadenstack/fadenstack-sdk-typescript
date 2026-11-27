@@ -5,6 +5,7 @@ import {
   FadenstackApiError,
   FadenstackBadCredentialsError,
   FadenstackClient,
+  FadenstackError,
   FadenstackHttpsRequiredError,
   FadenstackUnreachableError,
   loginWithPassword,
@@ -96,6 +97,23 @@ describe("the password login's answers", () => {
     const down: FetchLike = () => Promise.reject(new TypeError("Failed to fetch"));
 
     await expect(loginWithPassword({ apiUrl: API, email: "a", password: "p", fetch: down })).rejects.toBeInstanceOf(FadenstackUnreachableError);
+  });
+
+  it("an error of the app's own fetch is a plain FadenstackError with it inside, not unreachable (sdk 0.3.1)", async () => {
+    const refused = new Error("Access to this source ended.");
+    const error = await loginWithPassword({ apiUrl: API, email: "a", password: "p", fetch: () => Promise.reject(refused) }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(FadenstackError);
+    expect(error).not.toBeInstanceOf(FadenstackUnreachableError);
+    expect((error as FadenstackError).cause).toBe(refused);
+  });
+
+  it("a network failure from another realm, and a fetch's own timeout or abort, are still unreachable", async () => {
+    const otherRealm = Object.assign(new Error("Failed to fetch"), { name: "TypeError" });
+    for (const down of [otherRealm, new DOMException("The operation timed out.", "TimeoutError"), new DOMException("Aborted.", "AbortError")]) {
+      await expect(loginWithPassword({ apiUrl: API, email: "a", password: "p", fetch: () => Promise.reject(down) }))
+        .rejects.toBeInstanceOf(FadenstackUnreachableError);
+    }
   });
 });
 

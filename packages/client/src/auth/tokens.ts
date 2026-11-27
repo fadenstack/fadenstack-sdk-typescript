@@ -1,4 +1,7 @@
-import { FadenstackApiError, FadenstackBadCredentialsError, FadenstackError, FadenstackSignInRequiredError, FadenstackUnreachableError } from "../errors.js";
+import {
+  FadenstackApiError, FadenstackBadCredentialsError, FadenstackError, FadenstackSignInRequiredError, FadenstackUnreachableError, hostFetchError,
+  isNetworkFailure,
+} from "../errors.js";
 import { toApiError } from "../http/errorReader.js";
 import { redirectError, requireSecureUrl, type FetchLike } from "../http/transport.js";
 import { ClientLog, writeLog, type FadenstackLogger } from "../logging.js";
@@ -388,6 +391,7 @@ export class AgentTokenProvider implements TokenProvider {
       response = await this.#fetch(new URL(path, this.#apiUrl), init);
     } catch (error) {
       if (signal?.aborted) throw signal.reason ?? error;
+      if (!isNetworkFailure(error)) throw hostFetchError(error);
       throw new FadenstackUnreachableError(`Fadenstack could not be reached: ${(error as Error).message}`, { cause: error });
     }
     const redirected = redirectError(response, new URL(path, this.#apiUrl));
@@ -429,6 +433,7 @@ export async function loginWithPassword(options: PasswordLoginOptions): Promise<
     response = await fetchImpl(url, init);
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason ?? error;
+    if (!isNetworkFailure(error)) throw hostFetchError(error);
     throw new FadenstackUnreachableError(`Fadenstack could not be reached: ${(error as Error).message}`, { cause: error });
   }
   const redirected = redirectError(response, url);

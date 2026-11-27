@@ -25,6 +25,24 @@ export class FadenstackError extends Error {
  */
 export class FadenstackUnreachableError extends FadenstackError {}
 
+/**
+ * Whether a rejected `fetch` is the platform's word that nothing answered (sdk 0.3.1): a network failure, which the Fetch
+ * standard makes a `TypeError` ("Failed to fetch", "fetch failed", "Load failed", "NetworkError when attempting to fetch
+ * resource"), or a timeout or abort of the fetch's own. By name, so a `fetch` from another realm counts too. Anything else came
+ * from the app's own `fetch` (a guard of its own that refused the request, say), and the person is not told the server is down.
+ * .NET: only an `HttpRequestException` is unreachable.
+ */
+export function isNetworkFailure(error: unknown): boolean {
+  const name = typeof error === "object" && error !== null ? (error as { name?: unknown }).name : undefined;
+  return error instanceof TypeError || name === "TypeError" || name === "AbortError" || name === "TimeoutError";
+}
+
+/** A rejected `fetch` that is not a network failure: a plain `FadenstackError` (sdk 0.3.1), whose `cause` is the app's error. */
+export function hostFetchError(error: unknown): FadenstackError {
+  const message = error instanceof Error ? error.message : String(error);
+  return new FadenstackError(`The request failed in the app's own fetch: ${message}`, { cause: error });
+}
+
 /** The server answered with an error: its status, and the OpenAI-shaped error's fields. */
 export class FadenstackApiError extends FadenstackError {
   readonly status: number;

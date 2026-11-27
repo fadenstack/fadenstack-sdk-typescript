@@ -5,6 +5,7 @@ import {
   FadenstackApiError,
   FadenstackAuthenticationError,
   FadenstackClient,
+  FadenstackError,
   FadenstackUnreachableError,
   type FadenstackLogger,
 } from "@fadenstack/client";
@@ -90,6 +91,19 @@ describe("the server's errors pass through the backend unchanged", () => {
       const error = await failure(call);
       expect(error).toBeInstanceOf(FadenstackUnreachableError);
       expect((error as FadenstackUnreachableError).cause).toBe(down);
+    }
+  });
+
+  it("a request the app's own fetch refuses is a plain FadenstackError with the app's error inside, not unreachable (sdk 0.3.1)", async () => {
+    const refused = new Error("Access to this source ended.");
+    const s = await fixture();
+    const client = s.client as unknown as { transport: { fetch: unknown } };
+    (client.transport as { fetch: unknown }).fetch = () => Promise.reject(refused);
+    for (const call of [s.agent.backend.listGrants(), s.agent.backend.startStepUp(5)]) {
+      const error = await failure(call);
+      expect(error).toBeInstanceOf(FadenstackError);
+      expect(error).not.toBeInstanceOf(FadenstackUnreachableError);
+      expect((error as FadenstackError).cause).toBe(refused);
     }
   });
 });

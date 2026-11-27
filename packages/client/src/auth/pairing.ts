@@ -1,4 +1,4 @@
-import { FadenstackError, FadenstackPairingPageElsewhereError, FadenstackUnreachableError } from "../errors.js";
+import { FadenstackError, FadenstackPairingPageElsewhereError, FadenstackUnreachableError, hostFetchError, isNetworkFailure } from "../errors.js";
 import { toApiError, retryAfterMs } from "../http/errorReader.js";
 import { redirectError, requireSecureUrl, type FetchLike } from "../http/transport.js";
 import { ClientLog, writeLog, type FadenstackLogger } from "../logging.js";
@@ -471,6 +471,7 @@ export class AgentPairing {
     } catch (error) {
       if (signal?.aborted) throw signal.reason ?? error;
       // The message of a network error can carry the address; the caller sees it, a log would not.
+      if (!isNetworkFailure(error)) throw hostFetchError(error);
       throw new FadenstackUnreachableError(`Fadenstack could not be reached: ${(error as Error).message}`, { cause: error });
     }
     const redirected = redirectError(response, new URL(path, this.#api));
@@ -482,6 +483,7 @@ export class AgentPairing {
       return { response, text: await response.text() };
     } catch (error) {
       if (signal?.aborted) throw signal.reason ?? error;
+      if (!isNetworkFailure(error)) throw hostFetchError(error);
       throw new FadenstackUnreachableError(`Fadenstack could not be reached: ${(error as Error).message}`, { cause: error });
     }
   }

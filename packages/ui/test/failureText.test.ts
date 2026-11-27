@@ -12,6 +12,7 @@ import {
   FadenstackStreamError,
   FadenstackUnreachableError,
   loginWithPassword,
+  type FetchLike,
 } from "@fadenstack/client";
 import { FadenstackAgent, MemorySessionStore } from "@fadenstack/agents";
 import { AgentChatViewModel, ApprovalBroker, NoticePart, builtInStrings, englishStrings, failureText, hostErrorText, immediateScheduler } from "@fadenstack/ui";
@@ -63,6 +64,30 @@ describe("failureText", () => {
     expect(hostErrorText(englishStrings, new Error("Select a file first."))).toBe("Select a file first.");
     expect(hostErrorText(englishStrings, new Error(""))).toBe(englishStrings.failureGeneric);
     expect(hostErrorText(englishStrings, fromEndpoint(new FadenstackApiError(502, "x"), "raw"))).toBe("The AI server could not answer (error 502). Try again.");
+  });
+});
+
+describe("a model request the app's own fetch refuses during a turn (sdk 0.3.1)", () => {
+  it("fails the turn with the generic sentence, never 'the server cannot be reached'", async () => {
+    const gateway = new FakeGateway({ agents: [{ slug: "page", name: "Page" }], model: () => ({ text: "A summary." }) });
+    let open = true;
+    const guarded: FetchLike = (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!open && url.includes("chat/completions")) return Promise.reject(new Error("Access to this source ended."));
+      return gateway.fetch(input, init);
+    };
+    const { client, tokens } = FadenstackClient.forAgent({ serverUrl: gateway.serverUrl, agent: "page", fetch: guarded });
+    await tokens.signIn(await loginWithPassword({ apiUrl: gateway.serverUrl, email: "user@example.com", password: "secret", fetch: guarded }));
+    const approvals = new ApprovalBroker();
+    const agent = FadenstackAgent.createBuilder().useClient(client).useSessionStore(new MemorySessionStore()).useApprovals(approvals).build();
+    const vm = new AgentChatViewModel(agent, approvals, { ...testServices(), scheduler: immediateScheduler, automaticLanguage: "en" });
+    await vm.initialize();
+    await vm.send("Summarise the file.");
+    expect(vm.turns.at(-1)!.errorMessage).toBeUndefined();
+
+    open = false;
+    await vm.send("And the second file?");
+    expect(vm.turns.at(-1)!.errorMessage).toBe(englishStrings.failureGeneric);
   });
 });
 
