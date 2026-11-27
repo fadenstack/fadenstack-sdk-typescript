@@ -222,6 +222,16 @@ Each request carries the session's history, built from the transcript on the dev
 - when the history passes the budget (`useHistoryBudget`), the oldest turns are left out. The newest turn is always
   sent.
 
+When the model's window is known (`AgentProfile.contextLength`: the server's `context_length` from 0.7.2, or the
+endpoint check's in standalone mode), the budget follows it and is never more than `useHistoryBudget` (0.3.1). Each
+tool result is cut to a quarter of the budget, with a footer that says how to read on. Past the budget the oldest
+whole turns go together, and a note at the end of the person's newest message tells the model so; the transcript
+keeps the message as written. The agent then also offers the `read_result` tool, which reads an earlier result of the
+same conversation by its call's id (an offset and a length, or `find` for a page, a heading or a term); once a turn
+has ended, its results longer than 8,000 characters go in later requests as an 800-character preview with their id,
+except the three newest. A request the model refuses as too long is built again once, at 75%. The `context_trimmed`
+event carries the counts, so an app can tell the person; log events 2095 and 2096.
+
 ## The transcript
 
 The transcript is a list of `TranscriptEntry` objects:

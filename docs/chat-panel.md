@@ -525,7 +525,7 @@ Everything else (agent, route, reason, counts, outcome) stays.
 ```ts
 const chat = new AgentChatViewModel(agent, approvals, {
   ...browserChatServices(),
-  supportEmail: "support@my-app.example", // standalone: your own support; governed: IT's policy key decides
+  supportEmail: "support@example.com", // standalone: your own support; governed: IT's policy key decides
   openLink: (url) => chrome.tabs.create({ url }), // also opens the mailto: link
 });
 ```

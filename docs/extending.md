@@ -93,7 +93,7 @@ builder.addChatStage(StageOrder.custom, timing);
 
 A `ChatStreamer` has one method, `stream(messages, options?)`, that returns the updates as an async iterable. It is what the client's `chat` is, and what a stage returns.
 
-**A stage that narrows the tools** (`options.tools`, for example to an app's scope) keeps `read_result` (0.3.1-rc.4): it reads only
+**A stage that narrows the tools** (`options.tools`, for example to an app's scope) keeps `read_result` (0.3.1): it reads only
 this chat's own transcript, so a scope loses nothing by keeping it. The SDK's other tools (`find_tool`, `web_search`, the skill tools)
 reach beyond a scope, so keeping them is the app's call. A guard under every stage sees whether `read_result` reaches the transport:
 the history shortens earlier results to previews and points to `read_result` only once a request of the session carried it there. If

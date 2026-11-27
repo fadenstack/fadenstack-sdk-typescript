@@ -179,6 +179,12 @@ identity is the same person, and nothing of it goes without its tick.
   read in Node ([Hosting](hosting.md)).
 - **A store you pass** (`useSessionStore`, `useApprovalStore`, `useReasoningStore`, your own `SecretProtector`) is
   yours: the SDK neither exports nor deletes it, and `hostStoresLeft` says so.
+- **Your own stores per person** (0.3.1). Name them with `useHostData({ perIdentity })`, and "Remove my data"
+  deletes them for the identity in use and each identity the person ticked, whatever the scope: the SDK calls
+  `perIdentity({ tenantId, userId, isOwnAi, inUse })` and deletes the IndexedDB databases and `localStorage` key
+  prefixes it returns. The ids reach only that function, never a panel. Names in the SDK's own namespaces
+  (`fadenstack-…`, `fadenstack.…`) and empty prefixes are left alone; a function that throws for one identity stops
+  nothing else.
 - **The connection wizard** keeps nothing itself. Your app keeps the connection (`ConnectionStore`: the server or the
   endpoint, never a key or token) and the endpoint's key (`EndpointKeyStore`); see [Connecting an agent](connecting.md).
   The wizard's sign-out (`ConnectionStore.signOut(deleteLocalChats)`) lets the person choose whether their chats go too.
@@ -186,7 +192,8 @@ identity is the same person, and nothing of it goes without its tick.
   longer. In governed mode the server keeps it.
 - **The machine policy** is your app's to read, from `chrome.storage.managed` in an extension; the SDK never writes it
   ([Machine policy](machine-policy.md)).
-- **Logs** go to your logger only; the SDK keeps no log in storage ([Logging](agent.md#logging)).
+- **Logs** go to your logger ([Logging](agent.md#logging)); the SDK keeps its own entries on the device only when
+  your app turns on the browser log ([A log in the browser](agent.md#a-log-in-the-browser)).
 - **A host app** may keep its own settings, in `chrome.storage` or elsewhere. The app's own documentation describes
   them.
 

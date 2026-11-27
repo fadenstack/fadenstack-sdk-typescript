@@ -2,7 +2,7 @@
 
 This page lists the features of the TypeScript SDK next to the .NET SDK's: one row per feature, the name in each, and where a browser does it differently. Both SDKs talk to the server on the same wire, keep the same transcript format and use the same event names, ids and fields in their logs, so an application behaves the same in either.
 
-This table is for SDK 0.3.0, against Fadenstack server 0.7.1. TypeScript names are camelCase and have no `Async` suffix; durations are milliseconds where .NET has `TimeSpan`. A dash means the SDK has no such feature, and the last column says why.
+This table is for SDK 0.3.1, against Fadenstack server 0.7.1 and 0.7.2. TypeScript names are camelCase and have no `Async` suffix; durations are milliseconds where .NET has `TimeSpan`. A dash means the SDK has no such feature, and the last column says why.
 
 ## Packages
 
