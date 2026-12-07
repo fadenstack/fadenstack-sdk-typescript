@@ -562,7 +562,7 @@ export interface UiStrings {
   wizardOwnProviderTerms: string;
   /** The standalone notice (F15, owner 14 Nov): the report's draft without pictures (D17). Counsel reviews; German is binding. */
   wizardOwnNotice: string;
-  /** The liability sentence (F15): counsel reviews; German is binding. */
+  /** The liability sentence (F15): a neutral pointer to the app's own terms (owner, 7 Dec 2026). */
   wizardOwnLiability: string;
   wizardOwnBindingVersion: string;
   wizardOwnFullTerms: string;
@@ -1504,7 +1504,7 @@ export const englishStrings: UiStrings = {
   wizardOwnTimestampOther: (host) => `To date the records of its marks, the agent sends a fingerprint (hash) of each record, not its content, to the time-stamp service your organisation set (${host}), which also sees your IP address.`,
   wizardOwnProviderTerms: "The provider's terms are between you and the provider.",
   wizardOwnNotice: "In this mode the agent connects directly to the model endpoint you choose. Fadenstack runs no server in this mode. On your device, the agent marks AI-generated content where this is technically feasible: it writes signed, machine-readable information into document and e-mail properties and keeps a local record. Whether chat text and inserted text also carry an invisible text watermark depends on your endpoint; the agent shows the status for your connection. Server mode can add a text watermark during generation. This mode makes no pictures. Metadata can be lost when content is copied, converted or edited. If you use AI-generated content in your work or publish it, you may have your own disclosure duties, for example under Article 50(4) of the EU AI Act for deep fakes and for texts published to inform the public on matters of public interest. Please do not remove or alter the markings, except for legitimate purposes such as security testing.",
-  wizardOwnLiability: "We provide the software free of charge and are therefore liable only for intent and gross negligence (Section 521 of the German Civil Code). Liability under the Product Liability Act and for injury to life, body or health remains unaffected.",
+  wizardOwnLiability: "Liability follows this app's terms and the applicable law.",
   wizardOwnBindingVersion: "The German text is the binding version.",
   wizardOwnFullTerms: "Read the full terms",
   wizardOwnConsent: "I have read this and accept the terms.",
