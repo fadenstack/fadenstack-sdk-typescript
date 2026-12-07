@@ -123,13 +123,19 @@ device.
    placement is still reported. With `refuse`, content that needs metadata is refused here.
 5. **Prepare, insert, attach.** The markers that fit the sink prepare the content in layer order (metadata, watermark,
    fingerprint, label), your insert puts it in, and the markers attach their marks and check what landed
-   (`sink.readBack`): `verified: true` for a mark read back, `false` where the host cannot be read back.
+   (`sink.readBack`): `verified: true` for a mark read back, `false` where the host cannot be read back. With
+   `refuse`, content is refused before your insert when every marker of a layer it needs failed to prepare it (threw
+   in `prepare`; a metadata marker with `carrier: false` does not count). Since 0.3.2: before, it was inserted
+   unmarked.
 6. **Record and report.** A `provenance.placed` entry in the session's transcript, a placement report to the server,
    and your observers. A report that fails never fails the placement.
 
-A refusal places, signs and reports nothing: `place()` throws a `ProvenanceRefusedError` whose message tells the
-model why ("Not written: this agent only places content it can mark as AI-generated, and here ..."), the transcript
-gets a `provenance.refused` entry, and the user a `provenance_refused` notice.
+A refusal places nothing: `place()` throws a `ProvenanceRefusedError` whose message tells the model why ("Not
+written: this agent only places content it can mark as AI-generated, and here ..."), the transcript gets a
+`provenance.refused` entry, and the user a `provenance_refused` notice. A refusal in steps 3 and 4 also signs and
+reports nothing. One in step 5 comes after the record was signed, so the placement is reported as a failed insert is:
+not written (`written: false`, `failure` `ProvenanceRefusedError`), every layer `applied: false` (the transcript's
+`detail` says `not placed: refused`).
 
 ## Sinks
 
@@ -401,7 +407,7 @@ a later write, and a record's text read back from them, `office-shape-vectors.js
 | 3 | The markers that fit, by layer; the built-ins in this order: `server-record`, `image-guard`, `watermark-status`, `html-attribute`, `front-matter`, `key-value`, `sidecar`, `http-header`; then yours; the policy's label when none of them is a label. |
 | 4 | The needed layers checked before signing; `refuse` refuses here. |
 | 5 | The record signed; without one no marker runs, `{ metadata, signed-record, applied: false, reason: server-unavailable }`; `refuse` refuses here when the content needs metadata (or a label). |
-| 6 | Prepare, insert, attach; the pipeline adds `host`, `sink-cannot-carry` when no host marker fits, and the watermark from the receipt when no marker gave it; the layers sorted by layer. An insert that throws after signing: every layer `applied: false` (detail `insert failed: <error>`), reported with `written: false` and `failure`, then thrown on. |
+| 6 | Prepare, insert, attach; the pipeline adds `host`, `sink-cannot-carry` when no host marker fits, and the watermark from the receipt when no marker gave it; the layers sorted by layer. An insert that throws after signing: every layer `applied: false` (detail `insert failed: <error>`), reported with `written: false` and `failure`, then thrown on. With `refuse`, a needed layer whose every marker failed to prepare: refused before the insert, every layer `applied: false` (detail `not placed: refused`), reported with `written: false` and `failure` `ProvenanceRefusedError`. |
 | 7 | Report, observers, transcript. |
 
 | Needed layer | For | Holds when |

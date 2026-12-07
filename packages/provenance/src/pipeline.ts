@@ -149,7 +149,9 @@ interface Needs {
  * the content (only with a signed record: no mark carries an id the server does not know); the host inserts it; the
  * markers attach their marks and say whether they held; the placement is recorded and reported -- which layers held,
  * and why the others did not. With the policy's `on_missing: refuse`, content a needed layer is not possible for is
- * not placed, nothing is signed or reported, and the refusal is recorded and told to the user. An insert that fails
+ * not placed, nothing is signed or reported, and the refusal is recorded and told to the user; content a needed layer
+ * failed to prepare for (every marker of that layer threw in `prepare`) is refused the same way before the insert, and,
+ * its record being signed, reported as not written (`written: false`, `ProvenanceRefusedError`). An insert that fails
  * after the record was signed is reported as not written (`written: false`, its error's name as `failure`) with every
  * layer not applied, so the server's placements match its records, and its error is thrown on. A call whose declared
  * output says it writes no content (`declaredEditKind` `null`, no `editKind` in the request) is put in as it is: not
@@ -263,16 +265,29 @@ export async function placeContent<T>(settings: PipelineSettings, request: Place
       }
     }
   }
-  let result: T | undefined;
   let failedInsert: { error: unknown; detail: string; failure: string } | undefined;
-  try {
-    result = await insert(marked, signal);
-  } catch (error) {
-    // Without a record nothing was signed to leave behind; with one, the placement is reported as nothing applied.
-    if (!record) throw error;
-    failedInsert = {
-      error, detail: `insert failed: ${errorName(error)}`, failure: placementFailure(error instanceof Error ? error.name : undefined),
-    };
+  // With `on_missing: refuse`, content a needed layer failed to prepare for is refused before anything reaches the host
+  // (the same refusal and text as for a layer known to be impossible). The record is signed by now, so the refusal is
+  // reported as a placement with nothing applied, as a failed insert is: the server never holds a signed record without
+  // its outcome. The failure is the class's name as a literal: a minified bundle renames classes.
+  if (record && policy.on_missing === "refuse") {
+    const lost = unpreparedLayers(markers, failures, needs);
+    if (lost.length) {
+      const refused = await refusal(ctx, base, lost);
+      failedInsert = { error: refused, detail: "not placed: refused", failure: placementFailure("ProvenanceRefusedError") };
+    }
+  }
+  let result: T | undefined;
+  if (!failedInsert) {
+    try {
+      result = await insert(marked, signal);
+    } catch (error) {
+      // Without a record nothing was signed to leave behind; with one, the placement is reported as nothing applied.
+      if (!record) throw error;
+      failedInsert = {
+        error, detail: `insert failed: ${errorName(error)}`, failure: placementFailure(error instanceof Error ? error.name : undefined),
+      };
+    }
   }
   const outcomes: Outcome[] = [];
   if (record && failedInsert) {
@@ -431,6 +446,11 @@ async function finish<T>(settings: PipelineSettings, ctx: PlaceContext, result: 
 
 /** Records the refusal, tells the user, and throws it with why in words the model can pass on. Nothing is reported. */
 async function refuse(ctx: PlaceContext, base: Base, missing: MissingLayer[]): Promise<never> {
+  throw await refusal(ctx, base, missing);
+}
+
+/** Records the refusal and tells the user; the error to throw, with why in words the model can pass on. */
+async function refusal(ctx: PlaceContext, base: Base, missing: MissingLayer[]): Promise<ProvenanceRefusedError> {
   const message = refusalMessage(missing);
   await ctx.record?.(ProvenanceEntryTypes.refused, {
     call_id: ctx.callId ?? null, tool: base.tool, argument: base.argument ?? null, sink_kind: base.sink.kind, media_type: base.mediaType,
@@ -438,7 +458,22 @@ async function refuse(ctx: PlaceContext, base: Base, missing: MissingLayer[]): P
     missing: missing.map((m) => ({ layer: m.layer, method: m.method, reason: m.reason ?? null })),
   });
   await ctx.notice?.({ outcome: "provenance_refused", stage: "tool", category: "provenance", message });
-  throw new ProvenanceRefusedError(message, missing);
+  return new ProvenanceRefusedError(message, missing);
+}
+
+/**
+ * The layers the content needs whose every marker failed to prepare: nothing of them would reach the host. A metadata
+ * marker that carries nothing in the content (`carrier` false) does not count, as everywhere else.
+ */
+function unpreparedLayers(markers: readonly ContentMarker[], failures: ReadonlyMap<ContentMarker, string>, needs: Needs): MissingLayer[] {
+  const lost: MissingLayer[] = [];
+  for (const layer of ["metadata", "watermark", "label"] as const) {
+    if (!needs[layer]) continue;
+    const group = markers.filter((m) => m.layer === layer && (layer !== "metadata" || m.carrier !== false));
+    const failed = group.filter((m) => failures.has(m));
+    if (failed.length && failed.length === group.length) lost.push({ layer, method: failed[0]!.name, reason: undefined });
+  }
+  return lost;
 }
 
 /** Why content was not placed, for the model and the user (the .NET SDK says the same). */

@@ -3,12 +3,15 @@ import { describe, expect, it, vi } from "vitest";
 import { textSha256 } from "@fadenstack/client";
 import { defineTool, type AgentTool } from "@fadenstack/agents";
 import {
+  HtmlAttributeMarker,
   MemoryBackend,
   markStringsFor,
   ProvenanceEntryTypes,
   ProvenanceReader,
   provenanceOf,
   similarityClassifier,
+  type ContentMarker,
+  type MarkableContent,
   type ObservedPlacement,
   type PlaceRequest,
   type Placement,
@@ -405,6 +408,64 @@ describe("the policy", () => {
       + "the provenance service could not sign a record of it.");
     expect(backend.reports).toEqual([]);
     expect(r.entries(ProvenanceEntryTypes.refused)[0]!.data["missing"]).toEqual([{ layer: "metadata", method: "signed-record", reason: "server-unavailable" }]);
+  });
+
+  /** An HTML marker whose mark cannot be made: its `prepare` fails. Named as the built-in one, it takes its place. */
+  class UnpreparableHtml extends HtmlAttributeMarker {
+    override prepare(): MarkableContent {
+      throw new Error("no mark today");
+    }
+  }
+
+  it("refuses with `refuse` when every marker of a needed layer failed to prepare: nothing is inserted, the placement is not written", async () => {
+    const editor = new Editor();
+    const backend = new MemoryBackend({ on_missing: "refuse" });
+    const r = await run([fillField(editor)], { tool: "fill_field", args: { text: LONG } },
+      { gateway: { provenance: watermarked }, module: { backend, markers: [new UnpreparableHtml()] } });
+    await r.session.send("Write it.");
+    expect(editor.html).toBe(""); // nothing unmarked reached the host
+    expect(r.toolResult()).toBe("Error: Not written: this agent only places content it can mark as AI-generated, and here it could not be marked.");
+    expect(r.entries(ProvenanceEntryTypes.refused)[0]!.data["missing"]).toEqual([{ layer: "metadata", method: "html-attribute", reason: null }]);
+    // The record was signed before the markers prepared the content, so the placement is reported as not written, as a
+    // failed insert is: the server holds no signed record without its outcome.
+    const [report] = backend.reports;
+    expect(validate(placementSchema, report)).toEqual([]);
+    expect([report!.written, report!.failure]).toEqual([false, "ProvenanceRefusedError"]);
+    expect(report!.record_id).toBe(backend.records[0]!.signed.record.id);
+    const layers = r.entries(ProvenanceEntryTypes.placed)[0]!.data["layers"] as { applied: boolean; detail: string | null }[];
+    expect(layers.length).toBeGreaterThan(0);
+    expect(layers.every((l) => !l.applied)).toBe(true);
+    expect(new Set(layers.map((l) => l.detail).filter(Boolean))).toEqual(new Set(["not placed: refused"]));
+  });
+
+  it("places by default content a marker failed to prepare for, and reports the layer missing", async () => {
+    const editor = new Editor();
+    const seen: Placement<string>[] = [];
+    const r = await run([fillField(editor, {}, seen)], { tool: "fill_field", args: { text: LONG } },
+      { gateway: { provenance: watermarked }, module: { markers: [new UnpreparableHtml()] } });
+    await r.session.send("Write it.");
+    expect(editor.html).toBe(LONG);
+    expect(seen[0]!.missing).toContainEqual({ layer: "metadata", method: "html-attribute", reason: undefined });
+    expect(r.gateway.placements[0]!.report.written).toBeUndefined();
+  });
+
+  it("places with `refuse` when another marker of the layer prepared the content", async () => {
+    const editor = new Editor();
+    const seen: Placement<string>[] = [];
+    const second: ContentMarker = {
+      name: "second-mark", layer: "metadata", supports: () => true,
+      prepare: (content: MarkableContent) => ({ ...content, content: `<div data-second-mark="1">${String(content.content)}</div>` }),
+    };
+    const backend = new MemoryBackend({ on_missing: "refuse" });
+    const r = await run([fillField(editor, {}, seen)], { tool: "fill_field", args: { text: LONG } },
+      { gateway: { provenance: watermarked }, module: { backend, markers: [new UnpreparableHtml(), second] } });
+    await r.session.send("Write it.");
+    expect(editor.html).toContain(LONG);
+    expect(editor.html).toContain("data-second-mark");
+    expect(r.entries(ProvenanceEntryTypes.refused)).toEqual([]);
+    expect(seen[0]!.missing).toEqual([]);
+    expect(seen[0]!.layers).toContainEqual({ layer: "metadata", method: "html-attribute", applied: false });
+    expect(backend.reports[0]!.written).toBeUndefined();
   });
 
   it("can be tightened locally, never loosened", async () => {
