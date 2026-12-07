@@ -4,6 +4,44 @@ All notable changes to the Fadenstack TypeScript SDK (every `@fadenstack/*` pack
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the packages follow [Semantic Versioning](https://semver.org/):
 before 1.0, a minor version may break the API, and this file says where it does.
 
+## [0.3.2] - 2026-12-07
+
+0.3.1 with two fixes. No API, data field or default changes.
+
+### Security fixes
+
+None.
+
+### New
+
+None.
+
+### Fixed
+
+- **Content whose marks could not be made is refused under `on_missing: refuse`** (`@fadenstack/provenance`). Under
+  `on_missing: refuse`, content is now refused (`written: false`, "not placed: refused") when every marker of a needed
+  layer fails to prepare, instead of being placed unmarked. Your insert is not called. `place()` throws a
+  `ProvenanceRefusedError` ("Not written: this agent only places content it can mark as AI-generated, and here it could
+  not be marked."), the transcript gets a `provenance.refused` entry and the user a `provenance_refused` notice, as for
+  every refusal. The record is signed by then, so the placement is reported to the server as not written (`written:
+  false`, `failure` `ProvenanceRefusedError`) with every layer `applied: false`, as a failed insert is. A layer counts
+  only when all its markers threw in `prepare`; a metadata marker with `carrier: false` does not count. With the
+  default `record` nothing changes: the content is placed and the layer is reported missing. The .NET SDK 0.3.2 and the
+  Python SDK do the same. [Provenance](docs/provenance.md#what-place-does)
+- **The own-AI wizard no longer states a limit of liability** (`@fadenstack/ui`, so the React, Vue and web panels).
+  `wizardOwnLiability` limited the liability of whoever ships the app, which only that app's own terms can say. It
+  now reads "Liability follows this app's terms and the applicable law." in English, German, French, Spanish and
+  Chinese (Simplified). An app that sets the string with `withStrings` keeps its own text.
+
+### Known limitations
+
+- The own-AI wizard's notice (`wizardOwnNotice`, which names Fadenstack) and its line `wizardOwnBindingVersion` ("The
+  German text is the binding version.") still speak for the maker of the app. An app made by someone else sets them
+  with `withStrings`.
+
+Report a vulnerability to security@fadenstack.com, never in a public issue. Help: <https://fadenstack.com/support/>
+(German: <https://fadenstack.com/de/support/>).
+
 ## [0.3.1] - 2026-11-30
 
 ### Data fields
@@ -27,7 +65,7 @@ Fields added or changed since 0.3.0; no field is removed. A row marked Yes goes 
 | Added | Agent log events 2095 (a request rebuilt after the model refused it as too long: turn id and round) and 2096 (instructions and tools over 30% of the window: token counts) | SDK log | G, S | Say what the history budget did | On; the app's logging settings | Per the app's log | No |
 | Added | Agent log events 2097 (a chat stage took read_result out), 2098 (a round asked again after it stopped with nothing: turn id and round), 2031 (a round asked again after it wrote a tool's arguments as text: turn id and round) and 2099 (a round that ended without an answer: turn id, round, finish reason, token counts, whether it was asked again) | SDK log | G, S | Say why an answer was missing | On; the app's logger | Per the app's log | No |
 | Changed | What goes to the model: when a round after tool results stops with nothing written, it is sent once more with the app's note "write your answer to the person now, from the results above" (one request only; the transcript keeps no trace of it) | G: the request to the gateway; S: the request to the person's endpoint | G, S | An answer instead of "No answer came back" | On; no switch | Not kept | Yes: one more request reaches the server, the note carries no personal data |
-| Changed | What goes to the model: when a reply is a tool's arguments written as text, the round is sent once more with that reply and the app's note "your last reply was the arguments for <tool> written as text, not a call" (one request only; the reply is not kept as the answer) | G: the request to the gateway; S: the request to the person's endpoint | G, S | An answer or a real call instead of arguments shown as the answer | On; no switch | Not kept | Yes: one more request reaches the server; the note names a tool, no personal data |
+| Changed | What goes to the model: when a reply is a tool's arguments written as text, the round is sent once more with that reply and the app's note "your last reply was the arguments for `<tool>` written as text, not a call" (one request only; the reply is not kept as the answer) | G: the request to the gateway; S: the request to the person's endpoint | G, S | An answer or a real call instead of arguments shown as the answer | On; no switch | Not kept | Yes: one more request reaches the server; the note names a tool, no personal data |
 | Added | Profile field `builtin_skills.mode` (`allow` or `disable`; absent counts as `allow`), read from the server | The agent's profile | G | Let the organisation turn the app's own skills off | `allow`; the server (core has no admin switch yet), IT by machine policy, the person per skill | Not kept | Yes: it switches what of the app's own skill texts reaches the server; no personal data |
 | Added | Machine policy key `builtinSkills` | The managed policy (`chrome.storage.managed`, the app's policy file) | G, S | Let an organisation hold the app's own skills off | Allowed; IT by policy; fails closed | Until IT changes it | Yes: it switches what of the app's own skill texts reaches the server; no personal data |
 | Changed | What goes to the model: with local skills off and built-in skills on, a message that matches one of the app's own skills (or names it with `$slug`) brings that skill's text into the request; before, nothing of the app's skills went with local skills off | G: the request to the gateway; S: the request to the person's endpoint | G, S | Let the app's own skills work where personal skills are off | On; the server's `builtin_skills`, IT's `builtinSkills`, the person's switch per skill | Not kept | Yes: more of the app's own text reaches the server; no personal data |
@@ -62,7 +100,7 @@ Fields added or changed since 0.3.0; no field is removed. A row marked Yes goes 
 - **A guard against the same failing call** (`@fadenstack/agents`). From the second round in which the same tool failed with the same arguments, the call's result ends with "[Note from the app: this call has now failed 2 times with the same arguments. Change the arguments or the approach; do not send it again unchanged.]". Other arguments count apart, the same call twice in one round counts once, and the count starts again with each turn. Log event 2033.
 - **A refusal by the organisation's rule says "Not sent", not "Something went wrong"**. A message the organisation's rule refuses (a 403 `pii_pictures_refused` today) shows the turn as "Not sent" with the server's reason, without "Report a problem" and without "Try again": it is no fault, and the same message would be refused again. A real failure keeps "Something went wrong". `TurnViewModel.isRefused` and `errorTitle`. No new words: the existing "Not sent".
 - **Picture support is read again when a picture meets "does not see pictures"** (a panel started during a gateway restart kept the message for the whole chat). The panel now asks the agent's profile as it is, not as it was when the panel started, and a refused picture makes the agent read its profile again at once (at most every 30 seconds); when the model now sees pictures, the message goes and the picture can be added.
-- **A tool call written as text is no answer** (gpt-oss in Ollama wrote find_files' arguments as its reply, and the person saw them as the answer). A reply whose whole text is one JSON object that fits one offered tool's parameters (all its required ones, no others), or a call's envelope (`{"name": "<tool>", "arguments": {...}}`), is held back while it streams and not kept as the answer; the round is asked once more with that reply and the note "[Note from the app, not from the person: your last reply was the arguments for <tool> written as text, not a call. To use the tool, call it; to answer, write your answer for the person.]" ("a tool" when two tools fit). A second time gives the `empty_answer` notice with category `text_call`. A reply that begins with `{` and is no such call is shown whole when it ends. The SDK never runs such text as a call. Agent log event 2031. (`textCall`)
+- **A tool call written as text is no answer** (gpt-oss in Ollama wrote find_files' arguments as its reply, and the person saw them as the answer). A reply whose whole text is one JSON object that fits one offered tool's parameters (all its required ones, no others), or a call's envelope (`{"name": "<tool>", "arguments": {...}}`), is held back while it streams and not kept as the answer; the round is asked once more with that reply and the note "[Note from the app, not from the person: your last reply was the arguments for `<tool>` written as text, not a call. To use the tool, call it; to answer, write your answer for the person.]" ("a tool" when two tools fit). A second time gives the `empty_answer` notice with category `text_call`. A reply that begins with `{` and is no such call is shown whole when it ends. The SDK never runs such text as a call. Agent log event 2031. (`textCall`)
 - **The approval card of a tool that reaches outside says what goes out and what comes in**. The old sentence, "What it is given leaves your organisation: it goes to another site.", was wrong for a read such as the browser lane's, which sends nothing new. Following the tool's class would make it wrong for a web search instead, whose query does leave. So one sentence for every open-world tool: "It works with another site: what it sends there leaves your organisation, and what comes back enters this chat." (German: "Es arbeitet mit einer anderen Website: Was es dorthin sendet, verlässt Ihre Organisation, und was zurückkommt, gelangt in diesen Chat."), in all five languages. The badge stays "Goes outside".
 - **A round that stops with nothing after tool results is asked once more** (gpt-oss in Ollama stopped after a tool result though it had room; as .NET). Only after tool results, only when the round ended with a normal stop and nothing of an answer came (no text, no tool call, no refusal), the same request goes once more with a user-role note at its end: "[Note from the app, not from the person: write your answer to the person now, from the results above.]" (Cline's and Roo's nudge; `NUDGE_NOTE`). If that comes back empty too, the person sees the notice as before. A round that used up its length, a refusal and the turn's first round are not asked again. Agent log event 2098 says so; 2099 gives an empty round's finish reason and token counts (counts only).
 - **A model that reasons anyway gets the reasoning reserve.** The answer's reserve in the history budget is 8,192 tokens, not 4,096, also when the endpoint check found that the model reasons even when told not to (`AgentProfile.thinksWhenOff`, from the check's `thinksWhenOff` in standalone mode; gpt-oss, for one), not only when the person set a reasoning effort. It only makes the history budget smaller.
@@ -167,7 +205,7 @@ Fields added or changed since 0.2.x; no field is removed. A row marked Yes goes 
   sealed head makes a cut-off end visible. The events `tool.executed` and `approval.decided` carry `arguments_sha256` only where the profile
   lists `client_events.arguments_sha256`; for a call the gateway holds (core rc22) the entry takes the gateway's `argumentsSha256`, or the hash of its
   `arguments` text, and the answer carries none; `FakeGateway` knows the fields and the feature. `MyDataSettingsViewModel`
-  shows "Record of tool calls: N entries since <date>, intact" and exports it as a web page (`MyDataSaveRequest.kind` is `"audit"`);
+  shows "Record of tool calls: N entries since `<date>`, intact" and exports it as a web page (`MyDataSaveRequest.kind` is `"audit"`);
   `exportMyData` holds it as `auditLog`; it is shared data, removed with "Remove all" or when no other app uses the person's data.
   Five languages; React and Vue.
 - **Your data per app** ([Data on the device: Export and delete](docs/data-on-device.md#export-and-delete)). `deleteMyData` and

@@ -3,7 +3,7 @@
 Build agents that run in a browser, a web page or Node. They are governed by a Fadenstack server, or run on the person's own AI server in [standalone mode](standalone.md).
 
 !!! note "Server version"
-    This version of the SDK (0.3.1) is built against Fadenstack server 0.7.1 and 0.7.2; from 0.7.2 the profile carries the model's window, which [the history budget](sessions.md#what-a-request-carries) then follows. Agents need a server 0.4.2 or later;
+    This version of the SDK (0.3.2) is built against Fadenstack server 0.7.1 and 0.7.2; from 0.7.2 the profile carries the model's window, which [the history budget](sessions.md#what-a-request-carries) then follows. Agents need a server 0.4.2 or later;
     with 0.4.1 and older, only [plain chat completions](plain-api.md) work, without tool modes, rules and the
     gateway's events. Where a server lacks a route that a newer feature uses, the SDK says so where it can:
     `listTools` answers `null`, signing in by pairing throws a `FadenstackPairingUnsupportedError`, and an agent built
@@ -107,10 +107,10 @@ Then add the packages you need to your project, in one of two ways.
     npm pack --workspaces --pack-destination ../fadenstack-packages
 
     # in your project
-    npm install ../fadenstack-packages/fadenstack-client-<version>.tgz ../fadenstack-packages/fadenstack-agents-<version>.tgz
+    npm install ../fadenstack-packages/fadenstack-client-*.tgz ../fadenstack-packages/fadenstack-agents-*.tgz
     ```
 
-    `<version>` is the `version` in the packages' `package.json`; `npm pack` names each file after it.
+    `npm pack` names each file after the `version` in its `package.json`. Keep one version's files in the folder, so each `*` finds one file.
 
     Install packages that depend on each other in one command. npm then finds `@fadenstack/client` among the files
     instead of looking for it on npm.
