@@ -45,14 +45,14 @@ for the server's profile:
 | `name`, `description` | The agent's name (the slug when there is none) and a description. |
 | `version.instructions` | The agent's own instructions. The person's own instructions, if any, come after them. |
 | `version.host_tool_contract` | The host tools the agent may offer, each with its class (`risk`). A tool with no `risk`, or an unknown one, is unclassified and asks every time. |
-| `version.local_mcp_mode`, `version.local_skills_mode` | `allow` or `disable`. Anything else is `disable`. |
+| `version.local_mcp_mode`, `version.local_skills_mode` | `allow` or `disable`. Anything else is `disable`. Both apply only on a server. Without one, `LocalProfileOptions` decides (below). |
 | `version.ui` | The greeting, suggestions and the rest of the interface settings. |
 
 `model_alias` is ignored. Every other field is kept, so a definition from a newer app reads and writes back whole.
 
 `useLocalProfile(definition, ownInstructions?, options?)` takes the person's settings as `LocalProfileOptions`:
 `localMcp` (off by default), `localSkills` (on by default), `vision` (the person's word on pictures) and `languageStore`.
-The machine policy narrows them.
+The machine policy narrows them. The definition's `local_mcp_mode` and `local_skills_mode` have no effect here.
 
 ## The endpoint
 
