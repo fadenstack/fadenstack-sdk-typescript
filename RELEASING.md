@@ -7,6 +7,8 @@ release for the tag with those files, and core's shared release workflow adds an
 attestations to it. Only then does it publish the same files to npm with trusted publishing: no npm token is stored
 anywhere. A high-severity finding without a statement in `.vex/openvex.json` stops the release before anything is
 published. The SBOM lists the package's own files, so the scan does not cover the packages it depends on.
+`npm audit` checks those in the lock file before the build, without the test and build tools. A known high or critical flaw
+there stops the release.
 
 Started by hand (**Run workflow**), the workflow is a dry run: the build and the supply chain's SBOMs, scan and
 Scorecard, shown in the run's summary; nothing is signed, uploaded or published.

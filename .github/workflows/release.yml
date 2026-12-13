@@ -66,6 +66,10 @@ jobs:
           echo "version=$(node -p "require('./packages/client/package.json').version")" >> "$GITHUB_OUTPUT"
 
       - run: npm ci
+      # The supply chain's scan sees the packages' own files only. This step checks the packages they bring with them, as the
+      # lock file names them, and stops the release on a known high or critical flaw.
+      - name: No known high or critical flaw in the shipped dependencies
+        run: npm audit --omit=dev --audit-level=high
       - name: Third-party notices are current
         run: node scripts/third-party-notices.mjs --check
       - run: npm run typecheck
