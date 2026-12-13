@@ -2,11 +2,11 @@
 
 A tag publishes a release. `.github/workflows/release.yml` checks that the tag names the packages' version, runs
 the type check and the tests, builds, and packs each of the ten `@fadenstack` packages once. It then makes a GitHub
-release for the tag with those files, and core's shared release workflow adds an SBOM per package (CycloneDX, BSI
-TR-03183-2), the OSV scan with OpenVEX and CSAF, the OpenSSF Scorecard, keyless cosign signatures and GitHub's
+release for the tag with those files, and core's shared release workflow adds an SBOM per package
+(CycloneDX), the OSV scan with OpenVEX and CSAF, the OpenSSF Scorecard, keyless cosign signatures and GitHub's
 attestations to it. Only then does it publish the same files to npm with trusted publishing: no npm token is stored
 anywhere. A high-severity finding without a statement in `.vex/openvex.json` stops the release before anything is
-published.
+published. The SBOM lists the package's own files, so the scan does not cover the packages it depends on.
 
 Started by hand (**Run workflow**), the workflow is a dry run: the build and the supply chain's SBOMs, scan and
 Scorecard, shown in the run's summary; nothing is signed, uploaded or published.

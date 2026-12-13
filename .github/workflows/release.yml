@@ -9,8 +9,8 @@ name: Release
 #                   `packages`). A version already on npm (a package's first version is published by hand; a rerun) is
 #                   fetched from npm instead, so every file here is the bytes npm serves.
 #   github-release  a GitHub release for the tag, holding those files.
-#   supply-chain    core's shared release workflow (fadenstack/fadenstack, pinned by commit): an SBOM per package to BSI
-#                   TR-03183-2, the OSV scan with OpenVEX and CSAF (.vex/openvex.json holds this repository's statements),
+#   supply-chain    core's shared release workflow (fadenstack/fadenstack, pinned by commit): an SBOM per package of
+#                   its own files, the OSV scan with OpenVEX and CSAF (.vex/openvex.json holds this repository's statements),
 #                   the OpenSSF Scorecard, keyless cosign signatures and GitHub's attestations, all added to the release.
 #   publish         npm, the same files, only after the supply chain passed: a high-severity finding without a VEX
 #                   statement stops the release before anything is published (CRA Annex I part II).
@@ -130,7 +130,7 @@ jobs:
           case "$VERSION" in *-*) prerelease=(--prerelease) ;; esac
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${prerelease[@]}" \
             --title "Fadenstack TypeScript SDK $VERSION" \
-            --notes "The packages of this release, the same files npm serves. What changed is in CHANGELOG.md. The supply-chain job adds an SBOM per package (CycloneDX, BSI TR-03183-2), the vulnerability report (OpenVEX, CSAF), cosign signatures and the build provenance; npm has its own provenance statement for each package it got from this workflow." \
+            --notes "The packages of this release, the same files npm serves. What changed is in CHANGELOG.md. The supply-chain job adds an SBOM per package (CycloneDX), the vulnerability report (OpenVEX, CSAF), cosign signatures and the build provenance; npm has its own provenance statement for each package it got from this workflow. The SBOM lists the package's own files. The packages it depends on are in the package's metadata." \
             "${files[@]}"
 
   supply-chain:
