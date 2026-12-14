@@ -57,3 +57,5 @@ Vue 3.5 or later is a peer dependency. The package is an ES module with type dec
 - Documentation: <https://developers.fadenstack.com/sdk/typescript/chat-panel/>
 - Source and issues: <https://github.com/fadenstack/fadenstack-sdk-typescript>
 - Licence: Apache-2.0 (LICENSE and NOTICE are in the package)
+
+Published by Emagin8 UG (haftungsbeschränkt), Germany. [Impressum](https://fadenstack.com/impressum/)

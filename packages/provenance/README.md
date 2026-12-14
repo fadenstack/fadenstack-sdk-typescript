@@ -126,3 +126,5 @@ yours. Marks must not be removed: do not strip them in your hosts, and tell your
 
 - Documentation: <https://developers.fadenstack.com/sdk/typescript/provenance/>
 - Source and issues: <https://github.com/fadenstack/fadenstack-sdk-typescript>
+
+Published by Emagin8 UG (haftungsbeschränkt), Germany. [Impressum](https://fadenstack.com/impressum/)
