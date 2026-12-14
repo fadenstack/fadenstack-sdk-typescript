@@ -41,3 +41,5 @@ await skills.store?.add({ name: "house-style", description: "Writes replies in t
   turn, marked as skill text. The preferred tools are a hint in that text. A skill without a `faden.yaml`, or with one that does not
   read (logged), is listed as before.
 - **Skill text is untrusted.** It never changes a tool's class, a mode or a grant.
+
+Published by Emagin8 UG (haftungsbeschränkt), Germany. [Impressum](https://fadenstack.com/impressum/)

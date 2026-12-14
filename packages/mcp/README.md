@@ -23,3 +23,5 @@ await mcp.setEnabled("notes", true);
   server, the administrator: `trustedServers`) marked trusted; only they raise a tool to read or write.
 - Governed: the profile's `local_mcp.mode`. Standalone: the person's setting, under the machine policy's `mcp`.
 - A server must answer CORS requests that carry `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` and `Mcp-Session-Id`.
+
+Published by Emagin8 UG (haftungsbeschränkt), Germany. [Impressum](https://fadenstack.com/impressum/)

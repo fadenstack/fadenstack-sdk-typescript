@@ -30,3 +30,5 @@ pass-through `Provenance` for tools that place content (`toolContext({ services:
 - Documentation: <https://developers.fadenstack.com/sdk/typescript/testing/>
 - Source and issues: <https://github.com/fadenstack/fadenstack-sdk-typescript>
 - Licence: Apache-2.0 (LICENSE and NOTICE are in the package)
+
+Published by Emagin8 UG (haftungsbeschränkt), Germany. [Impressum](https://fadenstack.com/impressum/)
