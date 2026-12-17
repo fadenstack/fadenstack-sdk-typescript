@@ -424,9 +424,12 @@ describe("the DigiCert roots", () => {
 });
 
 describe("the local backup (F10)", () => {
-  /** A clock that moves a minute each time it is asked. */
+  /**
+   * A clock that moves a minute each time it is asked. It starts a day before the real time, because the test
+   * authority's certificate is valid from 30 days before the real time: a fixed start date falls out of that window.
+   */
   const ticking = (): (() => Date) => {
-    let at = Date.UTC(2026, 10, 14, 9, 0, 0);
+    let at = Date.now() - 86_400_000;
     return () => new Date((at += 60_000));
   };
 
