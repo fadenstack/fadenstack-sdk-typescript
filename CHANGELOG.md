@@ -4,6 +4,42 @@ All notable changes to the Fadenstack TypeScript SDK (every `@fadenstack/*` pack
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the packages follow [Semantic Versioning](https://semver.org/):
 before 1.0, a minor version may break the API, and this file says where it does.
 
+## [0.3.3] - 2026-12-18
+
+0.3.2 with updated development and test dependencies. The code of all ten packages is unchanged: no API, data field
+or default changes.
+
+### Security fixes
+
+These update the repository's dependencies, not the code of the published packages.
+
+- **cross-spawn 7.1.2** (GHSA-ghv9-86vm-4v8m, GHSA-w3gc-668g-rf8f, GHSA-m6qr-m48x-3xhh). `@modelcontextprotocol/client`
+  brings it for its `/stdio` entry. `@fadenstack/mcp` imports only the client's main entry and starts no programs.
+  Your app's own lock file decides which cross-spawn it installs.
+- **ws 8.23.2** (GHSA-37g9-w4hg-h9qr). Only jsdom brings it, for the SDK's own tests. No published package uses it.
+- **vite 8.4.4** (GHSA-p4f5-76q4-ffq7: a development server reachable from the network could run code). vite serves
+  only the tests and the web sample. No published package contains or requires it.
+
+### New
+
+- **Each package README names the publisher**, with a link to the Impressum.
+- **The security policy says that the latest release gets security fixes** (`SECURITY.md`).
+
+### Fixed
+
+- **The standalone page now says when two agent settings apply** (`docs/standalone.md`). The agent definition's
+  `local_mcp_mode` and `local_skills_mode` apply only with a server. Without a server, `LocalProfileOptions` decides.
+  Behaviour is unchanged.
+
+### Known limitations
+
+- The own-AI wizard's `wizardOwnNotice` (which names Fadenstack) and `wizardOwnBindingVersion` ("The German text is
+  the binding version.") still speak for the maker of the app. An app made by someone else sets them with
+  `withStrings`.
+
+Report a vulnerability to security@fadenstack.com, never in a public issue. Help: <https://fadenstack.com/support/>
+(German: <https://fadenstack.com/de/support/>).
+
 ## [0.3.2] - 2026-12-07
 
 0.3.1 with two fixes. No API, data field or default changes.
