@@ -75,16 +75,20 @@ const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typ
 
 /**
  * What the endpoint's dialect says about the thinking menu, for the profile's `ui.reasoning`: no level where the dialect sends no
- * thinking switch (F7); a note on Off where the check found the model thinks anyway (F10). Undefined: nothing to say, or a
- * host's own streamer (no dialect).
+ * thinking switch (F7); a note on Off where the check found the model thinks anyway (F10); only Auto and Off where the model
+ * takes no level (`effort_levels: false`). Undefined: nothing to say, or a host's own streamer (no dialect).
  */
 function reasoningUi(dialect: EndpointDialect | undefined, report: EndpointReport | undefined): Record<string, unknown> | undefined {
   if (!dialect) return undefined;
   if (dialect.thinking === "None") return { offered: false };
+  const noLevels = dialect.thinking === "ReasoningEffort" && (dialect.effortLevels === false || report?.effortLevels === false);
+  const ui: Record<string, unknown> = {};
   if (dialect.thinksWhenOff === true || report?.thinksWhenOff === true) {
-    return { thinks_when_off: dialect.thinking === "ReasoningEffort" ? "lowest" : "always" };
+    // Off sends the lowest level where the model has levels; with none it cannot stop.
+    ui["thinks_when_off"] = dialect.thinking === "ReasoningEffort" && !noLevels ? "lowest" : "always";
   }
-  return undefined;
+  if (noLevels) ui["effort_levels"] = false;
+  return Object.keys(ui).length > 0 ? ui : undefined;
 }
 
 /**

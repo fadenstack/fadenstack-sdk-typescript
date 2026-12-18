@@ -383,7 +383,7 @@ describe("the endpoint check", () => {
     const json = JSON.parse(report.toJson()) as Record<string, unknown>;
     expect(Object.keys(json)).toEqual([
       "baseUrl", "model", "checkedAt", "server", "serverVersion", "dialect", "reachable", "keyAccepted", "models", "chat", "usage",
-      "toolCalls", "vision", "thinksWhenOff", "contextLength", "modelContextLength", "pictures", "watermark", "problems",
+      "toolCalls", "vision", "thinksWhenOff", "effortLevels", "contextLength", "modelContextLength", "pictures", "watermark", "problems",
     ]);
     expect(json["server"]).toBe("Ollama");
     expect(json["dialect"]).toBe("ollama");
@@ -405,6 +405,7 @@ describe("the endpoint check", () => {
     expect(report.problems).toEqual([EndpointProblem.NoToolCalls, EndpointProblem.OllamaDefaultContext]);
     expect(report.checkedAt).toBe(Date.parse("2026-11-14T10:20:30.123Z"));
     expect(report.thinksWhenOff).toBeNull(); // a report saved without the field
+    expect(report.effortLevels).toBeNull();
   });
 
   it("thinksWhenOff round trips and a report without it reads as null (F10)", async () => {
@@ -460,6 +461,72 @@ describe("thinking under the off switch (F10)", () => {
     const check = new EndpointCheck({ baseUrl: "http://localhost:11434/v1", model: "m", dialect: { ...EndpointDialect.ollama, thinksWhenOff: true }, fetch: fake.fetch });
     await check.run();
     expect(fake.requests.find(toolProbe)!.json()["reasoning_effort"]).toBe("none");
+  });
+});
+
+describe("thinking levels the model does not have (Ollama with qwen3, 18 Dec 2026)", () => {
+  const noLevels = () => OpenAiFake.error(400, { error: { message: "think value \"low\" is not supported for this model", type: "api_error", param: null, code: null } });
+  const effortOf = (r: { json: () => Record<string, unknown> }) => r.json()["reasoning_effort"];
+  const chats = (fake: OpenAiFake) => fake.requests.filter(isChat);
+  const refuseLevels = (fake: OpenAiFake) => {
+    fake.intercept = (r) => (isChat(r) && ["low", "medium", "high"].includes(effortOf(r) as string) ? noLevels() : undefined);
+  };
+
+  it("a 400 for \"low\" gives effortLevels false; the probe asked one token at low, then without it", async () => {
+    const { check, fake } = make();
+    refuseLevels(fake);
+    fake.answers.push(OpenAiFake.text("OK"), OpenAiFake.calls(["call-1", "report_ready", "{}"]));
+    const report = await check.run();
+    expect(report.effortLevels).toBe(false);
+    expect(report.usable).toBe(true);
+    const probe = chats(fake).filter((r) => r.json()["max_tokens"] === 1 && (effortOf(r) === "low" || effortOf(r) === undefined)).slice(-2);
+    expect(probe.map(effortOf)).toEqual(["low", undefined]);
+  });
+
+  it("a model that takes \"low\" (gpt-oss) gives true", async () => {
+    const { check, fake } = make();
+    fake.answers.push(OpenAiFake.text("OK"), OpenAiFake.calls(["call-1", "report_ready", "{}"]));
+    const report = await check.run();
+    expect(report.effortLevels).toBe(true);
+    expect(chats(fake).filter((r) => effortOf(r) === "low")).toHaveLength(1);
+  });
+
+  it("another error leaves it unknown", async () => {
+    const { check, fake } = make();
+    fake.intercept = (r) => (isChat(r) && effortOf(r) === "low" ? OpenAiFake.error(500, { error: { message: "boom" } }) : undefined);
+    fake.answers.push(OpenAiFake.text("OK"), OpenAiFake.calls(["call-1", "report_ready", "{}"]));
+    expect((await check.run()).effortLevels).toBeNull();
+  });
+
+  it("a dialect without reasoning_effort sends no level probe and leaves it unknown", async () => {
+    for (const [base, dialect] of [["http://localhost:8000/v1", EndpointDialect.vllm], ["http://localhost:1234/v1", EndpointDialect.lmStudio]] as const) {
+      const { check, fake } = make(base, dialect);
+      fake.answers.push(OpenAiFake.text("OK"), OpenAiFake.calls(["call-1", "report_ready", "{}"]));
+      const report = await check.run();
+      expect(report.effortLevels).toBeNull();
+      expect(chats(fake).filter((r) => effortOf(r) === "low")).toHaveLength(0);
+    }
+  });
+
+  it("reasoning left in the answer text, ended by </think>, counts as thinking when off (qwen3:4b)", async () => {
+    const { check, fake } = make();
+    refuseLevels(fake);
+    fake.answers.push(OpenAiFake.text("OK"), { ...OpenAiFake.calls(["call-1", "report_ready", "{}"]), content: "Okay, the user wants a call.\n</think>\n\n" });
+    const report = await check.run();
+    expect(report.thinksWhenOff).toBe(true);
+    expect(report.effortLevels).toBe(false);
+  });
+
+  it("effortLevels round trips, and a report without it reads as null", async () => {
+    const { check, fake } = make();
+    refuseLevels(fake);
+    fake.answers.push(OpenAiFake.text("OK"), OpenAiFake.calls(["call-1", "report_ready", "{}"]));
+    const report = await check.run();
+    expect(JSON.parse(report.toJson())["effortLevels"]).toBe(false);
+    expect(EndpointReport.fromJson(report.toJson()).effortLevels).toBe(false);
+    const without = JSON.parse(report.toJson()) as Record<string, unknown>;
+    delete without["effortLevels"];
+    expect(EndpointReport.fromJson(JSON.stringify(without)).effortLevels).toBeNull();
   });
 });
 

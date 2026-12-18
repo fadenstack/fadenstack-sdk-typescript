@@ -112,11 +112,19 @@ export interface EndpointDialect {
   readonly watermarkSwitchOff: WatermarkSwitchOff;
   /**
    * The check found that the model thinks although the off switch was sent (gpt-oss ignores `reasoning_effort: "none"`; it knows
-   * only low, medium and high). With a `ReasoningEffort` switch, Off then sends `low`, the lowest level the model has; a
+   * only low, medium and high). With a `ReasoningEffort` switch, Off then sends `low`, the lowest level the model has, or no
+   * field where the model has no levels (`effortLevels: false`: the server then keeps the reasoning out of the answer); a
    * `ChatTemplateKwargs` switch has no lower level and still sends the off switch. Set from the check's report
    * (`EndpointReport.thinksWhenOff`); absent means no. .NET: `EndpointDialect.ThinksWhenOff`.
    */
   readonly thinksWhenOff?: boolean;
+  /**
+   * `false`: the model takes no `reasoning_effort` level, only the off switch (Ollama with qwen3 answers 400, `think value "low"
+   * is not supported for this model`). Low, medium and high then send no field, so the model thinks as it does by default.
+   * Set from the check's report (`EndpointReport.effortLevels`), or by the chat client after that answer; absent means the
+   * levels are sent. .NET: `EndpointDialect.EffortLevels`.
+   */
+  readonly effortLevels?: boolean;
 }
 
 const dialect = (name: string, changes: Partial<EndpointDialect> = {}): EndpointDialect =>

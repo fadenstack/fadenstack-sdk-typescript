@@ -63,6 +63,9 @@ export function reasoningRecord(effort: ReasoningEffort | undefined): string {
 
 const RANK: Record<ReasoningEffort, number> = { none: 0, minimal: 1, low: 2, medium: 3, high: 4, xhigh: 5 };
 
+/** The levels left where the model takes no level (`ui.reasoning.effort_levels: false`): Low, Medium and High would send nothing. */
+const AUTO_AND_OFF: readonly ReasoningLevel[] = Object.freeze(["auto", "off"] as const);
+
 /**
  * The levels an agent offers: always Auto and Off, and Low, Medium and High up to the maximum the server may set in the
  * agent's profile, `ui.reasoning` (`{"max": "low"}`; the gateway's scale none, minimal, low, medium, high, xhigh or max:
@@ -70,7 +73,8 @@ const RANK: Record<ReasoningEffort, number> = { none: 0, minimal: 1, low: 2, med
  * not readable, all five are offered and Auto sends no field. With one, Auto means the maximum. `ui.reasoning.offered: false`
  * (a standalone agent on a dialect with no thinking switch, F7) offers no level at all. `ui.reasoning.thinks_when_off`
  * (`"lowest"`: Off sends the model's lowest level; `"always"`: the model thinks even when Off, F10) only changes what the Off item
- * says. .NET: `ReasoningChoices`.
+ * says. `ui.reasoning.effort_levels: false` (a standalone model that takes no level, such as qwen3 on Ollama) offers only Auto
+ * and Off. .NET: `ReasoningChoices`.
  */
 export class ReasoningChoices {
   /** All five levels and no maximum: what an agent offers when its profile says nothing usable. */
@@ -112,6 +116,11 @@ export class ReasoningChoices {
     const when = fields?.["thinks_when_off"];
     const thinks = when === "lowest" || when === "always" ? when : undefined;
     const raw = fields?.["max"];
+    if (fields?.["effort_levels"] === false) {
+      // Low, Medium and High would send nothing; a maximum of none still leaves only Off and Auto (which then means Off).
+      const cap: ReasoningEffort | undefined = typeof raw === "string" && ["none", "minimal"].includes(raw.trim().toLowerCase()) ? "none" : undefined;
+      return new ReasoningChoices(AUTO_AND_OFF, cap, thinks);
+    }
     if (typeof raw !== "string") return thinks ? new ReasoningChoices(REASONING_LEVELS, undefined, thinks) : ReasoningChoices.everything;
     const name = raw.trim().toLowerCase();
     // "max" is the top of the gateway's scale: the server lets the agent think as long as it likes.

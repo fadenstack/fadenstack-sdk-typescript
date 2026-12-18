@@ -1712,7 +1712,7 @@ describe("wizard: the check and the model pick", () => {
     await rig.press("continue");
     expect(rig.vm.step).toBe(WizardStep.OwnResult);
     const chats = fake.requests.filter(isChat);
-    expect(chats).toHaveLength(3); // one chat probe, one tool probe, one vision probe
+    expect(chats).toHaveLength(4); // one chat probe, one tool probe, one vision probe, one thinking-level probe
     expect(chats.every((r) => r.json()["model"] === "m2")).toBe(true);
     expect(chats.some((r) => r.body.includes("image_url"))).toBe(true);
     expect(rig.vm.report!.model).toBe("m2");

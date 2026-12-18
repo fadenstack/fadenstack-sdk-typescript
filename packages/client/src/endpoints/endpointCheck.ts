@@ -96,6 +96,12 @@ export interface EndpointReportData {
    * saw reasoning anyway: gpt-oss). null: the dialect sends no switch, or the probe did not run. Reports saved before this field read as null.
    */
   thinksWhenOff: boolean | null;
+  /**
+   * Whether the model takes a `reasoning_effort` level: false when the server answered `low` with a 400 that says the model has
+   * none (Ollama with qwen3), true when it took it, null when not known (another error, a dialect without that switch, or the
+   * probe did not run). Optional: reports saved before this field, and data an app makes, read as null.
+   */
+  effortLevels?: boolean | null;
   /** The context length that applies: the person's, else the server's running setting (Ollama: the model's `num_ctx`, else the loaded model's length in `/api/ps`), else null (unknown). */
   contextLength: number | null;
   /** The model's own maximum, where the server says (Ollama's model_info, vLLM's max_model_len). */
@@ -130,6 +136,7 @@ export class EndpointReport implements EndpointReportData {
   readonly toolCalls: boolean | null;
   readonly vision: boolean | null;
   readonly thinksWhenOff: boolean | null;
+  readonly effortLevels: boolean | null;
   readonly contextLength: number | null;
   readonly modelContextLength: number | null;
   readonly pictures: boolean;
@@ -151,6 +158,7 @@ export class EndpointReport implements EndpointReportData {
     this.toolCalls = data.toolCalls;
     this.vision = data.vision;
     this.thinksWhenOff = data.thinksWhenOff;
+    this.effortLevels = data.effortLevels ?? null;
     this.contextLength = data.contextLength;
     this.modelContextLength = data.modelContextLength;
     this.pictures = data.pictures;
@@ -175,7 +183,7 @@ export class EndpointReport implements EndpointReportData {
       baseUrl: this.baseUrl, model: this.model, checkedAt: new Date(this.checkedAt).toISOString(), server: this.server,
       serverVersion: this.serverVersion, dialect: this.dialect, reachable: this.reachable, keyAccepted: this.keyAccepted,
       models: this.models, chat: this.chat, usage: this.usage, toolCalls: this.toolCalls, vision: this.vision,
-      thinksWhenOff: this.thinksWhenOff,
+      thinksWhenOff: this.thinksWhenOff, effortLevels: this.effortLevels,
       contextLength: this.contextLength, modelContextLength: this.modelContextLength, pictures: this.pictures,
       watermark: { status: w.status, source: w.source, checked: w.checked, requested: w.requested, confirmed: w.confirmed },
       problems: this.problems,
@@ -210,6 +218,7 @@ export class EndpointReport implements EndpointReportData {
       toolCalls: flag(r["toolCalls"]),
       vision: flag(r["vision"]),
       thinksWhenOff: flag(r["thinksWhenOff"]),
+      effortLevels: flag(r["effortLevels"]),
       contextLength: count(r["contextLength"]),
       modelContextLength: count(r["modelContextLength"]),
       pictures: r["pictures"] === true,
@@ -301,7 +310,7 @@ export class EndpointCheck {
     let report: EndpointReportData = {
       baseUrl: String(endpoint.baseUrl), model, checkedAt: Date.now(), server, serverVersion: null, dialect: dialect.name,
       reachable: false, keyAccepted: null, models: [], chat: null, usage: null, toolCalls: null, vision: null, thinksWhenOff: null,
-      contextLength: null, modelContextLength: null, pictures: false,
+      effortLevels: null, contextLength: null, modelContextLength: null, pictures: false,
       watermark: TextWatermarks.for(server, null, dialect.requestWatermark, null), problems: [],
     };
     const transport = new EndpointTransport(endpoint);
@@ -370,9 +379,11 @@ export class EndpointCheck {
 
     // 3. The tool-call probe. It sends the dialect's own off switch (never the "lowest level" stand-in), and notes whether the
     // model reasoned anyway (thinksWhenOff).
+    let offTaken = false;
     try {
       const probe = await probeTools(client, dialect, endpoint, signal);
       report = { ...report, toolCalls: probe.toolCalls, thinksWhenOff: probe.thinksWhenOff };
+      offTaken = true;
     } catch (e) {
       if (e instanceof FadenstackApiError && (e.status === 400 || e.status === 422 || e.status === 500)) {
         report = { ...report, toolCalls: false }; // "does not support tools"
@@ -402,7 +413,13 @@ export class EndpointCheck {
       }
     }
 
-    // 5. The context length.
+    // 5. Thinking levels: where the off switch was taken, one token at "low". A model with no levels (qwen3 on Ollama) gets a
+    // 400 for it, and then Low, Medium and High send no field (effortLevels).
+    if (dialect.thinking === "ReasoningEffort" && offTaken) {
+      report = { ...report, effortLevels: await probeLevels(endpoint, dialect, signal) };
+    }
+
+    // 6. The context length.
     const { running, maximum } = await contextOf(transport, model, server, listing, signal);
     const context = options.contextLength ?? running;
     report = { ...report, contextLength: context, modelContextLength: maximum };
@@ -481,12 +498,39 @@ async function probeTools(chat: DirectChatClient, dialect: EndpointDialect, endp
   let called = false;
   let finished = false;
   let reasoned = false;
+  let text = "";
   for await (const update of client.stream([{ role: "user", content: `Call the tool ${PROBE_TOOL} now, with no arguments.` }], options)) {
     if (update.type === "tool_calls" && update.calls.some((c) => c.name === PROBE_TOOL)) called = true;
     if (update.type === "finish" && update.reason === "stop") finished = true;
     if (update.type === "reasoning" && update.text.trim().length > 0) reasoned = true;
+    if (update.type === "text" && text.length < THINK_END_SCAN) text += update.text;
   }
+  // A model that cannot stop thinking, told "none", may write its reasoning into the answer, ended by `</think>` (qwen3:4b on
+  // Ollama 0.17): it reasoned too.
+  if (text.includes(THINK_END)) reasoned = true;
   return { toolCalls: called ? true : finished ? false : null, thinksWhenOff: dialect.thinking === "None" ? null : reasoned };
+}
+
+/** The end of a reasoning block that a server left in the answer text. */
+const THINK_END = "</think>";
+/** How much of the probe's answer text is searched for it (the probe allows TOOL_PROBE_MAX_TOKENS tokens). */
+const THINK_END_SCAN = 64 * 1024;
+
+/**
+ * Whether the model takes a thinking level: one token at `low`. false when the endpoint refused it as a level the model does
+ * not have (the chat client then sent the request again without it), true when it took it, null on any other error.
+ */
+async function probeLevels(endpoint: ModelEndpoint, dialect: EndpointDialect, signal: AbortSignal | undefined): Promise<boolean | null> {
+  // Its own client, with the levels assumed and the real off switch, so the answer is about "low" itself.
+  const probe: ModelEndpoint = { ...endpoint, dialect: { ...dialect, thinksWhenOff: false, effortLevels: true } };
+  const client = new DirectChatClient(probe, new EndpointTransport(probe));
+  try {
+    await client.complete([{ role: "user", content: "Reply with OK." }], withSignal({ maxTokens: 1, reasoningEffort: "low" }, signal));
+  } catch (e) {
+    if (e instanceof FadenstackError) return client.effortLevelsRefused ? false : null;
+    throw e;
+  }
+  return !client.effortLevelsRefused;
 }
 
 async function modelsWithRaw(transport: EndpointTransport, signal: AbortSignal | undefined): Promise<{ models: string[]; owner: string | undefined; raw: Json }> {

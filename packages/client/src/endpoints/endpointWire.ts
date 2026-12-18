@@ -31,9 +31,16 @@ export function endpointRequest(
   delete body["reasoning_effort"];
   if (effort !== undefined) {
     if (dialect.thinking === "ReasoningEffort") {
-      // A model that thinks when told "none" (gpt-oss) has "low" as its lowest level: Off sends that.
-      body["reasoning_effort"] = effort === "none" && dialect.thinksWhenOff === true ? "low"
-        : effort === "xhigh" && !dialect.extraHighEffort ? "high" : effort;
+      const levels = dialect.effortLevels !== false;
+      if (effort === "none") {
+        // A model that thinks when told "none" (gpt-oss) has "low" as its lowest level: Off sends that. One with no levels
+        // (qwen3 on Ollama) cannot stop: Off sends no field, so the server keeps the reasoning out of the answer text.
+        if (dialect.thinksWhenOff !== true) body["reasoning_effort"] = "none";
+        else if (levels) body["reasoning_effort"] = "low";
+      } else if (levels) {
+        body["reasoning_effort"] = effort === "xhigh" && !dialect.extraHighEffort ? "high" : effort;
+      }
+      // No levels: a level sends no field, and the model thinks as it does by default.
     } else if (dialect.thinking === "ChatTemplateKwargs") {
       body["chat_template_kwargs"] = { enable_thinking: effort !== "none" };
     }

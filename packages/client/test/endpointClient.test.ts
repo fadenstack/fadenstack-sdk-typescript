@@ -369,6 +369,73 @@ describe("the dialects", () => {
   });
 });
 
+describe("thinking levels a model does not have (Ollama with qwen3)", () => {
+  // Ollama 0.17.1's answer to `reasoning_effort: "low"` for qwen3 (measured 18 Dec 2026, also for "medium" and "high").
+  const noLevels = () => OpenAiFake.error(400, { error: { message: "think value \"low\" is not supported for this model", type: "api_error", param: null, code: null } });
+  const effortOf = (r: { json: () => Record<string, unknown> }) => r.json()["reasoning_effort"];
+  const chats = (fake: OpenAiFake) => fake.requests.filter((r) => r.url.pathname.endsWith("/chat/completions"));
+
+  it.each([["low"], ["medium"], ["high"], ["xhigh"]] as const)("with effortLevels false, %s sends no field", async (effort) => {
+    const { client, fake } = make(undefined, { dialect: { ...EndpointDialect.ollama, effortLevels: false } });
+    await streamed(client, { reasoningEffort: effort });
+    expect(fake.requests[0]!.json()).not.toHaveProperty("reasoning_effort");
+  });
+
+  it("Off: none; low where the model thinks anyway and has levels; nothing where it thinks anyway and has none", async () => {
+    const off = async (dialect: EndpointDialect) => {
+      const { client, fake } = make(undefined, { dialect });
+      await streamed(client, { reasoningEffort: "none" });
+      return effortOf(fake.requests[0]!);
+    };
+    expect(await off(EndpointDialect.ollama)).toBe("none");
+    expect(await off({ ...EndpointDialect.ollama, effortLevels: false })).toBe("none"); // qwen3:8b stops
+    expect(await off({ ...EndpointDialect.ollama, thinksWhenOff: true })).toBe("low"); // gpt-oss
+    expect(await off({ ...EndpointDialect.ollama, thinksWhenOff: true, effortLevels: false })).toBeUndefined(); // qwen3:4b
+  });
+
+  it("streamed: the refused level is sent once more without the field, and never again", async () => {
+    const { client, fake } = make(undefined, { dialect: EndpointDialect.ollama });
+    fake.intercept = (r) => (r.url.pathname.endsWith("/chat/completions") && effortOf(r) !== undefined ? noLevels() : undefined);
+    fake.answers.push(OpenAiFake.text("391"), OpenAiFake.text("392"));
+
+    expect((await streamed(client, { reasoningEffort: "high" })).text).toBe("391");
+    expect(chats(fake).map(effortOf)).toEqual(["high", undefined]);
+    expect(client.effortLevelsRefused).toBe(true);
+
+    expect((await streamed(client, { reasoningEffort: "low" })).text).toBe("392");
+    expect(chats(fake).map(effortOf)).toEqual(["high", undefined, undefined]);
+  });
+
+  it("whole answers too", async () => {
+    const { client, fake } = make(undefined, { dialect: EndpointDialect.ollama });
+    fake.intercept = (r) => (r.url.pathname.endsWith("/chat/completions") && effortOf(r) !== undefined ? noLevels() : undefined);
+    fake.answers.push(OpenAiFake.text("391"));
+    expect((await client.complete(hi, { reasoningEffort: "medium" })).text).toBe("391");
+    expect(chats(fake).map(effortOf)).toEqual(["medium", undefined]);
+  });
+
+  it("is not sent again where the request would not change (Off sends none), nor after another 400", async () => {
+    const off = make(undefined, { dialect: EndpointDialect.ollama });
+    off.fake.intercept = () => noLevels();
+    expect(await failure(() => streamed(off.client, { reasoningEffort: "none" }))).toMatchObject({ status: 400 });
+    expect(chats(off.fake)).toHaveLength(1);
+    expect(off.client.effortLevelsRefused).toBe(false);
+
+    const other = make(undefined, { dialect: EndpointDialect.ollama });
+    other.fake.intercept = () => OpenAiFake.error(400, { error: { message: "invalid request" } });
+    expect(await failure(() => streamed(other.client, { reasoningEffort: "low" }))).toMatchObject({ status: 400 });
+    expect(chats(other.fake)).toHaveLength(1);
+    expect(other.client.effortLevelsRefused).toBe(false);
+  });
+
+  it("a second refusal after the retry is the error", async () => {
+    const { client, fake } = make(undefined, { dialect: EndpointDialect.ollama });
+    fake.intercept = () => noLevels();
+    expect(await failure(() => streamed(client, { reasoningEffort: "low" }))).toMatchObject({ status: 400 });
+    expect(chats(fake)).toHaveLength(2);
+  });
+});
+
 describe("the transport rules", () => {
   it.each([
     "http://127.0.0.1:1234/v1",

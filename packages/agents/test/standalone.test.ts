@@ -551,9 +551,9 @@ describe("the endpoint's watermark, recorded per answer (F10)", () => {
 }
 
 describe("the thinking menu of a standalone agent (F7, F10)", () => {
-  const reportWith = (thinksWhenOff: boolean | null, dialect: string) => new EndpointReport({
+  const reportWith = (thinksWhenOff: boolean | null, dialect: string, effortLevels: boolean | null = null) => new EndpointReport({
     baseUrl: LOCAL, model: "gpt-oss:20b", checkedAt: 0, server: "Ollama", serverVersion: null, dialect, reachable: true, keyAccepted: true,
-    models: ["gpt-oss:20b"], chat: true, usage: true, toolCalls: true, vision: null, thinksWhenOff, contextLength: null, modelContextLength: null,
+    models: ["gpt-oss:20b"], chat: true, usage: true, toolCalls: true, vision: null, thinksWhenOff, effortLevels, contextLength: null, modelContextLength: null,
     pictures: false, watermark: { status: "Unknown", source: null, checked: null, requested: false, confirmed: null }, problems: [],
   });
   const withDialect = (dialect: EndpointDialect, report?: EndpointReport) => {
@@ -596,6 +596,34 @@ describe("the thinking menu of a standalone agent (F7, F10)", () => {
     await agent.setReasoning("off");
     await (await agent.startSession()).send("Hi");
     expect(chats(fake).at(-1)!.json()["reasoning_effort"]).toBe("none");
+  });
+
+  it("a model with no levels that thinks anyway (qwen3:4b): Auto and Off only, Off sends nothing and says it still thinks", async () => {
+    const { agent, fake } = withDialect(EndpointDialect.ollama, reportWith(true, "ollama", false));
+    await agent.start();
+    expect(agent.reasoningChoices.levels).toEqual(["auto", "off"]);
+    expect(agent.reasoningChoices.thinksWhenOff).toBe("always");
+    await agent.setReasoning("off");
+    await (await agent.startSession()).send("Hi");
+    expect(chats(fake).at(-1)!.json()).not.toHaveProperty("reasoning_effort");
+  });
+
+  it("a model with no levels that stops when told (qwen3:8b): Off sends none, and a saved High sends nothing", async () => {
+    const { agent, fake } = withDialect(EndpointDialect.ollama, reportWith(false, "ollama", false));
+    await agent.start();
+    expect(agent.reasoningChoices.levels).toEqual(["auto", "off"]);
+    expect(agent.reasoningChoices.thinksWhenOff).toBeUndefined();
+    await agent.setReasoning("off");
+    const session = await agent.startSession();
+    await session.send("Hi");
+    expect(chats(fake).at(-1)!.json()["reasoning_effort"]).toBe("none");
+    // A level picked before the check found none, or set by the app, goes out without the field.
+    const app = FadenstackAgent.createBuilder()
+      .useEndpoint({ baseUrl: LOCAL, model: "qwen3:8b", dialect: EndpointDialect.ollama, fetch: fake.fetch }, reportWith(false, "ollama", false))
+      .useLocalProfile(AgentDefinition.fromJson(DEFINITION)).useReasoning("high")
+      .useSessionStore(new MemorySessionStore()).useApprovalStore(new MemoryApprovalStore()).build();
+    await (await app.startSession()).send("Hi");
+    expect(chats(fake).at(-1)!.json()).not.toHaveProperty("reasoning_effort");
   });
 
   it("a chat-template dialect keeps the off switch and says the model thinks anyway", async () => {

@@ -44,6 +44,17 @@ describe("the levels a profile offers", () => {
     expect([choices.levels.length, choices.max]).toEqual([5, undefined]);
   });
 
+  it("effort_levels false (a model with no levels) offers only Auto and Off, and keeps the note on Off", () => {
+    const choices = ReasoningChoices.fromUi({ reasoning: { effort_levels: false, thinks_when_off: "always" } });
+    expect(choices.levels).toEqual(["auto", "off"]);
+    expect(choices.max).toBeUndefined();
+    expect(choices.thinksWhenOff).toBe("always");
+    expect(ReasoningChoices.fromUi({ reasoning: { effort_levels: false, max: "none" } }).max).toBe("none");
+    expect(ReasoningChoices.fromUi({ reasoning: { effort_levels: false, max: "high" } }).max).toBeUndefined();
+    expect(ReasoningChoices.fromUi({ reasoning: { effort_levels: true } }).levels).toHaveLength(5);
+    expect(ReasoningChoices.fromUi({ reasoning: { effort_levels: "no" } }).levels).toHaveLength(5);
+  });
+
   it("names the levels on the wire and parses them back, off as none", () => {
     expect(REASONING_LEVELS.map(reasoningWire)).toEqual(["auto", "none", "low", "medium", "high"]);
     expect(["auto", "none", "off", "OFF", " High ", "bogus", 3, undefined].map(parseReasoningLevel))

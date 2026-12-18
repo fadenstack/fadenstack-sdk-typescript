@@ -566,6 +566,10 @@ export class AgentBuilder {
       if (endpoint && this.#endpointReport?.thinksWhenOff === true) {
         endpoint = { ...endpoint, dialect: { ...(endpoint.dialect ?? EndpointDialect.openAiCompatible), thinksWhenOff: true } };
       }
+      // The check found that the model takes no thinking level (qwen3 on Ollama): a level sends no field.
+      if (endpoint && this.#endpointReport?.effortLevels === false) {
+        endpoint = { ...endpoint, dialect: { ...(endpoint.dialect ?? EndpointDialect.openAiCompatible), effortLevels: false } };
+      }
       // What the person turned on, under the policy: never more.
       const local: LocalProfileOptions = {
         ...this.#localOptions,
