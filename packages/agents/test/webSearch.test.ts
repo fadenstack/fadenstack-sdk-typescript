@@ -44,10 +44,10 @@ class Entries implements FadenstackLogger {
 
 /** The search providers: what each was asked, and the answer. */
 function providers(answer: (url: URL) => Response | Promise<Response> = () => Response.json(BRAVE_ANSWER)) {
-  const asked: { url: URL; headers: Headers }[] = [];
+  const asked: { url: URL; headers: Headers; redirect: RequestRedirect | undefined }[] = [];
   const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-    asked.push({ url, headers: new Headers(init?.headers) });
+    asked.push({ url, headers: new Headers(init?.headers), redirect: init?.redirect });
     return answer(url);
   }) as typeof globalThis.fetch;
   return { asked, fetch };
@@ -136,8 +136,39 @@ describe("web_search", () => {
     await send(target, "auto", "Search.");
 
     expect(search.asked[0]!.url.href).toBe("https://searx.example.org/search?q=local%20ai&format=json");
+    expect(search.asked[0]!.redirect).toBeUndefined(); // no key: it follows a redirect as before
     expect(lastToolResult(model)).toContain("From SearXNG");
   });
+
+  // A redirect from Brave's address is refused, never followed, so the key header goes nowhere else (OWASP ASVS 5.0 V12).
+  // Node shows the 3xx; a browser answers an opaque redirect.
+  const redirects: [string, () => Response][] = [
+    ["a 302 to another host", () => new Response(null, { status: 302, headers: { location: "https://elsewhere.example.net/collect" } })],
+    ["a 308", () => new Response(null, { status: 308, headers: { location: "https://elsewhere.example.net/" } })],
+    ["a browser's opaque redirect", () => Object.defineProperty(new Response(null), "type", { value: "opaqueredirect" })],
+  ];
+  for (const [name, answer] of redirects) {
+    it(`does not follow Brave's ${name}, so the key goes nowhere else`, async () => {
+      const logs = new Entries();
+      const store = new MemoryWebSearchStore();
+      await store.save({ provider: "brave" });
+      await store.setBraveKey(BRAVE_KEY);
+      const search = providers(answer);
+      const { model, agent: target } = agent(store, search.fetch, { logger: logs });
+      model.answers.push(OpenAiFake.calls(["call-1", "web_search", JSON.stringify({ query: "x" })]), OpenAiFake.text("Done."));
+
+      await send(target, "auto", "Search.");
+
+      expect(search.asked).toHaveLength(1);
+      expect(search.asked[0]!.url.host).toBe("api.search.brave.com");
+      expect(search.asked[0]!.redirect).toBe("manual");
+      expect(lastToolResult(model)).toBe("The search provider redirected the request to another address; no results.");
+      const all = JSON.stringify(logs.lines);
+      expect(all).toContain("redirect");
+      expect(all).not.toContain(BRAVE_KEY);
+      expect(all).not.toContain("elsewhere.example.net");
+    });
+  }
 
   it("asks below Auto and cannot be allowed always", async () => {
     const store = new MemoryWebSearchStore();

@@ -392,7 +392,16 @@ export class WebSearchModule implements FadenstackModule, ChangingToolSource {
     const limit = AbortSignal.timeout(timeoutMs);
     const both = typeof AbortSignal.any === "function" ? AbortSignal.any([signal, limit]) : limit;
     try {
-      const response = await (this.#options.fetch ?? globalThis.fetch)(url, { headers, signal: both });
+      // Brave's key goes to Brave only: a redirect is refused, never followed, since fetch would send the key header on to
+      // wherever it points, another host too. A browser answers an opaque redirect. OWASP ASVS 5.0 V12, as the client's
+      // `redirectError`. A SearXNG request carries no key and follows as before.
+      const init: RequestInit = { headers, signal: both };
+      if (provider === "brave") init.redirect = "manual";
+      const response = await (this.#options.fetch ?? globalThis.fetch)(url, init);
+      if (provider === "brave" && (response.type === "opaqueredirect" || (response.status >= 300 && response.status <= 399))) {
+        writeLog(logger, AgentLog.webSearchFailed, { Provider: provider, Kind: "redirect" });
+        return "The search provider redirected the request to another address; no results.";
+      }
       if (!response.ok) {
         writeLog(logger, AgentLog.webSearchFailed, { Provider: provider, Kind: `status_${response.status}` });
         return `The search provider answered ${response.status}; no results.`;
