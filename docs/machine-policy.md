@@ -38,10 +38,18 @@ const agent = FadenstackAgent.createBuilder()
 
 ## Rules
 
-- **Fail closed.** An unknown key is ignored and reported in `policy.warnings`; an unknown value narrows to `forbidden`; a
-  policy that is not an object forbids standalone, local MCP, local skills, built-in skills, web search and plain http, and turns
-  time-stamps off. A warning names the key, never the value. `MachinePolicy.fromJson` throws a `SyntaxError` for text that
-  is not JSON: forbid in that case too.
+- **Unknown keys and values.** An unknown key is ignored and reported in `policy.warnings`. An unknown value of
+  `standalone`, `plainHttp`, `mcp`, `skills`, `webSearch`, `builtinSkills` or `contentLogging` narrows to `forbidden`.
+- **A `server` that is not an http(s) address** is ignored and reported in `policy.warnings`. Then `standalone`, `mcp`,
+  `skills` and `webSearch` are `allowed`, unless the policy sets them. To keep them forbidden, set them to `forbidden`.
+- **An `endpoints` value that is not a list** is read as an empty list and reported in `policy.warnings`. Then no
+  endpoint is allowed, and `build()` refuses a standalone agent with `MachinePolicyError`.
+- **List entries.** In `endpoints`, `mcp` and `skills`, an entry that is not text, or is empty, is left out and reported.
+  An `endpoints` entry that is not an address matches no endpoint, without a warning.
+- **A policy that is not an object** forbids standalone, local MCP, local skills, built-in skills, web search and plain
+  http. It also turns time-stamps off.
+- **Text that is not JSON:** `MachinePolicy.fromJson` throws a `SyntaxError`. Forbid in that case too.
+- **Check `policy.warnings` after loading a policy.** A warning names the key, never the value.
 - **A source that fails:** where the app cannot read its managed location at all (`chrome.storage.managed.get()` throws or
   never answers), it uses `MachinePolicy.unreadable`, not `MachinePolicy.none`. It forbids the same as an unreadable
   policy, fixes `chatRetention` at the defaults (old chats are deleted after 90 days, at most 50

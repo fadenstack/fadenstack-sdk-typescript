@@ -6,8 +6,8 @@ before 1.0, a minor version may break the API, and this file says where it does.
 
 ## [0.3.3] - 2026-12-18
 
-0.3.3 fixes thinking levels on Ollama models without them, such as qwen3, and updates dependencies. Only
-`@fadenstack/client` and `@fadenstack/agents` changed. No breaking change.
+0.3.3 fixes thinking levels on Ollama models without them, such as qwen3, and updates dependencies. Code
+changed only in `@fadenstack/client` and `@fadenstack/agents`. No breaking change.
 
 ### Security fixes
 
@@ -39,12 +39,21 @@ These update the repository's dependencies, not the code of the published packag
 - **The standalone page now says when two agent settings apply** (`docs/standalone.md`). The agent definition's
   `local_mcp_mode` and `local_skills_mode` apply only with a server. Without a server, `LocalProfileOptions` decides.
   Behaviour is unchanged.
+- **As a hardening, a Brave search follows no redirect**, so the person's Brave key is not sent on to another address.
+  A redirect ends the search with no results. No such redirect is known.
+- **The SBOM follows no named standard.** The 0.3.0 notes should not have named one. It lists each package's own
+  files, not the packages it depends on.
+- **A fenced tool result now stays inside its fence when cut, previewed or read with `read_result`.** The SDK's cut
+  note follows outside it.
 
 ### Known limitations
 
 - The own-AI wizard's `wizardOwnNotice` (which names Fadenstack) and `wizardOwnBindingVersion` ("The German text is
   the binding version.") still speak for the maker of the app. An app made by someone else sets them with
   `withStrings`.
+- **A machine policy's `server` that is not an http(s) address is ignored, with a warning** (`docs/machine-policy.md`).
+  Then `standalone`, `mcp`, `skills` and `webSearch` are `allowed`, unless the policy sets them. Check
+  `policy.warnings` after loading a policy.
 
 Report a vulnerability to security@fadenstack.com, never in a public issue. Help: <https://fadenstack.com/support/>
 (German: <https://fadenstack.com/de/support/>).
