@@ -1,4 +1,4 @@
-import { inclusion, isBlank, partMarks } from "./contextBuilder.js";
+import { fencedSlice, inclusion, isBlank, partMarks } from "./contextBuilder.js";
 import { defineTool, type AgentTool, type ToolCallContext } from "./tools.js";
 import { EntryTypes, type TranscriptEntry } from "./transcript.js";
 
@@ -71,9 +71,11 @@ export function readFromTranscript(transcript: readonly TranscriptEntry[], args:
   if (typeof text !== "string") return `No earlier result of this conversation has the id "${safe(call)}".`;
   const total = n(text.length);
   const marked = words !== undefined ? part(text, words) : undefined;
+  // Every slice of a result comes back inside the fences it stands in (fencedSlice): a part of a fenced result is data, as the whole was.
   if (marked) {
-    return `[read_result ${safe(call)}: the part "${safe(words!)}", characters ${n(marked.start)} to ${n(marked.end)} of ${total}]\n`
-      + text.slice(marked.start, marked.end) + (marked.whole ? "" : `\n[More from offset ${marked.end}.]`);
+    const s = fencedSlice(text, marked.start, marked.end);
+    return `[read_result ${safe(call)}: the part "${safe(words!)}", characters ${n(s.start)} to ${n(s.end)} of ${total}]\n`
+      + s.text + (marked.whole && s.end === marked.end ? "" : `\n[More from offset ${s.end}.]`);
   }
   if (words !== undefined) {
     const found = passages(text, words);
@@ -83,9 +85,9 @@ export function readFromTranscript(transcript: readonly TranscriptEntry[], args:
   }
   const start = Math.max(0, Math.min(whole(args.offset) ?? 0, text.length));
   const take = Math.max(1, Math.min(whole(args.length) ?? READ_RESULT_DEFAULT_LENGTH, READ_RESULT_MAX_LENGTH));
-  const end = Math.min(text.length, start + take);
-  return `[read_result ${safe(call)}: characters ${n(start)} to ${n(end)} of ${total}${spans(text, start, end)}]\n${text.slice(start, end)}`
-    + (end < text.length ? `\n[More from offset ${end}.]` : "");
+  const s = fencedSlice(text, start, Math.min(text.length, start + take));
+  return `[read_result ${safe(call)}: characters ${n(s.start)} to ${n(s.end)} of ${total}${spans(text, s.start, s.end)}]\n${s.text}`
+    + (s.end < text.length ? `\n[More from offset ${s.end}.]` : "");
 }
 
 /**
@@ -148,7 +150,7 @@ function searchConversation(entries: readonly TranscriptEntry[], words: string):
         continue;
     }
     if (typeof text !== "string" || text.length === 0) continue;
-    for (const passage of passages(text, words)) {
+    for (const passage of passages(text, words, entry.type === EntryTypes.toolComplete)) {
       found.push(`[${label}, characters ${n(passage.start)} to ${n(passage.end)}]\n${passage.text}`);
       if (found.length === READ_RESULT_MAX_PASSAGES) break;
     }
@@ -158,7 +160,8 @@ function searchConversation(entries: readonly TranscriptEntry[], words: string):
     : `[read_result: ${found.length} passage(s) for "${safe(words)}" in this conversation]\n\n${found.join("\n\n")}`;
 }
 
-function passages(text: string, words: string): { start: number; end: number; text: string }[] {
+/** Up to three passages around `words`; a tool result's (`fenced`) inside the fences they stand in (`fencedSlice`). */
+function passages(text: string, words: string, fenced = true): { start: number; end: number; text: string }[] {
   const found: { start: number; end: number; text: string }[] = [];
   const haystack = fold(text);
   const needle = fold(words);
@@ -166,10 +169,11 @@ function passages(text: string, words: string): { start: number; end: number; te
   while (found.length < READ_RESULT_MAX_PASSAGES && at < text.length) {
     const hit = haystack.indexOf(needle, at);
     if (hit < 0) break;
-    const start = Math.max(0, hit - READ_RESULT_PASSAGE_LENGTH / 2);
-    const end = Math.min(text.length, start + READ_RESULT_PASSAGE_LENGTH);
-    found.push({ start, end, text: text.slice(start, end) });
-    at = end;
+    const from = Math.max(0, hit - READ_RESULT_PASSAGE_LENGTH / 2);
+    const to = Math.min(text.length, from + READ_RESULT_PASSAGE_LENGTH);
+    const s = fenced ? fencedSlice(text, from, to) : { start: from, end: to, text: text.slice(from, to) };
+    found.push(s);
+    at = Math.max(to, s.end);
   }
   return found;
 }

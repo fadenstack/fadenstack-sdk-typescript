@@ -322,11 +322,8 @@ function fencedSource(fence: OwnFence): { shown: string; field?: string } {
  * comes after the cut. `at` is where the text goes on. .NET: `ContextBuilder.KeptForCut`.
  */
 export function keptForCut(text: string, at: number): { kept: string; at: number } {
-  const p = at > 0 ? text.lastIndexOf("<<", at - 1) : -1;
-  if (p >= 0 && p < at) {
-    const line = FENCE_LINE.exec(text.slice(p, p + 140));
-    if (line && p + line[0].length > at) at = p;
-  }
+  const inside = fenceLineAround(text, at);
+  if (inside) at = inside.from;
   const open: string[] = [];
   for (const m of text.matchAll(FENCE_OPEN)) {
     if (m.index >= at) break;
@@ -372,6 +369,50 @@ function previewSource(text: string): { shown: string; field?: string } {
   walk(root, undefined, 0);
   return longest !== undefined && longest.length >= PREVIEW_JSON_TEXT
     ? { shown: longest, field: name !== undefined && PREVIEW_FIELD_NAME.test(name) ? name : "" } : { shown: text };
+}
+
+/** The SDK fence line that position `at` falls inside (after its first character, before its end), or undefined. .NET: `FenceLineAround`. */
+function fenceLineAround(text: string, at: number): { from: number; to: number } | undefined {
+  const p = at > 0 ? text.lastIndexOf("<<", at - 1) : -1;
+  if (p < 0) return undefined;
+  const line = FENCE_LINE.exec(text.slice(p, p + 140));
+  return line && p + line[0].length > at ? { from: p, to: p + line[0].length } : undefined;
+}
+
+/**
+ * Characters `start` to `end` of a tool result as `read_result` gives them back, inside the fences they come from: first the opening
+ * line and header of every SDK fence open at `start` (outermost first), then the slice, then the closing line of every fence open at
+ * `end` (innermost first). So a part of a fenced result reads as data again, as the whole did. A start or end inside a fence line, or a
+ * start inside a header, moves to the line's start (an end that would then be at or before `start` moves to the line's end). Returns the
+ * text and where it begins and ends in `text`. Text without fences comes back as its slice. .NET: `ContextBuilder.FencedSlice`.
+ */
+export function fencedSlice(text: string, start: number, end: number): { text: string; start: number; end: number } {
+  const first = fenceLineAround(text, start);
+  if (first) start = first.from;
+  for (const m of text.matchAll(FENCE_OPEN)) {
+    if (m.index >= start) break;
+    const header = text.indexOf("\n", m.index + m[0].length);
+    if (header < 0 || header >= start) {
+      start = m.index;
+      break;
+    }
+  }
+  const last = fenceLineAround(text, end);
+  if (last) end = last.from > start ? last.from : last.to;
+  if (end < start) end = start;
+  let opened = "";
+  const open: string[] = [];
+  for (const m of text.matchAll(FENCE_OPEN)) {
+    if (m.index >= end) break;
+    const close = `<<end ${m[1]} ${m[2]}>>`;
+    const closeAt = text.indexOf(close, m.index + m[0].length);
+    if (closeAt < 0) continue;
+    if (m.index < start && closeAt >= start) opened += text.slice(m.index, text.indexOf("\n", m.index + m[0].length) + 1);
+    if (closeAt >= end) open.push(close);
+  }
+  let out = opened + text.slice(start, end);
+  if (open.length > 0) out += (out.endsWith("\n") || out.length === 0 ? "" : "\n") + open.reverse().join("\n");
+  return { text: out, start, end };
 }
 
 /** The start of a preview's read-back sentence, for the call `callId` (the guard finds it by this). .NET: `PreviewTail`. */
