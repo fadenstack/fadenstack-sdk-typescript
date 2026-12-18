@@ -457,8 +457,9 @@ Anything else is ignored, and the agent offers every level.
 `useReasoning` goes out as the app set it, so `xhigh` stays `xhigh`, unless the maximum is lower. The panel shows
 `minimal` as Low and `xhigh` as High. `max` is not a value for `useReasoning`; it only names a server maximum.
 
-The turn's start entry in the session records `reasoning_effort`: the effort the request carried, or `auto` when it
-carried none.
+The turn's start entry in the session records `reasoning_effort`: the effort the agent asks for, capped at the
+maximum. It is `none` for Off, and `auto` when there is no value. The endpoint may get another value, such as `low`
+for Off on gpt-oss, or no field on a model without thinking levels.
 
 ## Logging
 

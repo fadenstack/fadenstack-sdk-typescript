@@ -88,12 +88,17 @@ endpoint's own origin and nowhere else:
 3. A tool probe: does the model call a tool. If not, `report.chatOnly` is true and the agent can only talk.
 4. A picture probe, when `probeVision` is set: the model has to name the colour of a small green picture. A model that
    says what it takes in, through `/models`, is not asked.
-5. The context length: the person's own (`contextLength`), else what the server says it runs with.
-6. The text watermark status, from a table of what each kind of server is documented to do.
+5. Thinking levels: one token at `low`, for the dialects with a `reasoning_effort` switch (`ollama`, `openai`,
+   `azure-openai`, `litellm`, `openrouter`). It runs only if the tool probe went through with thinking Off.
+6. The context length: the person's own (`contextLength`), else what the server says it runs with.
+7. The text watermark status, from a table of what each kind of server is documented to do.
 
 The report keeps what it found: `reachable`, `keyAccepted`, `models`, `chat`, `usage`, `toolCalls`, `vision`,
 `contextLength`, `watermark` and a list of `problems` the app can say in plain words (`Unreachable`, `KeyRejected`,
-`NotCompatible`, `ModelNotFound`, `NoToolCalls`, `ContextTooShort` and others). `report.usable` says that the agent can be
+`NotCompatible`, `ModelNotFound`, `NoToolCalls`, `ContextTooShort` and others).
+It also keeps `effortLevels`: true when the server took `low`, false when Ollama refused it as a level the model
+lacks, null when not known. A report saved before 0.3.3 reads it as null.
+`report.usable` says that the agent can be
 used. `toJson()` and `EndpointReport.fromJson(json)` keep it with the connection; the JSON is the .NET SDK's.
 
 `EndpointCheck.placeOf(url)` says where an address points: `thisComputer`, `localNetwork` or `internet`. A browser cannot

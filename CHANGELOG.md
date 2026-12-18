@@ -6,8 +6,8 @@ before 1.0, a minor version may break the API, and this file says where it does.
 
 ## [0.3.3] - 2026-12-18
 
-0.3.2 with updated development and test dependencies. The code of all ten packages is unchanged: no API, data field
-or default changes.
+0.3.3 fixes thinking levels on Ollama models without them, such as qwen3, and updates dependencies. Only
+`@fadenstack/client` and `@fadenstack/agents` changed. No breaking change.
 
 ### Security fixes
 
@@ -24,9 +24,18 @@ These update the repository's dependencies, not the code of the published packag
 
 - **Each package README names the publisher**, with a link to the Impressum.
 - **The security policy says that the latest release gets security fixes** (`SECURITY.md`).
+- **The check tries the thinking level `low`**, with one token. Its result, `EndpointReport.effortLevels`, is
+  true when the server took it, false when Ollama refused it, and null otherwise. Also new and optional:
+  `EndpointDialect.effortLevels` and `DirectChatClient.effortLevelsRefused`.
 
 ### Fixed
 
+- **Low, Medium and High no longer make chats fail on Ollama models without thinking levels**, such as qwen3.
+  They now send no `reasoning_effort`, and a standalone agent offers only Auto and Off.
+- **When Ollama refuses a level the model lacks, the SDK sends the request once more without it**, and no level from
+  that client after that. Other errors stay errors. Nothing is generated twice.
+- **With thinking Off, qwen3:4b on Ollama no longer puts its reasoning into the answer.** The check marks it
+  `thinksWhenOff`, and Off then sends no field. The Off item says "This model thinks even when Off."
 - **The standalone page now says when two agent settings apply** (`docs/standalone.md`). The agent definition's
   `local_mcp_mode` and `local_skills_mode` apply only with a server. Without a server, `LocalProfileOptions` decides.
   Behaviour is unchanged.
