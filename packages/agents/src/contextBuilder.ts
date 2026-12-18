@@ -1,6 +1,7 @@
 import type { ChatMessage, ContentPart, WireToolCall } from "@fadenstack/client";
 
 import { EntryTypes, TurnStatus, type TranscriptEntry } from "./transcript.js";
+import { cleanUntrusted } from "./untrustedContent.js";
 
 type Data = Record<string, unknown>;
 const str = (data: Data, key: string): string | undefined => (typeof data[key] === "string" ? (data[key] as string) : undefined);
@@ -256,14 +257,85 @@ function withNote(messages: ChatMessage[], note: string): void {
  * wrapper, the id, name and grant, and none of the document). .NET: `Preview`.
  */
 export function preview(text: string, tool: string | undefined, callId: string): string {
-  const { shown, field } = previewSource(text);
+  const fence = ownFence(text);
+  const { shown, field } = fence ? fencedSource(fence) : previewSource(text);
   let first = shown.slice(0, PREVIEW_LENGTH);
   const last = first.charCodeAt(first.length - 1);
   if (first.length > 0 && last >= 0xd800 && last <= 0xdbff) first = first.slice(0, -1);
   const n = text.length.toLocaleString("en-US", { maximumFractionDigits: 0 });
   const begins = field === undefined ? "It begins" : field === "" ? "It is JSON; its longest text begins" : `It is JSON; its "${field}" text begins`;
-  return `[Earlier result, not repeated here: ${tool === undefined || isBlank(tool) ? "a tool" : tool}, ${n} characters. ${begins}: "${contained(first)}"`
+  const quoted = fence ? `<<${fence.kind} ${fence.tag}>> ${fence.header}${first}${first.endsWith("\n") ? "" : "\n"}<<end ${fence.kind} ${fence.tag}>>` : first;
+  return `[Earlier result, not repeated here: ${tool === undefined || isBlank(tool) ? "a tool" : tool}, ${n} characters. ${begins}: "${contained(quoted)}"`
     + previewTail(callId) + marksSentence(shown) + PREVIEW_END;
+}
+
+/** An SDK fence's opening line (`fenceText`): `<<kind TAG>> `, then its header. .NET: `ContextBuilder.FenceOpen`. */
+const FENCE_OPEN = /<<([a-z0-9-]{1,64}) ([^\s<>]{1,64})>> /gu;
+
+/** An SDK fence's opening or closing line from its start, without the space after it. .NET: `ContextBuilder.FenceLine`. */
+const FENCE_LINE = /^<<(?:end )?[a-z0-9-]{1,64} [^\s<>]{1,64}>>/u;
+
+/** The SDK fence a result starts with (`fenceText`: MCP results, web search, `fenceUntrusted`). */
+interface OwnFence {
+  readonly kind: string;
+  readonly tag: string;
+  /** The header line after the tag, with its line break: the SDK's own words. */
+  readonly header: string;
+  /** What the fence holds, already cleaned by `fenceText`; the tag is not in it. */
+  readonly body: string;
+}
+
+/**
+ * The SDK fence that `text` starts with, or undefined: none, or no closing line with its kind and tag after the header. .NET:
+ * `ContextBuilder.OwnFence`.
+ */
+function ownFence(text: string): OwnFence | undefined {
+  const open = /^<<([a-z0-9-]{1,64}) ([^\s<>]{1,64})>> /u.exec(text);
+  if (!open) return undefined;
+  const kind = open[1]!;
+  const tag = open[2]!;
+  const from = open[0].length;
+  const close = text.indexOf(`<<end ${kind} ${tag}>>`, from);
+  const line = text.indexOf("\n", from);
+  if (close < 0 || line < 0 || line >= close) return undefined;
+  let body = text.slice(line + 1, close);
+  if (body.endsWith("\n")) body = body.slice(0, -1); // the line break fenceText puts before the closing line
+  return { kind, tag, header: text.slice(from, line + 1), body };
+}
+
+/**
+ * What a fenced result's preview shows: as `previewSource`, of the body. A JSON text is decoded, so it is cleaned as `fenceText` cleans,
+ * and where it holds the tag (an escape can spell it) the body itself is shown. The Nextcloud kit, 13 Dec: a fenced result's preview
+ * was the header and the start of the wrapper, and its fence stayed open. .NET: `ContextBuilder.FencedSource`.
+ */
+function fencedSource(fence: OwnFence): { shown: string; field?: string } {
+  const source = previewSource(fence.body);
+  if (source.field === undefined) return source;
+  const shown = cleanUntrusted(source.shown);
+  return shown.includes(fence.tag) ? { shown: fence.body } : { shown, field: source.field };
+}
+
+/**
+ * The first `at` characters of a tool result for a cut, with the closing line of every SDK fence the cut leaves open, innermost first,
+ * so the cut note after them stands outside every fence (the Nextcloud kit, 13 Dec: the cut dropped `<<end kind TAG>>`, and the
+ * note stood inside the fence). A cut inside a fence line goes back to the line's start. A fence counts as open when its closing line
+ * comes after the cut. `at` is where the text goes on. .NET: `ContextBuilder.KeptForCut`.
+ */
+export function keptForCut(text: string, at: number): { kept: string; at: number } {
+  const p = at > 0 ? text.lastIndexOf("<<", at - 1) : -1;
+  if (p >= 0 && p < at) {
+    const line = FENCE_LINE.exec(text.slice(p, p + 140));
+    if (line && p + line[0].length > at) at = p;
+  }
+  const open: string[] = [];
+  for (const m of text.matchAll(FENCE_OPEN)) {
+    if (m.index >= at) break;
+    const close = `<<end ${m[1]} ${m[2]}>>`;
+    if (text.indexOf(close, m.index + m[0].length) >= at) open.push(close);
+  }
+  let kept = text.slice(0, at);
+  if (open.length > 0) kept += (kept.endsWith("\n") || kept.length === 0 ? "" : "\n") + open.reverse().join("\n");
+  return { kept, at };
 }
 
 /** The shortest text a JSON result's longest text must have to stand for it in the preview, in characters. .NET: `PreviewJsonText`. */
@@ -359,9 +431,9 @@ export function marksSentence(text: string): string {
 
 /** A tool result's text cut to `limit` tokens, with the footer that says where and how to read on with read_result (part B). .NET: `CutResultReadBack`. */
 export function cutResultReadBack(text: string, limit: number, callId: string): string {
-  const at = cutPoint(text, limit);
+  const { kept, at } = keptForCut(text, cutPoint(text, limit));
   const n = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 0 });
-  return `${text.slice(0, at)}\n\n[Cut at ${n(at)} of ${n(text.length)} characters. To read on, call read_result with id "${callId}" and offset ${at}; `
+  return `${kept}\n\n[Cut at ${n(at)} of ${n(text.length)} characters. To read on, call read_result with id "${callId}" and offset ${at}; `
     + `to go to a page, a heading or a term, use find, not a guessed offset.${marksSentence(text)}]`;
 }
 
@@ -398,10 +470,10 @@ export function droppedMarker(turns: number): string {
 
 /** A tool result's text cut to `limit` tokens, with the footer that says where and how to read on. .NET: `CutResult`. */
 export function cutResult(text: string, limit: number, tool: string | undefined): string {
-  const at = cutPoint(text, limit);
+  const { kept, at } = keptForCut(text, cutPoint(text, limit));
   const name = tool === undefined || isBlank(tool) ? "the tool that gave it" : tool;
   const n = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 0 });
-  return `${text.slice(0, at)}\n\n[Cut at ${n(at)} of ${n(text.length)} characters. For the part you need, call ${name} again with a narrower range, `
+  return `${kept}\n\n[Cut at ${n(at)} of ${n(text.length)} characters. For the part you need, call ${name} again with a narrower range, `
     + "or search in the source; do not answer details of the rest from memory.]";
 }
 
