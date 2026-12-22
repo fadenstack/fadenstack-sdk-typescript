@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { isDelimiterRow, quotedValuesAndComments, replaceTags, startTags, stripHeadingClose, trimBlank } from "../src/linearScan.js";
+import { htmlText, markdownText } from "../src/readerText.js";
 
 // The patterns the scanners replaced, kept here to compare the two on generated strings.
 const OLD_TAG = /<[^>]*>/g;
@@ -120,5 +121,37 @@ describe("linear scanners read long texts in one pass", () => {
     expect(timed(() => expect(quotedValuesAndComments("<!--".repeat(MEGABYTE / 4))).toEqual([]))).toBeLessThan(BOUND);
     expect(timed(() => quotedValuesAndComments("= ".repeat(MEGABYTE / 2) + '"'))).toBeLessThan(BOUND);
     expect(timed(() => quotedValuesAndComments('="'.repeat(MEGABYTE / 2)))).toBeLessThan(BOUND);
+  });
+});
+
+describe("the reader's text of HTML and Markdown takes linear time", () => {
+  const HALF = 500_000;
+  const BOUND = 3000;
+  const fill = (unit: string) => unit.repeat(Math.ceil(HALF / unit.length));
+
+  it("reads half a megabyte of tags that never close in one pass", () => {
+    // Each "<" scanned on to the end before: seconds for 50 KB.
+    for (const unit of ["<a ", "<a", "<!", '<a x="', "<a x='", "<a x=", "</a "]) {
+      expect(timed(() => htmlText(fill(unit))), unit).toBeLessThan(BOUND);
+    }
+  });
+
+  it("reads half a megabyte of brackets that never close, and deep nesting, in one pass", () => {
+    const deep = HALF / 4;
+    for (const [name, text] of [
+      ["[", fill("[")], ["![", fill("![")], ["[x](", fill("[x](")], ["*a and a~", fill("*a ") + fill("a~ ")],
+      ["nested", `${"[".repeat(deep)}x${"]".repeat(deep)}`],
+      ["nested links", `${"[".repeat(deep)}x${"](u)".repeat(deep)}`],
+      ["nested, with a definition", `[x]: /u\n\n${"[".repeat(deep)}x${"]".repeat(deep)}`],
+    ] as const) {
+      expect(timed(() => markdownText(text)), name).toBeLessThan(BOUND);
+    }
+  });
+
+  it("reads nested links as before: each link's text, in order", () => {
+    // the reader's text before this change, for the same inputs
+    expect(markdownText("[a [b](u) c](v) and ![d [e][x]](w)\n\n[x]: /x")).toBe("a b c and d e\n\n");
+    expect(markdownText("[a](u)]( [b](")).toBe("a]( [b](\n");
+    expect(markdownText("*[a*](u) [`x](y`)")).toBe("a `x\n");
   });
 });

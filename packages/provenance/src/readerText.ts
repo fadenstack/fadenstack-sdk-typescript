@@ -112,6 +112,11 @@ export function scanHtml(html: string, visit: (piece: HtmlPiece) => void): void 
   const flush = (end: number) => {
     if (end > text) visit({ kind: "text", start: text, end });
   };
+  // Each "<" that is not a tag would otherwise scan on to the end again: `lastGt` ends the search for a ">" at once, `name` keeps
+  // where the last tag name scanned ends (any "<" inside it ends there too), and `unclosed` keeps where a tag is known not to close.
+  const lastGt = html.lastIndexOf(">");
+  const name = { from: -1, to: -1 };
+  const unclosed = new Uint8Array(n + 1);
   let i = 0;
   while ((i = html.indexOf("<", i)) >= 0) {
     if (html.startsWith("<!--", i)) {
@@ -125,7 +130,7 @@ export function scanHtml(html: string, visit: (piece: HtmlPiece) => void): void 
     const next = html.charCodeAt(i + 1);
     if (next === 0x21 || next === 0x3f) {
       // <!DOCTYPE ...>, <![CDATA[...]]>, <?xml ...?>: to the next ">"
-      const close = html.indexOf(">", i + 2);
+      const close = i + 2 > lastGt ? -1 : html.indexOf(">", i + 2);
       if (close < 0) {
         i++;
         continue;
@@ -142,22 +147,28 @@ export function scanHtml(html: string, visit: (piece: HtmlPiece) => void): void 
       continue;
     }
     let j = nameAt;
-    while (j < n && !endsTagName(html.charCodeAt(j))) j++;
-    const close = tagEnd(html, j);
+    if (nameAt > name.from && nameAt < name.to) {
+      j = name.to;
+    } else {
+      while (j < n && !endsTagName(html.charCodeAt(j))) j++;
+      name.from = nameAt;
+      name.to = j;
+    }
+    const close = tagEnd(html, j, unclosed);
     if (close < 0) {
       i++; // never closed: text
       continue;
     }
     flush(i);
-    const name = asciiLower(html.slice(nameAt, j));
+    const tag = asciiLower(html.slice(nameAt, j));
     const selfClosing = html.charCodeAt(close - 2) === 0x2f;
-    if (!closing && DROPPED.has(name) && !selfClosing) {
-      const end = afterEndTag(html, name, close);
-      visit({ kind: "dropped", start: i, end, name });
+    if (!closing && DROPPED.has(tag) && !selfClosing) {
+      const end = afterEndTag(html, tag, close);
+      visit({ kind: "dropped", start: i, end, name: tag });
       i = text = end;
       continue;
     }
-    visit({ kind: "tag", start: i, end: close, name, closing, attributes: html.slice(j, close - 1), selfClosing });
+    visit({ kind: "tag", start: i, end: close, name: tag, closing, attributes: html.slice(j, close - 1), selfClosing });
     i = text = close;
   }
   flush(n);
@@ -181,11 +192,18 @@ function endsTagName(c: number): boolean {
   return isHtmlSpace(c) || c === 0x2f || c === 0x3e;
 }
 
-/** Just after the `>` of a tag whose attributes start at `from` (a `>` in a quoted value does not end it); -1 for none. */
-function tagEnd(html: string, from: number): number {
+/**
+ * Just after the `>` of a tag whose attributes start at `from` (a `>` in a quoted value does not end it); -1 for none.
+ * `unclosed` (one per place, a bit per state of the scan) keeps where a scan found no end: a later scan that gets to such a place in
+ * the same state stops there, and a scan that finds no end marks the places it read. So each place is read at most once per state
+ * by scans that fail, and the tags of a text take linear time.
+ */
+function tagEnd(html: string, from: number, unclosed?: Uint8Array): number {
   let quote = 0;
   let equals = false;
-  for (let k = from; k < html.length; k++) {
+  let k = from;
+  for (; k < html.length; k++) {
+    if (unclosed && unclosed[k]! & stateBit(quote, equals)) break;
     const c = html.charCodeAt(k);
     if (quote) {
       if (c === quote) quote = 0;
@@ -200,7 +218,33 @@ function tagEnd(html: string, from: number): number {
       equals = false;
     }
   }
+  if (unclosed) markUnclosed(html, from, k, unclosed);
   return -1;
+}
+
+/** The scan's state as one bit: outside a value, just after `=`, in a "-quoted value, in a '-quoted value. */
+function stateBit(quote: number, equals: boolean): number {
+  return quote === 0x22 ? 4 : quote === 0x27 ? 8 : equals ? 2 : 1;
+}
+
+/** Marks the places `from` to `to` in the states a scan from `from` had there: no tag end follows from any of them. */
+function markUnclosed(html: string, from: number, to: number, unclosed: Uint8Array): void {
+  let quote = 0;
+  let equals = false;
+  for (let k = from; k < to; k++) {
+    unclosed[k]! |= stateBit(quote, equals);
+    const c = html.charCodeAt(k);
+    if (quote) {
+      if (c === quote) quote = 0;
+    } else if (c === 0x3d) {
+      equals = true;
+    } else if (equals && (c === 0x22 || c === 0x27)) {
+      quote = c;
+      equals = false;
+    } else if (!isHtmlSpace(c)) {
+      equals = false;
+    }
+  }
 }
 
 /** Just after the end tag `</name ...>` from `from` on, ignoring ASCII case; the text's end when there is none. */
@@ -340,6 +384,9 @@ export function markdownText(markdown: string): string {
       definitions.add(labelOf(definition[1]!));
     }
   }
+  let longest = 0;
+  for (const label of definitions) longest = Math.max(longest, label.length);
+  const defined: Definitions = { labels: definitions, longest };
 
   // Tables: a header row, a delimiter row, and the rows after it.
   for (let k = 1; k < lines.length; k++) {
@@ -364,7 +411,7 @@ export function markdownText(markdown: string): string {
         continue;
       case "row":
         for (const cell of tableCells(body)) {
-          inline(cell, definitions, segments);
+          inline(cell, defined, segments);
           segments.push(CELL);
         }
         segments.push(NEWLINE);
@@ -396,7 +443,7 @@ export function markdownText(markdown: string): string {
         now = "list";
       }
     }
-    inline(body, definitions, segments);
+    inline(body, defined, segments);
     segments.push(NEWLINE);
     previous = now;
   }
@@ -474,24 +521,33 @@ function isSpace(c: string): boolean {
 }
 
 /** One line's inline Markdown, as segments: emphasis that pairs goes, code and escapes stay as they are. */
-function inline(line: string, definitions: ReadonlySet<string>, segments: Segment[]): void {
+function inline(line: string, definitions: Definitions, segments: Segment[]): void {
   const tokens = tokenize(line, definitions);
-  // Emphasis: a closing run takes the nearest opening run of its character; runs that pair go, the others stay text.
+  // Emphasis: a closing run takes the nearest opening run of its character; runs that pair go, the others stay text. A match drops
+  // the openers after it. Each character keeps its own openers too (token index and place in `openers`), so a closer finds its
+  // opener without passing those of other characters; an entry that a match dropped is skipped once and never valid again.
   const openers: number[] = [];
+  const own = new Map<string, { token: number; at: number }[]>();
   for (let k = 0; k < tokens.length; k++) {
     const t = tokens[k]!;
     if (t.kind !== "delimiter") continue;
     if (t.close) {
-      let m = openers.length - 1;
-      while (m >= 0 && (tokens[openers[m]!] as { char: string }).char !== t.char) m--;
-      if (m >= 0) {
-        (tokens[openers[m]!] as { matched: boolean }).matched = true;
+      const mine = own.get(t.char);
+      while (mine?.length && !(mine[mine.length - 1]!.at < openers.length && openers[mine[mine.length - 1]!.at] === mine[mine.length - 1]!.token)) mine.pop();
+      const nearest = mine?.pop();
+      if (nearest) {
+        (tokens[nearest.token] as { matched: boolean }).matched = true;
         t.matched = true;
-        openers.length = m;
+        openers.length = nearest.at;
         continue;
       }
     }
-    if (t.open) openers.push(k);
+    if (t.open) {
+      let mine = own.get(t.char);
+      if (!mine) own.set(t.char, (mine = []));
+      mine.push({ token: k, at: openers.length });
+      openers.push(k);
+    }
   }
   for (const t of tokens) {
     if (t.kind === "literal") segments.push({ literal: true, text: t.text });
@@ -500,25 +556,51 @@ function inline(line: string, definitions: ReadonlySet<string>, segments: Segmen
   }
 }
 
-function tokenize(s: string, definitions: ReadonlySet<string>): Token[] {
+/** The labels of a text's reference definitions, and the length of the longest. */
+interface Definitions {
+  labels: ReadonlySet<string>;
+  longest: number;
+}
+
+/**
+ * A line's inline Markdown as tokens. A link's text is read in place, as a part of the line of its own (`from` to `to`, then the
+ * line goes on at `resume`), so nested links read no text twice and need no recursion; brackets are paired once for the whole
+ * line (`bracketPairs`).
+ */
+function tokenize(s: string, definitions: Definitions): Token[] {
   const tokens: Token[] = [];
+  const pairs = bracketPairs(s);
+  const solid = definitions.labels.size > 0 ? solidBefore(s) : undefined;
   let text = "";
   const push = () => {
     if (text) tokens.push({ kind: "text", text });
     text = "";
   };
+  const parts: { from: number; to: number; resume: number }[] = [];
+  let from = 0;
+  let to = s.length;
   let i = 0;
-  while (i < s.length) {
+  for (;;) {
+    if (i >= to) {
+      push();
+      const part = parts.pop();
+      if (!part) break;
+      i = part.resume;
+      const outer = parts[parts.length - 1];
+      from = outer ? outer.from : 0;
+      to = outer ? outer.to : s.length;
+      continue;
+    }
     const c = s[i]!;
-    if (c === "\\" && i + 1 < s.length && ASCII_PUNCTUATION.includes(s[i + 1]!)) {
+    if (c === "\\" && i + 1 < to && ASCII_PUNCTUATION.includes(s[i + 1]!)) {
       push();
       tokens.push({ kind: "literal", text: s[i + 1]! });
       i += 2;
       continue;
     }
     if (c === "`") {
-      const run = runOf(s, i, "`");
-      const close = backticks(s, i + run, run);
+      const run = runOf(s, i, "`", to);
+      const close = backticks(s, i + run, run, to);
       if (close < 0) {
         text += s.slice(i, i + run);
         i += run;
@@ -535,27 +617,31 @@ function tokenize(s: string, definitions: ReadonlySet<string>): Token[] {
       AUTOLINK.lastIndex = i;
       EMAIL_AUTOLINK.lastIndex = i;
       const link = AUTOLINK.exec(s) ?? EMAIL_AUTOLINK.exec(s);
-      if (link) {
+      // the link must end inside the part: both patterns end at the first ">" after the "<"
+      if (link && i + link[0].length <= to) {
         push();
         tokens.push({ kind: "literal", text: link[1]! });
         i += link[0].length;
         continue;
       }
     }
-    const image = c === "!" && s[i + 1] === "[";
+    const image = c === "!" && i + 1 < to && s[i + 1] === "[";
     if (c === "[" || image) {
-      const link = linkAt(s, image ? i + 1 : i, definitions);
+      const open = image ? i + 1 : i;
+      const link = linkAt(s, open, to, pairs, definitions, solid);
       if (link) {
         push();
-        tokens.push(...tokenize(link.text, definitions));
-        i = link.end;
+        parts.push({ from: open + 1, to: link.close, resume: link.end });
+        from = open + 1;
+        to = link.close;
+        i = from;
         continue;
       }
     }
     if (c === "*" || c === "_" || c === "~") {
-      const run = runOf(s, i, c);
-      const before = i > 0 ? s[i - 1]! : " ";
-      const after = i + run < s.length ? s[i + run]! : " ";
+      const run = runOf(s, i, c, to);
+      const before = i > from ? s[i - 1]! : " ";
+      const after = i + run < to ? s[i + run]! : " ";
       const left = !isSpace(after) && (!isPunctuation(after) || isSpace(before) || isPunctuation(before));
       const right = !isSpace(before) && (!isPunctuation(before) || isSpace(after) || isPunctuation(after));
       push();
@@ -570,43 +656,102 @@ function tokenize(s: string, definitions: ReadonlySet<string>): Token[] {
     text += c;
     i++;
   }
-  push();
   return tokens;
 }
 
-/** How many `c` in a row from `at`. */
-function runOf(s: string, at: number, c: string): number {
+/** How many `c` in a row from `at`, before `to`. */
+function runOf(s: string, at: number, c: string, to = s.length): number {
   let k = at;
-  while (s[k] === c) k++;
+  while (k < to && s[k] === c) k++;
   return k - at;
 }
 
-/** Where the next run of exactly `length` backticks from `from` starts, or -1. */
-function backticks(s: string, from: number, length: number): number {
-  for (let k = s.indexOf("`", from); k >= 0; k = s.indexOf("`", k)) {
-    const run = runOf(s, k, "`");
+/** Where the next run of exactly `length` backticks from `from` on, before `to`, starts, or -1. */
+function backticks(s: string, from: number, length: number, to = s.length): number {
+  for (let k = s.indexOf("`", from); k >= 0 && k < to; k = s.indexOf("`", k)) {
+    const run = runOf(s, k, "`", to);
     if (run === length) return k;
     k += run;
   }
   return -1;
 }
 
-/** A link at `open` (its `[`): inline `[text](...)`, a reference `[text][ref]` or `[text][]`, or `[text]` that is defined. */
-function linkAt(s: string, open: number, definitions: ReadonlySet<string>): { text: string; end: number } | undefined {
-  const close = matching(s, open, "[", "]");
-  if (close < 0) return undefined;
-  const text = s.slice(open + 1, close);
-  if (s[close + 1] === "(") {
-    const end = matching(s, close + 1, "(", ")");
-    return end < 0 ? undefined : { text, end: end + 1 };
+/**
+ * A link at `open` (its `[`) that ends before `to`: inline `[text](...)`, a reference `[text][ref]` or `[text][]`, or `[text]` that
+ * is defined. `close`: its text's `]`; `end`: just after the link.
+ */
+function linkAt(
+  s: string, open: number, to: number, pairs: BracketPairs, definitions: Definitions, solid: Int32Array | undefined,
+): { close: number; end: number } | undefined {
+  const close = closerOf(s, open, pairs, "[", "]");
+  if (close < 0 || close >= to) return undefined;
+  if (close + 1 < to && s[close + 1] === "(") {
+    const end = closerOf(s, close + 1, pairs, "(", ")");
+    return end < 0 || end >= to ? undefined : { close, end: end + 1 };
   }
-  if (s[close + 1] === "[") {
-    const end = matching(s, close + 1, "[", "]");
-    if (end < 0) return undefined;
-    const reference = s.slice(close + 2, end);
-    return definitions.has(labelOf(reference === "" ? text : reference)) ? { text, end: end + 1 } : undefined;
+  if (close + 1 < to && s[close + 1] === "[") {
+    const end = closerOf(s, close + 1, pairs, "[", "]");
+    if (end < 0 || end >= to) return undefined;
+    const label = end === close + 2 ? [open + 1, close] as const : [close + 2, end] as const;
+    return isDefined(s, label[0], label[1], definitions, solid) ? { close, end: end + 1 } : undefined;
   }
-  return definitions.has(labelOf(text)) ? { text, end: close + 1 } : undefined;
+  return isDefined(s, open + 1, close, definitions, solid) ? { close, end: close + 1 } : undefined;
+}
+
+/**
+ * Whether `s` from `from` to `to` is a defined reference label. A label is never shorter than its characters other than spaces and
+ * tabs (`solid`), so a longer text is not compared (nested brackets would otherwise make each label read the text again).
+ */
+function isDefined(s: string, from: number, to: number, definitions: Definitions, solid: Int32Array | undefined): boolean {
+  if (!solid || solid[to]! - solid[from]! > definitions.longest) return false;
+  return definitions.labels.has(labelOf(s.slice(from, to)));
+}
+
+/** How many characters other than spaces and tabs `s` has before each place. */
+function solidBefore(s: string): Int32Array {
+  const counts = new Int32Array(s.length + 1);
+  for (let k = 0; k < s.length; k++) counts[k + 1] = counts[k]! + (s[k] === " " || s[k] === "\t" ? 0 : 1);
+  return counts;
+}
+
+/** Each `[` and `(` of a line with its closer (-1 for none), as `matching` finds it from there, and the escaped characters. */
+interface BracketPairs {
+  square: Int32Array;
+  round: Int32Array;
+  escaped: Uint8Array;
+}
+
+/** Pairs the brackets of a line in one pass: a backslash escapes the character after it, and each kind nests on its own. */
+function bracketPairs(s: string): BracketPairs {
+  const square = new Int32Array(s.length).fill(-1);
+  const round = new Int32Array(s.length).fill(-1);
+  const escaped = new Uint8Array(s.length);
+  const squares: number[] = [];
+  const rounds: number[] = [];
+  for (let k = 0; k < s.length; k++) {
+    const c = s[k];
+    if (c === "\\") {
+      if (k + 1 < s.length) escaped[k + 1] = 1;
+      k++;
+    } else if (c === "[") {
+      squares.push(k);
+    } else if (c === "]") {
+      const o = squares.pop();
+      if (o !== undefined) square[o] = k;
+    } else if (c === "(") {
+      rounds.push(k);
+    } else if (c === ")") {
+      const o = rounds.pop();
+      if (o !== undefined) round[o] = k;
+    }
+  }
+  return { square, round, escaped };
+}
+
+/** The closer of the bracket at `at`, from the line's pairs; a bracket the pass read as escaped (none that the tokens use) is scanned. */
+function closerOf(s: string, at: number, pairs: BracketPairs, opener: string, closer: string): number {
+  if (pairs.escaped[at]) return matching(s, at, opener, closer);
+  return opener === "[" ? pairs.square[at]! : pairs.round[at]!;
 }
 
 /** The `closer` that closes the `opener` at `at`, nested pairs and escaped characters skipped; -1 for none. */
