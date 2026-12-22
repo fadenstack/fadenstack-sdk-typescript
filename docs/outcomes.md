@@ -91,6 +91,7 @@ All the SDK's errors derive from `FadenstackError`:
 | `FadenstackPermissionError` | A `FadenstackApiError` for 403: the user may not do this, for example without a grant for the agent or when the agent is retired. |
 | `FadenstackRateLimitedError` | A `FadenstackApiError` for 429. `retryAfterMs` says when to try again, if the server said, and `code` which limit applied. In an agent's turn this becomes the outcome `rate_limited` instead. |
 | `FadenstackStreamError` | An answer that had started broke off, and the server said so. `code` is the server's code. |
+| `BodyTooLargeError` | An answer the SDK reads whole was over 32 MiB (`SERVER_MAX_BODY_BYTES`, from `@fadenstack/client`). A declared `Content-Length` over the limit is refused before reading. The message is "The server's answer was larger than the SDK accepts." It extends `FadenstackError`, and its `name` is "FadenstackError", so code that handles that error needs no change. Streamed answers have their own limits. MCP connections over HTTP have no SDK limit. |
 | `FadenstackError` | Also thrown on its own, for example when the server did not answer within `timeoutMs`, when the agent's profile requires a module the builder does not have, or when your own `fetch` threw something other than a network failure (its error is the `cause`; 0.3.1). |
 
 When you stop a turn with an `AbortSignal`, the signal's reason is thrown. `isAbortError(error)` from

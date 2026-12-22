@@ -197,6 +197,20 @@ identity is the same person, and nothing of it goes without its tick.
 - **A host app** may keep its own settings, in `chrome.storage` or elsewhere. The app's own documentation describes
   them.
 
+### One prefix per identity ([[version]])
+
+Build your key prefixes and database names with `hostKeyPrefix(base, identity)` from `@fadenstack/agents`. It gives
+`<base>:<tenant>:<user>:`, both parts URL-encoded, so no identity's prefix is the start of another's. An empty base
+throws a `TypeError`.
+
+Before, a prefix such as `app:tenant:user` was also the start of `app:tenant:user2`. "Remove my data" could then take
+that identity's keys and databases too. Now the SDK also calls `perIdentity` for the other identities the device knows,
+with `removing: false`, and only reads their lists. A key or database stays when an identity still on the device matches
+it as well as the removed one, or better.
+
+The device can protect only identities it still knows. While keys under your old prefix exist, return the old prefix as
+well as the new one.
+
 ## What the server keeps in governed mode
 
 The conversation stays on the device. The server keeps usage and governance data, never the conversation's content:
