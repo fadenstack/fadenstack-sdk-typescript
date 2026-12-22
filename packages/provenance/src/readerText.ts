@@ -585,6 +585,7 @@ function tokenize(s: string, definitions: Definitions): Token[] {
   const tokens: Token[] = [];
   const pairs = bracketPairs(s);
   const solid = definitions.labels.size > 0 ? solidBefore(s) : undefined;
+  let runs: Map<number, number[]> | undefined;
   let text = "";
   const push = () => {
     if (text) tokens.push({ kind: "text", text });
@@ -614,7 +615,7 @@ function tokenize(s: string, definitions: Definitions): Token[] {
     }
     if (c === "`") {
       const run = runOf(s, i, "`", to);
-      const close = backticks(s, i + run, run, to);
+      const close = nextBacktickRun((runs ??= backtickRuns(s)), i + run, run, to);
       if (close < 0) {
         text += s.slice(i, i + run);
         i += run;
@@ -687,14 +688,34 @@ function runOf(s: string, at: number, c: string, to = s.length): number {
   return k - at;
 }
 
-/** Where the next run of exactly `length` backticks from `from` on, before `to`, starts, or -1. */
-function backticks(s: string, from: number, length: number, to = s.length): number {
-  for (let k = s.indexOf("`", from); k >= 0 && k < to; k = s.indexOf("`", k)) {
-    const run = runOf(s, k, "`", to);
-    if (run === length) return k;
+/** Where each run of backticks of a line starts, by its length: read once, so no search for a closing run reads the line again. */
+export function backtickRuns(s: string): Map<number, number[]> {
+  const runs = new Map<number, number[]>();
+  for (let k = s.indexOf("`"); k >= 0; k = s.indexOf("`", k)) {
+    const run = runOf(s, k, "`");
+    let starts = runs.get(run);
+    if (!starts) runs.set(run, (starts = []));
+    starts.push(k);
     k += run;
   }
-  return -1;
+  return runs;
+}
+
+/**
+ * Where the next run of exactly `length` backticks from `from` on, before `to`, starts, or -1, from the line's `runs`. `from` is never
+ * inside a run (it is just after the opening run), so the runs a search from there reads are the line's runs.
+ */
+export function nextBacktickRun(runs: Map<number, number[]>, from: number, length: number, to: number): number {
+  const starts = runs.get(length);
+  if (!starts) return -1;
+  let lo = 0;
+  let hi = starts.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (starts[mid]! < from) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < starts.length && starts[lo]! < to ? starts[lo]! : -1;
 }
 
 /**
@@ -726,12 +747,14 @@ function linkAt(
 export const MAX_LABEL_LENGTH = 999;
 
 /**
- * Whether `s` from `from` to `to` is a defined reference label. A label is never shorter than its characters other than spaces and
- * tabs (`solid`), so a longer text is not compared (nested brackets would otherwise make each label read the text again), nor is
- * one longer than `MAX_LABEL_LENGTH`.
+ * Whether `s` from `from` to `to` (a `]`) is a defined reference label. A label is never shorter than its characters other than spaces
+ * and tabs (`solid`), so a longer text is not compared (nested brackets would otherwise make each label read the text again), nor is
+ * one longer than `MAX_LABEL_LENGTH`, nor one with a `]` (a definition's label has none, so only innermost brackets are compared,
+ * and they never overlap).
  */
 function isDefined(s: string, from: number, to: number, definitions: Definitions, solid: Int32Array | undefined): boolean {
   if (!solid || to - from > MAX_LABEL_LENGTH || solid[to]! - solid[from]! > definitions.longest) return false;
+  if (s.indexOf("]", from) < to) return false;
   return definitions.labels.has(labelOf(s.slice(from, to)));
 }
 
