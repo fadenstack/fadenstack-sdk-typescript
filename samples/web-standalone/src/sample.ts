@@ -89,8 +89,9 @@ export function buildSampleAgent(options: SampleOptions): FadenstackAgent {
     .addTools(saveNote)
     .useApprovals(options.approvals)
     .use(provenanceModule())
-    // "Remove my data" takes the page's own key store too (the SDK knows only its own stores).
-    .useHostData({ indexedDb: [KEY_DATABASE], localStoragePrefixes: [KEY_PREFIX] })
+    // "Remove my data" takes the page's own key store too (the SDK knows only its own stores). The lists skip names in the
+    // SDK's namespaces, so the store's names before 0.3.4 go through the callback.
+    .useHostData({ indexedDb: [KEY_DATABASE], localStoragePrefixes: [KEY_PREFIX], remove: removeOldKeyStore })
     .build();
 }
 
@@ -123,8 +124,37 @@ export class PageConnectionStore implements ConnectionStore {
 }
 
 /** The `localStorage` keys that hold the sealed endpoint keys (one per endpoint origin), and the IndexedDB database of the seal key. */
-export const KEY_PREFIX = "fadenstack-sample-key:";
-export const KEY_DATABASE = "fadenstack-sample-keys";
+export const KEY_PREFIX = "web-sample-key:";
+export const KEY_DATABASE = "web-sample-keys";
+
+/** The same before 0.3.4: names in the SDK's namespace, which `useHostData`'s lists leave alone. */
+export const OLD_KEY_PREFIX = "fadenstack-sample-key:";
+export const OLD_KEY_DATABASE = "fadenstack-sample-keys";
+
+/** Removes the key store under its names before 0.3.4; resolves with how many things existed (keys, and the database). */
+export async function removeOldKeyStore(): Promise<number> {
+  let removed = 0;
+  const storage = globalThis.localStorage as Storage | undefined;
+  if (storage) {
+    const names: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const name = storage.key(i);
+      if (name?.startsWith(OLD_KEY_PREFIX)) names.push(name);
+    }
+    for (const name of names) storage.removeItem(name);
+    removed += names.length;
+  }
+  const factory = globalThis.indexedDB as IDBFactory | undefined;
+  if (factory) {
+    removed += await new Promise<number>((resolve, reject) => {
+      const request = factory.deleteDatabase(OLD_KEY_DATABASE);
+      request.onsuccess = (event) => resolve(((event as IDBVersionChangeEvent).oldVersion ?? 0) > 0 ? 1 : 0);
+      request.onerror = () => reject(request.error ?? new Error("IndexedDB could not delete the database."));
+      request.onblocked = () => reject(new Error("The database is open in another tab or window; close it and try again."));
+    });
+  }
+  return removed;
+}
 
 /**
  * The key store for the endpoint's key, with the SDK's own protection: the key is sealed with the SDK's WebCrypto secret

@@ -2,10 +2,10 @@ import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EndpointDialect } from "@fadenstack/client";
-import { ApprovalDecision, type ApprovalRequest } from "@fadenstack/agents";
+import { ApprovalDecision, browserSecretProtector, type ApprovalRequest } from "@fadenstack/agents";
 import { OpenAiFake } from "@fadenstack/testing";
 
-import { BrowserKeyStore, DEFINITION, KEY_DATABASE, KEY_PREFIX, Notes, buildSampleAgent } from "../src/sample.js";
+import { BrowserKeyStore, DEFINITION, KEY_DATABASE, KEY_PREFIX, Notes, OLD_KEY_DATABASE, OLD_KEY_PREFIX, buildSampleAgent } from "../src/sample.js";
 
 // The sample page builds its agent against the testing package's fakes: no network. The page itself (main.tsx) only wires
 // this to the SDK's React skin.
@@ -83,5 +83,19 @@ describe("the standalone web sample's agent", () => {
     expect(localStorage.getItem(keyName)).toBeNull();
     expect((await indexedDB.databases()).map((d) => d.name)).not.toContain(KEY_DATABASE);
     expect(result.storesCleared).toBeGreaterThanOrEqual(2); // counted: the seal database and the key
+  });
+
+  it("removes the key store under its names before 0.3.4 too", async () => {
+    const { agent } = await run(() => ApprovalDecision.approve());
+    const endpoint = new URL("http://localhost:11434/v1");
+    await new BrowserKeyStore(browserSecretProtector(OLD_KEY_DATABASE)?.protector).save(endpoint, "sk-test-key");
+    localStorage.setItem(OLD_KEY_PREFIX + endpoint.origin, "sealed");
+    expect((await indexedDB.databases()).map((d) => d.name)).toContain(OLD_KEY_DATABASE);
+
+    const result = await agent.deleteMyData();
+
+    expect(localStorage.getItem(OLD_KEY_PREFIX + endpoint.origin)).toBeNull();
+    expect((await indexedDB.databases()).map((d) => d.name)).not.toContain(OLD_KEY_DATABASE);
+    expect(result.storesCleared).toBeGreaterThanOrEqual(2);
   });
 });
