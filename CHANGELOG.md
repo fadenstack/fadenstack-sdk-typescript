@@ -30,8 +30,17 @@ before 1.0, a minor version may break the API, and this file says where it does.
 ### Fixed
 
 - Answers the SDK reads whole are now limited to 32 MiB. A larger one throws `BodyTooLargeError`, a `FadenstackError`:
-  "The server's answer was larger than the SDK accepts." MCP connections over HTTP are not covered.
+  "The server's answer was larger than the SDK accepts."
 - A time-stamp authority's answer over 1 MiB now counts as no answer. The record then keeps the labelled device clock.
+
+### Known limitations
+
+- The 32 MiB limit does not cover MCP connections over HTTP. A third-party library reads those, without an SDK limit.
+- "Remove my data" can protect only identities the device still knows. List your old key prefixes as well while keys
+  under them exist.
+
+Report a vulnerability to security@fadenstack.com, never in a public issue. Help:
+<https://fadenstack.com/support/> (German: <https://fadenstack.com/de/support/>).
 
 ## [0.3.3] - 2026-12-18
 
