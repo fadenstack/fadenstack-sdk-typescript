@@ -687,8 +687,16 @@ function contained(content: string): string {
   return content.replace(/<(\/?attachment)/giu, "&lt;$1");
 }
 
+/**
+ * An attribute of the `<attachment …>` line. It stands outside every fence, and other people write it (a file name, a page or document
+ * title), so it is cleaned with the same list as fenced content (`cleanUntrusted`) and a line break becomes a space. .NET: `ContextBuilder.Attr`.
+ */
 function attr(value: string | undefined): string {
-  return (value ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  return cleanUntrusted(value ?? "")
+    .replace(/[\r\n\t\u2028\u2029]+/gu, " ")
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;");
 }
 
 // ---- the read-back texts without read_result (ReadBackGuard; .NET `ContextBuilder.WithoutReadBack`) -----------------------------------
