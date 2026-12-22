@@ -13,6 +13,7 @@ import {
 import { TimestampingMode, TimestampingPolicy, userStoreName } from "@fadenstack/agents";
 
 import { DeviceSigner, toBase64 } from "./deviceSigner.js";
+import { readBoundedBytes } from "./boundedAnswer.js";
 import { appendPlacement, openProvenanceDatabase, putRecord, readPlacements, readRecords } from "./deviceStore.js";
 import { Rfc3161 } from "./rfc3161.js";
 import { DIGICERT_TIMESTAMP_ROOTS } from "./timestampRoots.js";
@@ -299,7 +300,8 @@ export class LocalProvenanceBackend implements ProvenanceBackend {
         signal: limit.signal,
       });
       if (!response.ok) return null;
-      const answer = new Uint8Array(await response.arrayBuffer());
+      const answer = await readBoundedBytes(response);
+      if (answer === null) return null; // longer than a token can be: no token
       // The token must be signed by the authority's certificate, which chains to a root we trust, over our hash with our nonce;
       // anything else is no token.
       const roots = [...DIGICERT_TIMESTAMP_ROOTS, ...(this.options.timestampRoots ?? [])];
