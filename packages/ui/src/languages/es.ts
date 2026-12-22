@@ -65,6 +65,7 @@ export const spanishStrings: UiStrings = {
     round_limit: "Detenida",
     provenance_refused: "No se escribió: no se pudo marcar como generado por IA",
     provenance_off: "Colocado sin marca de IA",
+    provenance_policy_unread: "Regla de marcado no leída",
     empty_answer: "No llegó ninguna respuesta",
     images_disabled: "La generación de imágenes está desactivada",
     agent_disabled: "Agente apagado",
@@ -129,7 +130,8 @@ export const spanishStrings: UiStrings = {
   imagesDisabled:
     "La generación de imágenes está desactivada en esta versión. A partir del 2 de diciembre de 2026, el Reglamento europeo de IA (artículo 5) exige salvaguardas contra la generación de imágenes dañinas, y esta versión todavía no las tiene. La generación de imágenes volverá en una versión posterior, con esas salvaguardas.",
   agentTurnedOff: "Su organización apagó este agente.",
-  markingSwitchedOff: "Su organización desactivó el marcado de IA en su servidor. Esto se colocó sin la marca.",
+  markingSwitchedOff: "El servidor de su organización no añade marcas de IA. Esto se colocó sin la marca.",
+  markingRuleUnread: "No se pudo leer la regla de marcado de su organización. Esto se coloca solo con su registro firmado.",
   agentTurnedOffCheckAgain: "Comprobar de nuevo",
   stopEverything: "Detenerlo todo",
   stopEverythingTip: "Detiene todos los chats en curso y termina todos los permisos. Lo que permitió siempre se mantiene.",

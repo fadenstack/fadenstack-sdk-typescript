@@ -65,6 +65,7 @@ export const germanStrings: UiStrings = {
     round_limit: "Angehalten",
     provenance_refused: "Nicht geschrieben: Es konnte nicht als KI-generiert gekennzeichnet werden",
     provenance_off: "Ohne KI-Kennzeichnung eingefügt",
+    provenance_policy_unread: "Kennzeichnungsregel nicht gelesen",
     empty_answer: "Keine Antwort erhalten",
     images_disabled: "Bilderzeugung ist ausgeschaltet",
     agent_disabled: "Agent ausgeschaltet",
@@ -129,7 +130,8 @@ export const germanStrings: UiStrings = {
   imagesDisabled:
     "Die Bilderzeugung ist in dieser Version ausgeschaltet. Ab dem 2. Dezember 2026 verlangt die EU-KI-Verordnung (Artikel 5) Schutzmaßnahmen gegen das Erzeugen schädlicher Bilder, und diese Version hat sie noch nicht. Die Bilderzeugung kommt in einer späteren Version mit diesen Schutzmaßnahmen zurück.",
   agentTurnedOff: "Ihre Organisation hat diesen Agenten ausgeschaltet.",
-  markingSwitchedOff: "Ihre Organisation hat die KI-Kennzeichnung auf ihrem Server ausgeschaltet. Dies wurde ohne Kennzeichnung eingefügt.",
+  markingSwitchedOff: "Der Server Ihrer Organisation fügt keine KI-Kennzeichnung hinzu. Dies wurde ohne Kennzeichnung eingefügt.",
+  markingRuleUnread: "Die Kennzeichnungsregel Ihrer Organisation konnte nicht gelesen werden. Dies wird nur mit seinem signierten Nachweis eingefügt.",
   agentTurnedOffCheckAgain: "Erneut prüfen",
   stopEverything: "Alles stoppen",
   stopEverythingTip: "Stoppt alle laufenden Chats und beendet alle Freigaben. Was Sie immer erlaubt haben, bleibt bestehen.",

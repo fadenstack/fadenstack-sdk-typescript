@@ -197,7 +197,7 @@ describe("the notice for marking switched off on the server (0.3.4)", () => {
     const notice = NoticePart.from({ outcome: "provenance_off", stage: "tool", category: "provenance", message: "the server's words" }, context);
     expect(notice).toMatchObject({
       severity: "info", title: "Placed without an AI mark",
-      message: "Your organisation switched AI marking off on its server. This was placed without the mark.",
+      message: "Your organisation's server adds no AI marks. This was placed without the mark.",
     });
   });
 

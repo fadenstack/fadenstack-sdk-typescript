@@ -65,6 +65,7 @@ export const frenchStrings: UiStrings = {
     round_limit: "Arrêtée",
     provenance_refused: "Non écrit : le contenu n'a pas pu être marqué comme généré par IA",
     provenance_off: "Placé sans marque d’IA",
+    provenance_policy_unread: "Règle de marquage non lue",
     empty_answer: "Aucune réponse reçue",
     images_disabled: "La génération d’images est désactivée",
     agent_disabled: "Agent éteint",
@@ -130,7 +131,8 @@ export const frenchStrings: UiStrings = {
   imagesDisabled:
     "La génération d’images est désactivée dans cette version. À partir du 2 décembre 2026, le règlement européen sur l’IA (article 5) exige des garde-fous contre la génération d’images préjudiciables, et cette version n’en dispose pas encore. La génération d’images reviendra dans une version ultérieure, avec ces garde-fous.",
   agentTurnedOff: "Votre organisation a éteint cet agent.",
-  markingSwitchedOff: "Votre organisation a désactivé le marquage IA sur son serveur. Ce contenu a été placé sans la marque.",
+  markingSwitchedOff: "Le serveur de votre organisation n’ajoute pas de marque d’IA. Ce contenu a été placé sans la marque.",
+  markingRuleUnread: "La règle de marquage de votre organisation n’a pas pu être lue. Ce contenu n’est placé qu’avec son enregistrement signé.",
   agentTurnedOffCheckAgain: "Vérifier à nouveau",
   stopEverything: "Tout arrêter",
   stopEverythingTip: "Arrête toutes les conversations en cours et met fin à toutes les autorisations. Ce que vous avez toujours autorisé reste en place.",

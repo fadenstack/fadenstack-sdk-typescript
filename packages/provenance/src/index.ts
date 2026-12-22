@@ -41,6 +41,7 @@ export {
   type SinkInfo,
 } from "./types.js";
 export { MemoryBackend, ServerBackend } from "./backend.js";
+export { IndexedDbKeptPolicies, KEPT_POLICIES_DATABASE, MemoryKeptPolicies, type KeptPolicies } from "./keptPolicies.js";
 export { DeviceSigner, canonicalJson, type DeviceSignerStorage } from "./deviceSigner.js";
 export {
   AUTHORITY_TIME,

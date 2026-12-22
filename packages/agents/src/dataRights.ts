@@ -398,13 +398,15 @@ function ownDatabases(all: PersonalDatabases, scope: ExportScope): PersonalDatab
  * The names of the databases a user has on this device: sessions, "Allow always", their key, their preferences and their provenance key and log (the
  * thinking level picked per agent, `reasoningStoreName`).
  */
-export function userDatabaseNames(principal: StorePrincipal | undefined): { sessions: string; approvals: string; keys: string; preferences: string; provenance: string; skills: string; skillSwitches: string; mcp: string; webSearch: string; apps: string; audit: string; log: string } {
+export function userDatabaseNames(principal: StorePrincipal | undefined): { sessions: string; approvals: string; keys: string; preferences: string; provenance: string; provenancePolicy: string; skills: string; skillSwitches: string; mcp: string; webSearch: string; apps: string; audit: string; log: string } {
   return {
     sessions: userStoreName("fadenstack-sessions", principal),
     approvals: userStoreName("fadenstack-approvals", principal),
     keys: userStoreName("fadenstack-keys", principal),
     preferences: userStoreName("fadenstack-preferences", principal),
     provenance: userStoreName("fadenstack-provenance", principal),
+    // The last marking rule each server gave (the provenance module's KEPT_POLICIES_DATABASE).
+    provenancePolicy: userStoreName("fadenstack-provenance-policy", principal),
     // The person's own skills (@fadenstack/skills, sdk/51 F04): their data, so they go with it.
     skills: userStoreName("fadenstack-skills", principal),
     // The person's on/off switches for skills, in a database of their own beside the skills.
@@ -433,7 +435,7 @@ export async function deleteUserDatabases(
   const names = userDatabaseNames(principal);
   let removed = 0;
   // Each one is tried: a database another tab keeps open is counted in `left`, and the others still go.
-  for (const name of [names.sessions, names.approvals, names.keys, names.preferences, names.provenance, names.skills, names.skillSwitches, names.mcp, names.webSearch, names.apps, names.audit, names.log]) if (await removeDatabase(factory, name, left)) removed++;
+  for (const name of [names.sessions, names.approvals, names.keys, names.preferences, names.provenance, names.provenancePolicy, names.skills, names.skillSwitches, names.mcp, names.webSearch, names.apps, names.audit, names.log]) if (await removeDatabase(factory, name, left)) removed++;
   return removed;
 }
 

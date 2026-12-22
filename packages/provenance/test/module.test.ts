@@ -5,6 +5,8 @@ import { defineTool, type AgentTool } from "@fadenstack/agents";
 import {
   HtmlAttributeMarker,
   MemoryBackend,
+  MemoryKeptPolicies,
+  type KeptPolicies,
   markStringsFor,
   ProvenanceEntryTypes,
   ProvenanceReader,
@@ -401,6 +403,7 @@ describe("the policy", () => {
     expect(seen[0]!.layers).toContainEqual({ layer: "metadata", method: "signed-record", applied: false });
     expect(result.notices).toContainEqual(expect.objectContaining({ outcome: "provenance_off", stage: "tool", category: "provenance" }));
     expect(result.notices.some((n) => n.outcome === "provenance_refused")).toBe(false);
+    expect(result.notices.some((n) => n.outcome === "provenance_policy_unread")).toBe(false); // marking off, not a rule unknown
     expect(r.entries(ProvenanceEntryTypes.refused)).toEqual([]);
     expect(r.entries(ProvenanceEntryTypes.placed)[0]!.data).toMatchObject({ record_id: null, signed: false, marking_off: true, reported: false });
     expect(r.gateway.placements).toEqual([]);
@@ -415,6 +418,50 @@ describe("the policy", () => {
     expect(editor.html).not.toContain(LONG);
     expect(result.notices).toContainEqual(expect.objectContaining({ outcome: "provenance_refused" }));
     expect(result.notices.some((n) => n.outcome === "provenance_off")).toBe(false);
+  });
+
+  it("keeps the server's rule per server, and uses it when the rule cannot be read (056)", async () => {
+    const kept = new MemoryKeptPolicies();
+    const keys: string[] = [];
+    const watching: KeptPolicies = {
+      read: (server) => kept.read(server),
+      keep: (server, policy) => {
+        keys.push(server);
+        return kept.keep(server, policy);
+      },
+    };
+    const first = await run([fillField(new Editor())], { tool: "fill_field", args: { text: LONG } },
+      { agent: { provenancePolicy: { on_missing: "refuse" } }, module: { keptPolicies: watching } });
+    await first.session.send("Write it.");
+    expect(keys).toEqual(["https://faden.test|writer"]);
+    expect((await kept.read(keys[0]!))?.on_missing).toBe("refuse");
+
+    // A new start (a new agent), the server's rule cannot be read, records can still be signed: the kept rule holds.
+    const editor = new Editor();
+    const second = await run([fillField(editor)], { tool: "fill_field", args: { text: LONG } }, { module: { keptPolicies: kept } });
+    second.gateway.setProvenancePolicyDown(true);
+    const result = await second.session.send("Write it.");
+    expect(editor.html).not.toContain(LONG); // "refuse": no watermark here
+    expect(second.entries(ProvenanceEntryTypes.refused)[0]!.data).toMatchObject({
+      missing: [{ layer: "watermark", method: "model", reason: "runtime-without-watermark" }],
+    });
+    expect(result.notices.some((n) => n.outcome === "provenance_policy_unread")).toBe(false);
+  });
+
+  it("with no rule kept, uses the defaults and tells the app, the signed record still required (056)", async () => {
+    const editor = new Editor();
+    const seen: Placement<string>[] = [];
+    const r = await run([fillField(editor, {}, seen)], { tool: "fill_field", args: { text: LONG } }, { module: { keptPolicies: new MemoryKeptPolicies() } });
+    r.gateway.setProvenancePolicyDown(true);
+    const result = await r.session.send("Write it.");
+    expect(result.notices).toContainEqual(expect.objectContaining({ outcome: "provenance_policy_unread", stage: "tool", category: "provenance" }));
+    expect(seen[0]!.signed).toBe(true); // "record" for the watermark; the record itself was signed
+    expect(editor.html).toContain(seen[0]!.recordId!);
+    // a server whose records cannot be signed either: refused, and told both
+    const down = await run([fillField(new Editor())], { tool: "fill_field", args: { text: LONG } }, { module: { keptPolicies: new MemoryKeptPolicies() } });
+    down.gateway.setProvenanceDown(true);
+    const refused = await down.session.send("Write it.");
+    expect(refused.notices.map((n) => n.outcome)).toEqual(expect.arrayContaining(["provenance_policy_unread", "provenance_refused"]));
   });
 
   it("refuses with `refuse` when only the record cannot be signed", async () => {

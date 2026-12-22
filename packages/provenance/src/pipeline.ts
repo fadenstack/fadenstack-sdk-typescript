@@ -101,6 +101,8 @@ export interface PlaceContext {
   readonly model?: string;
   readonly signal: AbortSignal;
   policy(): Promise<Required<ProvenancePolicy>>;
+  /** After `policy()`: the rule could not be read and none was kept, so the contract's defaults are in use (056). */
+  policyUnread?(): boolean;
   readonly backend: ProvenanceBackend;
   /** Writes the module's transcript entries. */
   record?(type: string, data: Record<string, unknown>): Promise<void>;
@@ -203,6 +205,10 @@ export async function placeContent<T>(settings: PipelineSettings, request: Place
     const layers: Outcome[] = [{ layer: "metadata", method: Methods.exempt, applied: false, reason: "exempt-edit", detail: exemptBecause, counts: true }];
     return finish(settings, ctx, result, { ...base, layers, missing: [], signed: undefined, exemptBecause });
   }
+  // The organisation's rule could not be read, and none was kept for this server: the defaults apply, never in silence (056).
+  if (ctx.policyUnread?.()) {
+    await ctx.notice?.({ outcome: "provenance_policy_unread", stage: "tool", category: "provenance", message: POLICY_UNREAD_MESSAGE });
+  }
 
   const own = settings.markers.filter((m) => supports(m, sink, mediaType));
   const labels = policy.visible_label && !own.some((m) => m.layer === "label")
@@ -238,7 +244,7 @@ export async function placeContent<T>(settings: PipelineSettings, request: Place
   const markingOff = signing === MARKING_OFF;
   const signed = markingOff ? undefined : signing;
   if (markingOff) {
-    // The organisation's administrator switched marking off on the server the person signed in to (a recorded setting): the
+    // The server the person signed in to adds no AI marks: its provenance module is not switched on (a recorded setting). The
     // content is placed without the mark, and the app is told, so it can say so.
     await ctx.notice?.({ outcome: "provenance_off", stage: "tool", category: "provenance", message: MARKING_OFF_MESSAGE });
   } else if (!signed) {
@@ -534,15 +540,18 @@ function exemptReason(editKind: EditKind, mediaType: string, text: string | unde
 
 /** `sign`: the server the person signed in to says marking is switched off there. */
 const MARKING_OFF = Symbol("marking-off");
-/** What the app is told when content goes without its mark because marking is off (`provenance_off`). */
-const MARKING_OFF_MESSAGE = "Placed without an AI mark: the organisation switched marking off on its server.";
+/** What the app is told when content goes without its mark because the server adds none (`provenance_off`). */
+const MARKING_OFF_MESSAGE = "Placed without an AI mark: the organisation's server adds no AI marks.";
 const MARKING_OFF_DETAIL = "marking switched off on the server";
+/** What the app is told when the marking rule could not be read and none was kept (`provenance_policy_unread`). */
+const POLICY_UNREAD_MESSAGE = "The organisation's marking rule could not be read: placed only with its signed record.";
 
 /**
- * Whether the server the person signed in to (the module's `ServerBackend`) answered that its administrator switched marking off:
- * 503 with the code `provenance_off`, exactly. Any other fault, and any answer of a host's own backend, is not.
+ * Whether the server the person signed in to (the module's `ServerBackend`) answered that it adds no AI marks: 503 with the code
+ * `provenance_off`, exactly, which the gateway gives while its provenance module is not switched on (a recorded setting). Any other
+ * fault, a 404 too, and any answer of a host's own backend, is not. @internal
  */
-function markingSwitchedOff(backend: ProvenanceBackend, error: unknown): boolean {
+export function markingSwitchedOff(backend: ProvenanceBackend, error: unknown): boolean {
   return backend instanceof ServerBackend && error instanceof FadenstackApiError && error.status === 503 && error.code === "provenance_off";
 }
 

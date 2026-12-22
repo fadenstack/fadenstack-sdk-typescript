@@ -65,6 +65,7 @@ export const chineseSimplifiedStrings: UiStrings = {
     round_limit: "已停止",
     provenance_refused: "未写入：无法将其标记为人工智能生成的内容",
     provenance_off: "已放置，未加人工智能标记",
+    provenance_policy_unread: "未读取标记规则",
     empty_answer: "未收到回答",
     images_disabled: "图像生成已关闭",
     agent_disabled: "智能体已关闭",
@@ -128,7 +129,8 @@ export const chineseSimplifiedStrings: UiStrings = {
   imagesDisabled:
     "此版本已关闭图像生成功能。自 2026 年 12 月 2 日起，欧盟《人工智能法》（第 5 条）要求采取防范生成有害图像的保障措施，而此版本尚未具备这些措施。图像生成功能将在以后的版本中恢复，并带有这些保障措施。",
   agentTurnedOff: "您的组织已关闭此智能体。",
-  markingSwitchedOff: "您的组织已在其服务器上关闭人工智能标记。此内容已在未加标记的情况下放置。",
+  markingSwitchedOff: "您组织的服务器不添加人工智能标记。此内容已在未加标记的情况下放置。",
+  markingRuleUnread: "无法读取您组织的标记规则。此内容仅在附带其签名记录时放置。",
   agentTurnedOffCheckAgain: "重新检查",
   stopEverything: "全部停止",
   stopEverythingTip: "停止所有正在运行的聊天并结束所有授权。您设为始终允许的内容保持不变。",

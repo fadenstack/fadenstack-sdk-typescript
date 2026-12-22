@@ -614,6 +614,7 @@ export class NoticePart extends ResponsePart {
         : notice.outcome === "agent_disabled" ? strings.agentTurnedOff
         // Marking switched off on the organisation's server: the panel's words, in its language.
         : notice.outcome === "provenance_off" ? strings.markingSwitchedOff
+        : notice.outcome === "provenance_policy_unread" ? strings.markingRuleUnread
         : notice.retryAfterMs !== undefined ? `${notice.message} ${strings.tryAgainIn(Math.ceil(notice.retryAfterMs / 1000))}`
         : notice.message,
       detail: notice.decisionId ? strings.decision(notice.decisionId) : undefined,

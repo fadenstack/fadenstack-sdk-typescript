@@ -109,8 +109,10 @@ export interface UiStrings {
   imagesDisabled: string;
   /** When the organisation turned the agent off (`agent_disabled`): the server console's own words, in the panel's language. */
   agentTurnedOff: string;
-  /** When content went without its AI mark because the organisation switched marking off on its server (`provenance_off`). */
+  /** When content went without its AI mark because the organisation's server adds none: marking is not switched on there (`provenance_off`). */
   markingSwitchedOff: string;
+  /** When the organisation's marking rule could not be read and none was kept: content goes only with its signed record (`provenance_policy_unread`). */
+  markingRuleUnread: string;
   /** The button under that notice: reads the agent's profile again. */
   agentTurnedOffCheckAgain: string;
   /** The emergency stop's accessible name, its tooltip's text and its busy line. */
@@ -1100,6 +1102,7 @@ export const englishStrings: UiStrings = {
     round_limit: "Stopped",
     provenance_refused: "Not written: it could not be marked as AI-generated",
     provenance_off: "Placed without an AI mark",
+    provenance_policy_unread: "Marking rule not read",
     empty_answer: "No answer came back",
     images_disabled: "Image generation is off",
     agent_disabled: "Agent turned off",
@@ -1163,7 +1166,8 @@ export const englishStrings: UiStrings = {
   imagesDisabled:
     "Image generation is turned off in this version. From 2 December 2026 the EU AI Act (Article 5) requires safeguards against generating harmful images, and this version does not have them yet. Image generation will return in a later version, with those safeguards.",
   agentTurnedOff: "Your organisation turned this agent off.",
-  markingSwitchedOff: "Your organisation switched AI marking off on its server. This was placed without the mark.",
+  markingSwitchedOff: "Your organisation's server adds no AI marks. This was placed without the mark.",
+  markingRuleUnread: "Your organisation's marking rule could not be read. This is placed only with its signed record.",
   agentTurnedOffCheckAgain: "Check again",
   stopEverything: "Stop everything",
   stopEverythingTip: "Stops every running chat and ends every grant. What you allowed always stays.",

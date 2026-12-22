@@ -1,7 +1,6 @@
 import {
   DEFAULT_PROVENANCE_POLICY,
   EndpointServer,
-  FadenstackApiError,
   SDK_VERSION,
   type ChatStreamer,
   type EndpointMarking,
@@ -38,8 +37,9 @@ import { SidecarMarker } from "./markers/sidecar.js";
 import { VisibleLabelMarker } from "./markers/visibleLabel.js";
 import { WatermarkStatus } from "./markers/watermarkStatus.js";
 import {
-  ProvenanceEntryTypes, ProvenanceRefusedError, ProvenanceUnmarkedError, placeContent, type Insert, type PipelineSettings,
+  ProvenanceEntryTypes, ProvenanceRefusedError, ProvenanceUnmarkedError, markingSwitchedOff, placeContent, type Insert, type PipelineSettings,
 } from "./pipeline.js";
+import { IndexedDbKeptPolicies, MemoryKeptPolicies, policyServerKey, type KeptPolicies } from "./keptPolicies.js";
 import { tightenPolicy } from "./policy.js";
 import type { MarkStringsOption } from "./titles.js";
 import { Carriers } from "./types.js";
@@ -106,6 +106,11 @@ export interface ProvenanceOptions {
   /** Local policy: it can only tighten the server's (refuse, a lower threshold, fewer exempt kinds, a label). */
   policy?: ProvenancePolicy;
   /**
+   * Where the last marking rule each server gave is kept, for when it cannot be read: by default the person's own IndexedDB
+   * database (`fadenstack-provenance-policy`), or memory where there is none. 0.3.4. .NET: `UseKeptPolicies`.
+   */
+  keptPolicies?: KeptPolicies;
+  /**
    * Development: a tool that declares content (`output`) and does not place it through `place()` fails, instead of
    * only being recorded. Off by default. (A marker that throws is recorded, `failed: <error>`, in either mode.)
    */
@@ -170,8 +175,12 @@ class ModuleState {
   readonly options: ProvenanceOptions;
   lastReportError: unknown;
   #backend: ProvenanceBackend | undefined;
-  #policy: { value: Required<ProvenancePolicy>; until: number } | undefined;
+  /** The rule in use; `known` when it is the server's (read now, or kept), not the contract's defaults. */
+  #policy: { value: Required<ProvenancePolicy>; until: number; known: boolean } | undefined;
   #loading: Promise<Required<ProvenancePolicy>> | undefined;
+  /** The rule could not be read and none was kept for this server: placements say so (`provenance_policy_unread`). */
+  #policyUnread = false;
+  #kept: { policies: KeptPolicies; person: string } | undefined;
 
   constructor(options: ProvenanceOptions) {
     this.options = options;
@@ -197,6 +206,29 @@ class ModuleState {
    */
   forget(): void {
     if (!this.options.backend) this.#backend = undefined;
+    // the kept rules went with the person's databases
+    if (!this.options.keptPolicies) {
+      this.#kept?.policies.close?.();
+      this.#kept = undefined;
+    }
+  }
+
+  /** The rule could not be read, and none was kept for this server: the contract's defaults apply, with the signed record required. */
+  get policyUnread(): boolean {
+    return this.#policyUnread;
+  }
+
+  /** The kept rules of the person signed in: a database of their own. */
+  #keptPolicies(call: ToolServiceCall): KeptPolicies {
+    if (this.options.keptPolicies) return this.options.keptPolicies;
+    const principal = call.agent.profile.principal;
+    const person = principal ? `${principal.tenantId}\n${principal.userId}` : "";
+    if (this.#kept?.person !== person) {
+      this.#kept?.policies.close?.();
+      const factory = globalThis.indexedDB;
+      this.#kept = { policies: factory ? new IndexedDbKeptPolicies(factory, principal) : new MemoryKeptPolicies(), person };
+    }
+    return this.#kept.policies;
   }
 
   backend(call: ToolServiceCall): ProvenanceBackend {
@@ -221,18 +253,46 @@ class ModuleState {
   }
 
   async #load(call: ToolServiceCall): Promise<Required<ProvenancePolicy>> {
+    const backend = this.backend(call);
+    // Kept per server (the agent's server and agent); an agent without a server reads its rule on the device.
+    const server = call.agent.connection === "standalone" || this.options.backend ? undefined : policyServerKey(call.agent.serverClient);
+    const defaults = () => tightenPolicy(
+      { ...DEFAULT_PROVENANCE_POLICY, exempt_edit_kinds: [...DEFAULT_PROVENANCE_POLICY.exempt_edit_kinds] }, this.options.policy, warnOnce);
     try {
-      const server = await this.backend(call).policy(AbortSignal.timeout(POLICY_TIMEOUT_MS));
-      const value = tightenPolicy(server, this.options.policy, warnOnce);
-      this.#policy = { value, until: Date.now() + POLICY_TTL_MS };
+      const read = await backend.policy(AbortSignal.timeout(POLICY_TIMEOUT_MS));
+      const value = tightenPolicy(read, this.options.policy, warnOnce);
+      this.#policy = { value, until: Date.now() + POLICY_TTL_MS, known: true };
+      this.#policyUnread = false;
+      if (server) {
+        try {
+          await this.#keptPolicies(call).keep(server, read);
+        } catch {
+          // not kept: the rule in use is still the one read
+        }
+      }
       return value;
     } catch (error) {
-      // A server without the module has no policy: the contract's defaults. Otherwise the last one known, tried again soon.
-      const without = error instanceof FadenstackApiError && error.status === 404;
-      const defaults = { ...DEFAULT_PROVENANCE_POLICY, exempt_edit_kinds: [...DEFAULT_PROVENANCE_POLICY.exempt_edit_kinds] };
-      const value = this.#policy?.value ?? tightenPolicy(defaults, this.options.policy, warnOnce);
-      this.#policy = { value, until: Date.now() + (without ? POLICY_TTL_MS : POLICY_RETRY_MS) };
-      return value;
+      // Marking switched off on the server the person signed in to: no rule to keep to; placements go without the mark and say so.
+      if (markingSwitchedOff(backend, error)) {
+        this.#policy = { value: defaults(), until: Date.now() + POLICY_RETRY_MS, known: false };
+        this.#policyUnread = false;
+        return this.#policy.value;
+      }
+      // The rule could not be read (any other fault, a 404 too): the last one this server gave, read in this run or kept from an
+      // earlier one, never the defaults in silence. Without one the defaults apply, the signed record stays required, and
+      // placements tell the app (056).
+      let known = this.#policy?.known ? this.#policy.value : undefined;
+      if (!known && server) {
+        try {
+          const kept = await this.#keptPolicies(call).read(server);
+          if (kept) known = tightenPolicy(kept, this.options.policy, warnOnce);
+        } catch {
+          // nothing kept can be read: as if none was kept
+        }
+      }
+      this.#policyUnread = known === undefined;
+      this.#policy = { value: known ?? defaults(), until: Date.now() + POLICY_RETRY_MS, known: known !== undefined };
+      return this.#policy.value;
     }
   }
 }
@@ -368,6 +428,7 @@ class CallProvenance implements Provenance {
       ...(model ? { model } : {}),
       signal: call.signal,
       policy: () => this.policy(),
+      policyUnread: () => this.#state.policyUnread,
       backend: this.#state.backend(call),
       record: (type, data) => call.record(type, data),
       notice: (notice) => call.notice(notice),

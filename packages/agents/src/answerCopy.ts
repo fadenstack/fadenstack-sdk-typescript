@@ -44,8 +44,8 @@ export interface MarkedCopy {
    */
   refused?: boolean;
   /**
-   * Copied without the mark: the organisation switched marking off on the server the person signed in to (`provenance_off`).
-   * An app may say so. Absent otherwise. 0.3.4. .NET: `MarkingOff`.
+   * Copied without the mark: the server the person signed in to adds none, its provenance module is not switched on
+   * (`provenance_off`). An app may say so. Absent otherwise. 0.3.4. .NET: `MarkingOff`.
    */
   markingOff?: boolean;
   /** Why the copy needs no mark (a short label, code, an exempt kind of edit); absent when it was not exempt. */

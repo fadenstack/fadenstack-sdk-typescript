@@ -390,6 +390,7 @@ export class FakeGateway {
   readonly grants: FakeGrants | undefined;
   #provenanceDown: boolean;
   #provenanceOff = false;
+  #provenancePolicyDown = false;
   readonly #agents: Map<string, Required<Pick<FakeAgent, "slug" | "name" | "id" | "version">> & FakeAgent>;
   readonly #users: (FakeUser & { id: string })[];
   readonly #signIns: SignIn[] = [];
@@ -437,7 +438,12 @@ export class FakeGateway {
     this.#provenanceDown = down;
   }
 
-  /** Switches marking off as an administrator does: the provenance routes answer 503 `provenance_off`, as the gateway does. */
+  /** Only the provenance policy route fails (503): records are still signed. */
+  setProvenancePolicyDown(down: boolean): void {
+    this.#provenancePolicyDown = down;
+  }
+
+  /** The provenance module not switched on: its routes answer 503 `provenance_off`, as the gateway does. */
   setProvenanceOff(off: boolean): void {
     this.#provenanceOff = off;
   }
@@ -757,6 +763,9 @@ export class FakeGateway {
   async #agentProvenance(method: string, agent: string, route: string, body: unknown): Promise<Response> {
     const unavailable = this.#provenanceUnavailable();
     if (unavailable) return unavailable;
+    if (method === "GET" && route === "policy" && this.#provenancePolicyDown) {
+      return openAiError(503, "The provenance service is not available.", "provenance_unavailable", "server_error");
+    }
     if (method === "GET" && route === "policy") {
       return json(200, { ...DEFAULT_PROVENANCE_POLICY, ...this.#options.provenance?.policy, ...this.#agents.get(agent)!.provenancePolicy });
     }
