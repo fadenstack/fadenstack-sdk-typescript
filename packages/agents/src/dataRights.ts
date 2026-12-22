@@ -295,6 +295,7 @@ export interface ExportScope {
 
 const NOT_INCLUDED = [
   "Sign-in tokens and other secrets: they give access to your account and are never exported.",
+  'Earlier data that was set aside unopened, and data for another address of your server, if this device has any. It may belong to another sign-in, so it is not exported. "Remove my data" can remove it.',
   "The keys that protect your data on this device (the encryption key of your chats and the device's signing key for provenance records), and the values of your MCP servers' headers, which can hold tokens.",
   "Anything the server keeps (accounts, requests it served, audit and usage records): ask the operator of your Fadenstack server for it.",
 ];

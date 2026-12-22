@@ -188,6 +188,8 @@ describe("my data on this device", () => {
       expect(data.sessions.find((s) => s.agent === "excel")!.entries[0]!.data["text"]).toBe("Sum the column");
       expect(data.approvals.map((a) => a.agent).sort()).toEqual(["docs", "excel"]);
       expect(data.notIncluded.join(" ")).toContain("Sign-in tokens");
+      // Compliance's blind review (22 Dec): "Remove my data" can remove what was set aside; the export leaves it out, and says why.
+      expect(data.notIncluded.join(" ")).toContain("data for another address of your server, if this device has any. It may belong to another sign-in, so it is not exported.");
       expect(JSON.stringify(data)).not.toMatch(/access_token|refresh_token|Bearer/i);
       await agent.dispose();
     });
