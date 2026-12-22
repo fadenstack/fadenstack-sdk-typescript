@@ -19,9 +19,20 @@ before 1.0, a minor version may break the API, and this file says where it does.
   `@fadenstack/agents`, `@fadenstack/client`, `@fadenstack/mcp` and `@fadenstack/skills` from 0.3.0-rc.4, to 0.3.3).**
   Some patterns took up to 6.2 seconds on 50 KB. This hit reading marked HTML and Markdown, removing tags and trimming
   text. They now run in one pass, with the same results. Update.
+- **Characters that hide text could reach the AI (affects `@fadenstack/agents` 0.2.0-rc.1 to 0.3.3).**
+  The list for fenced content missed variation selectors and other such characters. It now covers them. Attachment
+  titles, kinds, sources, references and content are now cleaned with it. A surrogate half without its pair now counts as hidden and is removed. Update.
 
 ### New
 
+- Each server's data now has its own databases: `<base>:<tenant>:s.<server key>.<user>`, keyed by the client's
+  `serverUrl`, not `apiUrl`.
+- Earlier databases stay in use when all their app records name this server. If they name only other servers, they are
+  left untouched, and `earlierDataOtherAddress` is true. Otherwise they stay unopened, and `earlierDataSetAside` is true.
+- `earlierDataShown()` records in `localStorage` that the notices were shown, for this origin. The SDK's chat panels call
+  it; an app with its own panel calls it after drawing them. `acknowledgeEarlierDataSetAside()` acknowledges both.
+- An earlier store that holds only the SDK's own log is removed unopened, with no notice. The new log gets event 2019
+  `EarlierLogRemoved`, with a count only.
 - `hostKeyPrefix(base, identity)` in `@fadenstack/agents` gives `<base>:<tenant>:<user>:`, both parts URL-encoded. No
   identity's prefix is the start of another's. An empty base throws a `TypeError`.
 - `perIdentity` is now also called for the other identities on the device, with the new field `removing: false`. Their

@@ -25,7 +25,8 @@ A database's name is its base name, the tenant and the user, each escaped (`user
 - **Standalone** (`useEndpoint`, `useChatStreamer`): the standalone principal, tenant and user `standalone`, as in
   `fadenstack-sessions:standalone:standalone`; apart from any governed person's. A governed server that names both tenant and user `standalone` gets `fadenstack-sessions:standalone:governed:standalone`: the client puts `governed:` in front of that user id, and the colon stays unescaped, which no other id can make (`encodeURIComponent` escapes a colon).
 - **Governed:** the tenant and the user the server names in the agent's profile (`profile.principal`), as in
-  `fadenstack-sessions:<tenant>:<user>`.
+  `fadenstack-sessions:<tenant>:<user>`. From [[version]] the name is `fadenstack-sessions:<tenant>:s.<server key>.<user>`;
+  see "Kept apart by server" below.
 - **A server that names no user:** the base name alone (`fadenstack-sessions`), shared, as an older SDK kept it.
 
 | Database (base name) | Package | What it holds | How it is protected | How long it is kept | Export and delete |
@@ -49,6 +50,36 @@ databases.
 Earlier TypeScript versions wrote the sessions and "Allow always" as plain records. The first time a database is
 opened with a key, they are read once and written back encrypted. Where the page has no WebCrypto (an insecure page),
 the stores keep plain records.
+
+### Kept apart by server ([[version]])
+
+A person on a server has databases of their own for each server: `<base name>:<tenant>:s.<server key>.<user>`. The
+server key comes from the client's `serverUrl`, the server's gateway address. The API address (`apiUrl`) does not change
+it. An earlier app record that names the `apiUrl` still counts as this server's.
+
+### Earlier databases ([[version]])
+
+At the first start on [[version]], the SDK reads the app records (`fadenstack-apps`) of the person's earlier databases:
+
+- **All name this server:** the person goes on using them under their old names.
+- **They name only other servers:** they are left untouched, and `earlierDataOtherAddress` is true.
+- **Anything else:** they are left unopened, and `earlierDataSetAside` is true. The person starts fresh.
+
+"Anything else" includes no record, a record without a server, and records of this and another server. Databases are
+not renamed. An earlier store that holds only the SDK's own log is the one exception: it is removed unopened, with no
+notice. The new log gets one line without content: event 2019 `EarlierLogRemoved`, with a count only. The same
+happens under another server address. A store that another tab has open is left and tried again at the next start.
+
+### Telling the person ([[version]])
+
+The SDK's chat panels show a notice for each case. After drawing the notices, they call `earlierDataShown()`. It records
+in `localStorage` that they were shown, for this browser origin. OK calls `acknowledgeEarlierDataSetAside()`, which
+acknowledges both notices and counts as shown too. Where `localStorage` refuses, the notices show again at the next start.
+
+An app with its own panel reads `earlierDataSetAside` and `earlierDataOtherAddress` after start and tells the person. It
+calls `earlierDataShown()` after drawing the notices. Both kinds of earlier data stay until the person removes them.
+`myDataIdentities(scope)` lists them, and `deleteMyData({ scope, alsoFor })` removes those passed.
+`MyDataIdentity.server` names the other address.
 
 ## A person's `localStorage` keys
 
