@@ -136,6 +136,10 @@ export const spanishStrings: UiStrings = {
   unsignedNote: "Sin marca de IA: no se pudo firmar. Donde use el texto, indique que está generado por IA.",
   csvUnsignedNote: "Sin registro de IA: no se pudo firmar. Donde use la tabla, indique que está generada por IA.",
   agentTurnedOffCheckAgain: "Comprobar de nuevo",
+  earlierDataSetAside: "Los datos anteriores de este dispositivo pueden pertenecer a más de un inicio de sesión. Se apartaron sin abrirlos ni eliminarlos. Aquí empieza de cero. La Ayuda indica dónde están.",
+  // TODO-WRITER: the English text until the Writer's translation.
+  earlierDataOtherAddress: "Earlier data for another address of a server is on this device. It was not opened. If it is the same server, the Help says what to do.",
+  earlierDataDismiss: "Aceptar",
   stopEverything: "Detenerlo todo",
   stopEverythingTip: "Detiene todos los chats en curso y termina todos los permisos. Lo que permitió siempre se mantiene.",
   stopEverythingBusy: "Deteniendo...",

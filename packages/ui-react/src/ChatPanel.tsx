@@ -67,6 +67,12 @@ export function ChatPanel(props: ChatPanelProps): ReactElement {
               <button type="button" className="fdn-button" aria-label={chat.checkAgainText} onClick={() => void chat.checkAgain()}>{chat.checkAgainText}</button>
             </div>
           )}
+          {chat.earlierDataNotices.length > 0 && (
+            <div className="fdn-grant-marker fdn-earlier-data" role="status">
+              <span className="fdn-grant-marker-text">{chat.earlierDataNotices.join(" ")}</span>
+              <button type="button" className="fdn-button" onClick={() => chat.dismissEarlierData()}>{chat.earlierDataDismissText}</button>
+            </div>
+          )}
           <ContentLoggingBand band={chat.contentLogging} />
           <GrantsBar grants={chat.grants} strings={chat.strings} />
           {props.contextBar}

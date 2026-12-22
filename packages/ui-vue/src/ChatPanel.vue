@@ -62,6 +62,10 @@ const chat = useViewModel(() => props.chat);
         <span class="fdn-grant-marker-text">{{ chat.agentOffText }}</span>
         <button type="button" class="fdn-button" :aria-label="chat.checkAgainText" @click="chat.checkAgain()">{{ chat.checkAgainText }}</button>
       </div>
+      <div v-if="chat.earlierDataNotices.length > 0" class="fdn-grant-marker fdn-earlier-data" role="status">
+        <span class="fdn-grant-marker-text">{{ chat.earlierDataNotices.join(" ") }}</span>
+        <button type="button" class="fdn-button" @click="chat.dismissEarlierData()">{{ chat.earlierDataDismissText }}</button>
+      </div>
       <ContentLoggingBand :band="chat.contentLogging" />
       <GrantsBar :grants="chat.grants" :strings="chat.strings" />
       <slot name="context-bar" />

@@ -137,6 +137,10 @@ export const frenchStrings: UiStrings = {
   unsignedNote: "Aucune marque d'IA : le contenu n'a pas pu être signé. Là où vous utilisez le texte, indiquez qu'il est généré par IA.",
   csvUnsignedNote: "Aucun justificatif d'IA : il n'a pas pu être signé. Là où vous utilisez le tableau, indiquez qu'il est généré par IA.",
   agentTurnedOffCheckAgain: "Vérifier à nouveau",
+  earlierDataSetAside: "Des données antérieures sur cet appareil appartiennent peut-être à plus d'une connexion. Elles ont été mises de côté, sans être ouvertes ni supprimées. Ici, vous repartez de zéro. L'Aide indique où elles se trouvent.",
+  // TODO-WRITER: the English text until the Writer's translation.
+  earlierDataOtherAddress: "Earlier data for another address of a server is on this device. It was not opened. If it is the same server, the Help says what to do.",
+  earlierDataDismiss: "OK",
   stopEverything: "Tout arrêter",
   stopEverythingTip: "Arrête toutes les conversations en cours et met fin à toutes les autorisations. Ce que vous avez toujours autorisé reste en place.",
   stopEverythingBusy: "Arrêt en cours...",

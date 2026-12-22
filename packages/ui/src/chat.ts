@@ -822,6 +822,31 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     this.notify();
   }
 
+  /**
+   * The notices about earlier data on this device that the agent did not open, in the panel's language: earlier data that may
+   * belong to more than one sign-in (`FadenstackAgent.earlierDataSetAside`), and the same sign-in's data under another server
+   * address (`earlierDataOtherAddress`). The panel shows them above the composer with one OK button (`dismissEarlierData`).
+   * .NET: `AgentChatViewModel.EarlierDataSetAside`.
+   */
+  get earlierDataNotices(): readonly string[] {
+    if (!this.#agent.isStarted) return [];
+    return [
+      ...(this.#agent.earlierDataSetAside ? [this.strings.earlierDataSetAside] : []),
+      ...(this.#agent.earlierDataOtherAddress ? [this.strings.earlierDataOtherAddress] : []),
+    ];
+  }
+
+  /** The label of the button under those notices. */
+  get earlierDataDismissText(): string {
+    return this.strings.earlierDataDismiss;
+  }
+
+  /** OK: the notices go (`FadenstackAgent.acknowledgeEarlierDataSetAside`). */
+  dismissEarlierData(): void {
+    this.#agent.acknowledgeEarlierDataSetAside();
+    this.notify();
+  }
+
   get isReady(): boolean {
     return this.#ready;
   }

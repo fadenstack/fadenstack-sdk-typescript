@@ -121,6 +121,12 @@ export interface UiStrings {
   markingUnsigned: string;
   /** The button under that notice: reads the agent's profile again. */
   agentTurnedOffCheckAgain: string;
+  /** Earlier data that may belong to more than one sign-in was set aside, not opened (`FadenstackAgent.earlierDataSetAside`). .NET: `EarlierDataSetAside`. */
+  earlierDataSetAside: string;
+  /** Earlier data of the same sign-in under another server address is on the device, not opened (`earlierDataOtherAddress`). */
+  earlierDataOtherAddress: string;
+  /** The button that hides those notices. .NET: `EarlierDataSetAsideDismiss`. */
+  earlierDataDismiss: string;
   /** The emergency stop's accessible name, its tooltip's text and its busy line. */
   stopEverything: string;
   stopEverythingTip: string;
@@ -1178,6 +1184,9 @@ export const englishStrings: UiStrings = {
   unsignedNote: "No AI mark: it could not be signed. Where you use the text, say that it is AI-generated.",
   csvUnsignedNote: "No AI record: it could not be signed. Where you use the table, say that it is AI-generated.",
   agentTurnedOffCheckAgain: "Check again",
+  earlierDataSetAside: "Earlier data on this device may belong to more than one sign-in. It was set aside, not opened or deleted. You start fresh here. The Help says where it is.",
+  earlierDataOtherAddress: "Earlier data for another address of a server is on this device. It was not opened. If it is the same server, the Help says what to do.",
+  earlierDataDismiss: "OK",
   stopEverything: "Stop everything",
   stopEverythingTip: "Stops every running chat and ends every grant. What you allowed always stays.",
   stopEverythingBusy: "Stopping...",
