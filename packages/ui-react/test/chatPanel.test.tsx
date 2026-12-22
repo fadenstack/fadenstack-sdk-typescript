@@ -115,8 +115,11 @@ describe("ChatPanel", () => {
     });
     const buttons = await screen.findAllByRole("button", { name: "Download CSV" });
     expect(buttons.length).toBe(2);
-    fireEvent.click(buttons[0]!);
-    fireEvent.click(buttons[1]!);
+    // The file goes once the agent's marking answered (0.3.4: a CSV is saved only with its signed record).
+    await act(async () => {
+      fireEvent.click(buttons[0]!);
+      fireEvent.click(buttons[1]!);
+    });
     expect(saved.map((f) => f.name)).toEqual(["table.csv", "table-2.csv"]);
     expect(saved[0]!.content).toBe(String.fromCharCode(0xfeff) + "Name\r\n\"Müller, A\"\r\n");
     expect(saved[1]!.content.endsWith("\r\n'-5\r\n")).toBe(true);

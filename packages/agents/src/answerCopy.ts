@@ -20,6 +20,12 @@ export interface AnswerCopy {
    * `MarkedCopy.text` is the file with it. `html` is not used. .NET: `IsFile`.
    */
   file?: boolean;
+  /**
+   * For a `file`: its media type, `text/markdown` when absent. A file of another type (a table as `text/csv`) carries no mark in
+   * it: `MarkedCopy.text` is the file as it was given, its record is signed by its hash, and it is refused when that record
+   * cannot be made. 0.3.4. .NET: `MediaType`.
+   */
+  mediaType?: string;
 }
 
 /** What goes on the clipboard: the text as it was, and the HTML with its mark when it was marked. .NET: `MarkedCopy`. */
@@ -32,8 +38,16 @@ export interface MarkedCopy {
   recordId?: string;
   /** The HTML carries the mark. */
   marked: boolean;
-  /** The agent's policy refuses a copy that cannot be marked, and this one could not be: nothing is to be copied, and the chat says so. */
+  /**
+   * The copy could not get the mark it needs: nothing is to be copied, and the chat says so. A copy whose signed record cannot be
+   * made is refused whatever the policy says (0.3.4); one that only misses another layer is refused where the policy says so.
+   */
   refused?: boolean;
+  /**
+   * Copied without the mark: the organisation switched marking off on the server the person signed in to (`provenance_off`).
+   * An app may say so. Absent otherwise. 0.3.4. .NET: `MarkingOff`.
+   */
+  markingOff?: boolean;
   /** Why the copy needs no mark (a short label, code, an exempt kind of edit); absent when it was not exempt. */
   exemptBecause?: string;
 }

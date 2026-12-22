@@ -8,7 +8,7 @@ import { MarkdownDocument } from "./markdown/document.js";
 import type { MarkdownBlock } from "./markdown/model.js";
 import { tableToTsv, tablesIn, toHtml } from "./markdown/serialize.js";
 import { csvFileName, tableToCsv } from "./csv.js";
-import type { SaveFile } from "./files.js";
+import type { FileToSave, SaveFile } from "./files.js";
 import { Observable } from "./observable.js";
 import { writeClipboard, type Clipboard } from "./services.js";
 import type { UiStrings } from "./strings.js";
@@ -28,6 +28,12 @@ export interface PartContext {
   /** Saves a file (a table as CSV); the host's, else the browser's download. */
   saveFile?: SaveFile;
   /**
+   * Saves a file through the agent's marking (`agent.markCopy` with `file` and its `mediaType`): the file goes as it is, once its
+   * signed record is made; `refused` when it cannot be, or the marking failed (nothing is saved). The chat sets it; without it a
+   * part saves through `saveFile` as it is. 0.3.4.
+   */
+  saveMarkedFile?(file: FileToSave, turn: string | undefined): Promise<SaveResult>;
+  /**
    * Copies through the agent's marking (`agent.markCopy`): the HTML gets its mark where the agent has the provenance module, the
    * text stays as it is; a copy the policy refuses is not made. The chat sets it; without it a part writes to `clipboard` as it is.
    */
@@ -42,8 +48,11 @@ export interface CopyContent {
   turn?: string;
 }
 
-/** How a copy ended: on the clipboard, refused by the agent's policy (nothing copied), or the clipboard failed. */
+/** How a copy ended: on the clipboard, refused (it could not get its AI mark: nothing copied), or the clipboard failed. */
 export type CopyResult = "copied" | "refused" | "failed";
+
+/** How a saved file ended: handed to the host, refused (its signed record could not be made: nothing saved), or the host failed. */
+export type SaveResult = "saved" | "refused" | "failed";
 
 /**
  * One piece of an answer, in the order it happened: text, a tool call, an approval, a notice, citations. Skins
@@ -129,14 +138,20 @@ export class MarkdownPart extends ResponsePart {
    * Saves a table as a CSV file (RFC 4180, UTF-8 with a byte order mark) through the host's `saveFile`: `table.csv`, or
    * `table-2.csv` for the second table of this text.
    */
-  downloadTableCsv(table: Extract<MarkdownBlock, { kind: "table" }>): void {
+  async downloadTableCsv(table: Extract<MarkdownBlock, { kind: "table" }>): Promise<SaveResult> {
     const save = this.#context.saveFile;
-    if (!save) return;
+    if (!save) return "failed";
     const position = tablesIn(this.document.blocks).indexOf(table) + 1;
+    const file: FileToSave = { name: csvFileName(position), type: "text/csv", content: tableToCsv(table) };
     try {
-      void Promise.resolve(save({ name: csvFileName(position), type: "text/csv", content: tableToCsv(table) })).catch(() => undefined);
+      // Through the agent's marking where the chat has an agent: the CSV stays as it is, and is saved only with its signed record.
+      const marked = this.#context.saveMarkedFile;
+      if (marked) return await marked.call(this.#context, file, this.#turn?.());
+      await save(file);
+      return "saved";
     } catch {
       // a host that fails to save must not break the chat
+      return "failed";
     }
   }
 }
@@ -597,6 +612,8 @@ export class NoticePart extends ResponsePart {
         : notice.outcome === "images_disabled" ? strings.imagesDisabled
         // The organisation turned the agent off: the server console's words in the panel's language.
         : notice.outcome === "agent_disabled" ? strings.agentTurnedOff
+        // Marking switched off on the organisation's server: the panel's words, in its language.
+        : notice.outcome === "provenance_off" ? strings.markingSwitchedOff
         : notice.retryAfterMs !== undefined ? `${notice.message} ${strings.tryAgainIn(Math.ceil(notice.retryAfterMs / 1000))}`
         : notice.message,
       detail: notice.decisionId ? strings.decision(notice.decisionId) : undefined,

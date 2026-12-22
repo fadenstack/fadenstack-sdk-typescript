@@ -83,12 +83,33 @@ describe("the mark on copy", () => {
     expect(r.gateway.placements.map((p) => p.report.media_type)).toEqual(["text/x-code"]); // nothing of the refused copy is reported
   });
 
-  it("copies unmarked under the default policy when the server cannot sign", async () => {
+  it("refuses a copy the server cannot sign a record of, under the default policy too (0.3.4)", async () => {
     const { r, turn } = await answered();
     await r.agent.markCopy({ text: "x", code: true, chat: r.session.id, turn });
     r.gateway.setProvenanceDown(true);
     const copied = await r.agent.markCopy({ text: "Hello there.", html: "<p>Hello there.</p>", chat: r.session.id, turn });
-    expect(copied).toEqual({ text: "Hello there.", html: "<p>Hello there.</p>", marked: false });
+    expect(copied).toEqual({ text: "Hello there.", marked: false, refused: true });
+    // code is exempt: it needs no record, and is copied as it is
+    expect(await r.agent.markCopy({ text: "x = 1", code: true, chat: r.session.id, turn })).toMatchObject({ marked: false, exemptBecause: "code" });
+  });
+
+  it("copies without the mark when the server has marking switched off, and says so (0.3.4)", async () => {
+    const { r, turn } = await answered();
+    r.gateway.setProvenanceOff(true);
+    const copied = await r.agent.markCopy({ text: "Hello there.", html: "<p>Hello there.</p>", chat: r.session.id, turn });
+    expect(copied).toEqual({ text: "Hello there.", html: "<p>Hello there.</p>", marked: false, markingOff: true });
+  });
+
+  it("signs a CSV file by its hash and leaves it as it is, and refuses it when no record can be made (0.3.4)", async () => {
+    const { r, turn } = await answered();
+    const csv = "\uFEFFName,Amount,Note\r\nAlpha,1,the first row of the table\r\nBeta,2,the second row of the table\r\n";
+    const saved = await r.agent.markCopy({ text: csv, file: true, mediaType: "text/csv", chat: r.session.id, turn });
+    const record = r.gateway.provenanceRecords.at(-1)!;
+    expect(saved).toEqual({ text: csv, marked: false, recordId: record.signed.record.id });
+    expect(record.request).toMatchObject({ content_sha256: await textSha256(csv), media_type: "text/csv", edit_kind: "generated" });
+    expect(r.gateway.placements.at(-1)!.report).toMatchObject({ tool: "copy", sink_kind: "file", media_type: "text/csv" });
+    r.gateway.setProvenanceDown(true);
+    expect(await r.agent.markCopy({ text: csv, file: true, mediaType: "text/csv", chat: r.session.id, turn })).toEqual({ text: csv, marked: false, refused: true });
   });
 
   it("marks a saved Markdown export in its front matter (sink file)", async () => {

@@ -14,7 +14,7 @@ defineProps<{
   strings: UiStrings;
   copyCode?: ((code: string) => void) | undefined;
   copyTable?: ((table: TableBlock) => void) | undefined;
-  downloadTable?: ((table: TableBlock) => void) | undefined;
+  downloadTable?: ((table: TableBlock) => unknown) | undefined;
 }>();
 const source = ref(false);
 </script>

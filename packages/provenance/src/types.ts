@@ -236,6 +236,11 @@ export interface Placement<T> {
   readonly layers: readonly LayerOutcome[];
   /** The layers the content needs that did not hold, and why. */
   readonly missing: readonly MissingLayer[];
+  /**
+   * Placed without the mark because the organisation switched marking off on the server the person signed in to (it answered
+   * 503 `provenance_off`); the app was told (`provenance_off`). Absent otherwise. 0.3.4.
+   */
+  readonly markingOff?: boolean;
 }
 
 export interface MissingLayer {

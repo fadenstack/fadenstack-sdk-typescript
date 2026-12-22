@@ -107,6 +107,7 @@ export {
   type NoticeSeverity,
   type CopyContent,
   type CopyResult,
+  type SaveResult,
   type PartContext,
   type ToolCallState,
 } from "./parts.js";

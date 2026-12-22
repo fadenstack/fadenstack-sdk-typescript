@@ -9,12 +9,12 @@ import { aboutView, footerLink, helpLink, refSource, sdkName, serverAddress, typ
 import type { ApprovalBroker, PendingApproval } from "./approvalBroker.js";
 import { AttachmentViewModel, type AttachmentChip } from "./attachments.js";
 import { chatFileName, chatToMarkdown } from "./export.js";
-import type { SaveFile } from "./files.js";
+import type { FileToSave, SaveFile } from "./files.js";
 import { RenderBatcher } from "./batcher.js";
 import { formatNumber, formatWhen } from "./format.js";
 import { markdownToHtml } from "./markdown/serialize.js";
 import { Observable } from "./observable.js";
-import { NoticePart, type CopyContent, type CopyResult, type PartContext } from "./parts.js";
+import { NoticePart, type CopyContent, type CopyResult, type PartContext, type SaveResult } from "./parts.js";
 import { citationsRenderer, fallbackRenderer, piiRenderer, picturesUncheckedRenderer, unmarkedRenderer, type AgentEventRenderer } from "./renderers.js";
 import { timeoutScheduler, writeClipboard, type Clipboard, type UiScheduler } from "./services.js";
 import { builtInStrings, stringsFor } from "./languages/index.js";
@@ -373,6 +373,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
       showUnmarked: false,
       saveFile: options.saveFile,
       copyContent: (content) => this.copyContent(content),
+      saveMarkedFile: (file, turn) => this.#saveMarkedFile(file, turn),
     };
     this.#saveFile = options.saveFile;
     this.#promptStore = options.prompts;
@@ -700,24 +701,48 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     this.notify();
     if (!this.canExport) return;
     try {
-      // The file is handed on like a copy: marked in its front matter through the agent's marking; refused, it is not saved.
+      // The file is handed on like a copy: marked in its front matter through the agent's marking; refused, or the marking failed
+      // on its own, it is not saved (0.3.4: a failed marking saved the file as it was).
       let content = this.exportMarkdown();
+      let marked: MarkedCopy | undefined;
       try {
-        const marked = await this.#agent.markCopy({
+        marked = await this.#agent.markCopy({
           text: content, file: true, ...(this.#session ? { chat: this.#session.id } : {}), ...(this.#turns.at(-1)?.id ? { turn: this.#turns.at(-1)!.id! } : {}),
         });
-        if (marked.refused) {
-          this.#error = this.strings.exportRefused;
-          this.notify();
-          return;
-        }
-        content = marked.text;
       } catch {
-        // the marking failed on its own: the file is saved as it is
+        marked = undefined;
       }
+      if (!marked || marked.refused) {
+        this.#error = this.strings.exportRefused;
+        this.notify();
+        return;
+      }
+      content = marked.text;
       await this.#saveFile({ name: this.exportFileName, type: "text/markdown", content });
     } catch {
       // the host could not save: the person sees what the host shows
+    }
+  }
+
+  /**
+   * Saves a file that cannot carry the mark (a table as CSV) through the agent's marking: as it is, once its signed record is made;
+   * refused when that record cannot be made or the marking failed (nothing is saved).
+   */
+  async #saveMarkedFile(file: FileToSave, turn: string | undefined): Promise<SaveResult> {
+    let marked: MarkedCopy;
+    try {
+      marked = await this.#agent.markCopy({
+        text: file.content, file: true, mediaType: file.type, ...(this.#session ? { chat: this.#session.id } : {}), ...(turn ? { turn } : {}),
+      });
+    } catch {
+      return "refused";
+    }
+    if (marked.refused) return "refused";
+    try {
+      await this.#saveFile(file);
+      return "saved";
+    } catch {
+      return "failed";
     }
   }
 
@@ -1695,9 +1720,9 @@ export class AgentChatViewModel extends Observable implements TurnHost {
   }
 
   /**
-   * Puts content on the clipboard through the agent's marking: `refused` when its policy requires the AI mark and the content could
-   * not get it (nothing is copied), `failed` when the clipboard did not take it. A marking that fails on its own is not the
-   * policy's refusal: the copy goes on as it was.
+   * Puts content on the clipboard through the agent's marking: `refused` when the content could not get the AI mark it needs, or the
+   * marking failed on its own (nothing is copied; 0.3.4: a failed marking copied the content as it was), `failed` when the clipboard
+   * did not take it. An agent without the provenance module copies as it is.
    */
   async copyContent(content: CopyContent): Promise<CopyResult> {
     let marked: MarkedCopy;
@@ -1707,7 +1732,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
         ...(this.#session ? { chat: this.#session.id } : {}), ...(content.turn ? { turn: content.turn } : {}),
       });
     } catch {
-      marked = { text: content.text, ...(content.html ? { html: content.html } : {}), marked: false };
+      return "refused";
     }
     if (marked.refused) return "refused";
     try {

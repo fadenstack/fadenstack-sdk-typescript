@@ -14,7 +14,7 @@ defineProps<{
   /** Copies a table (tab-separated and as HTML); without it tables have no copy button. */
   copyTable?: ((table: TableBlock) => void) | undefined;
   /** Saves a table as a CSV file; without it tables have no download button. */
-  downloadTable?: ((table: TableBlock) => void) | undefined;
+  downloadTable?: ((table: TableBlock) => unknown) | undefined;
   /** A cursor after the last block while the answer streams. */
   streaming?: boolean;
 }>();

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { textSha256 } from "@fadenstack/client";
+import { FadenstackApiError, textSha256 } from "@fadenstack/client";
 import { defineTool, type AgentTool } from "@fadenstack/agents";
 import {
   HtmlAttributeMarker,
@@ -364,22 +364,22 @@ describe("the policy", () => {
     expect(r.entries(ProvenanceEntryTypes.placed)).toEqual([]);
   });
 
-  it("places unmarked when the server cannot sign, and refuses with `refuse`", async () => {
+  it("refuses when the server cannot sign a record, whatever on_missing says, and tells the app (0.3.4)", async () => {
     const editor = new Editor();
     const seen: Placement<string>[] = [];
     const recorded = await run([fillField(editor, {}, seen)], { tool: "fill_field", args: { text: LONG } }, { gateway: { provenance: watermarked } });
     recorded.gateway.setProvenanceDown(true);
-    await recorded.session.send("Write it.");
-    expect(seen[0]!.recordId).toBeUndefined();
-    expect(editor.html).toBe(LONG); // no id the server knows: no mark
-    expect(seen[0]!.layers).toEqual([
-      { layer: "metadata", method: "signed-record", applied: false, reason: "server-unavailable" },
-      { layer: "watermark", method: "model", applied: false, reason: "server-unavailable" },
-    ]);
-    expect(seen[0]!.missing).toEqual([
-      { layer: "metadata", method: "signed-record", reason: "server-unavailable" }, { layer: "watermark", method: "model", reason: "server-unavailable" },
-    ]);
-    expect(recorded.entries(ProvenanceEntryTypes.placed)[0]!.data).toMatchObject({ record_id: null, signed: false, reported: false });
+    const result = await recorded.session.send("Write it."); // the policy says "record" (the default)
+    expect(seen).toEqual([]);
+    expect(editor.html).not.toContain(LONG); // nothing unmarked was written
+    expect(recorded.toolResult()).toBe("Error: Not written: this agent only places content it can mark as AI-generated, and here "
+      + "the provenance service could not sign a record of it.");
+    expect(recorded.entries(ProvenanceEntryTypes.refused)[0]!.data).toMatchObject({
+      tool: "fill_field", missing: [{ layer: "metadata", method: "signed-record", reason: "server-unavailable" }],
+    });
+    expect(result.notices).toContainEqual(expect.objectContaining({ outcome: "provenance_refused", stage: "tool", category: "provenance" }));
+    expect(recorded.entries(ProvenanceEntryTypes.placed)).toEqual([]);
+    expect(recorded.gateway.placements).toEqual([]);
     const refused = await run([fillField(new Editor())], { tool: "fill_field", args: { text: LONG } },
       { agent: { provenancePolicy: { on_missing: "refuse" } }, gateway: { provenance: watermarked } });
     await refused.session.send("While the server is up: the policy is known."); // placed
@@ -388,6 +388,33 @@ describe("the policy", () => {
     // The unsigned receipt is known first: refused before a record is asked for.
     expect(refused.toolResult()).toContain("the answer's receipt could not be signed");
     expect(refused.gateway.requests.filter((q) => q.path.endsWith("/provenance/records"))).toHaveLength(1); // the first turn's
+  });
+
+  it("places without the mark when the signed-in server has marking switched off, and tells the app (0.3.4)", async () => {
+    const editor = new Editor();
+    const seen: Placement<string>[] = [];
+    const r = await run([fillField(editor, {}, seen)], { tool: "fill_field", args: { text: LONG } }, { gateway: { provenance: watermarked } });
+    r.gateway.setProvenanceOff(true);
+    const result = await r.session.send("Write it.");
+    expect(editor.html).toBe(LONG); // placed as it is: no record, no mark
+    expect(seen[0]).toMatchObject({ markingOff: true, signed: false, recordId: undefined });
+    expect(seen[0]!.layers).toContainEqual({ layer: "metadata", method: "signed-record", applied: false });
+    expect(result.notices).toContainEqual(expect.objectContaining({ outcome: "provenance_off", stage: "tool", category: "provenance" }));
+    expect(result.notices.some((n) => n.outcome === "provenance_refused")).toBe(false);
+    expect(r.entries(ProvenanceEntryTypes.refused)).toEqual([]);
+    expect(r.entries(ProvenanceEntryTypes.placed)[0]!.data).toMatchObject({ record_id: null, signed: false, marking_off: true, reported: false });
+    expect(r.gateway.placements).toEqual([]);
+  });
+
+  it("takes provenance_off only from the server the person signed in to: from a host's backend it is refused (0.3.4)", async () => {
+    const backend = new MemoryBackend();
+    backend.signRecord = () => Promise.reject(new FadenstackApiError(503, "Content provenance is not switched on here.", { code: "provenance_off" }));
+    const editor = new Editor();
+    const r = await run([fillField(editor)], { tool: "fill_field", args: { text: LONG } }, { module: { backend } });
+    const result = await r.session.send("Write it.");
+    expect(editor.html).not.toContain(LONG);
+    expect(result.notices).toContainEqual(expect.objectContaining({ outcome: "provenance_refused" }));
+    expect(result.notices.some((n) => n.outcome === "provenance_off")).toBe(false);
   });
 
   it("refuses with `refuse` when only the record cannot be signed", async () => {

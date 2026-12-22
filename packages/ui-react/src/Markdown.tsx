@@ -15,8 +15,8 @@ export interface MarkdownProps {
   onCopyCode?: (code: string) => void;
   /** Copies a table (tab-separated and as HTML); without it tables have no copy button. */
   onCopyTable?: (table: TableBlock) => void;
-  /** Saves a table as a CSV file; without it tables have no download button. */
-  onDownloadTable?: (table: TableBlock) => void;
+  /** Saves a table as a CSV file (`"refused"` when its signed record could not be made); without it tables have no download button. */
+  onDownloadTable?: (table: TableBlock) => unknown;
   /** A cursor after the last block while the answer streams. */
   streaming?: boolean;
 }
@@ -25,7 +25,7 @@ export interface MarkdownProps {
 interface BlockActions {
   copyCode: ((code: string) => void) | undefined;
   copyTable: ((table: TableBlock) => void) | undefined;
-  downloadTable: ((table: TableBlock) => void) | undefined;
+  downloadTable: ((table: TableBlock) => unknown) | undefined;
 }
 
 /**
@@ -110,8 +110,27 @@ function CopyButton({ label, strings, onCopy }: { label: string; strings: UiStri
   );
 }
 
+/** "Download CSV": a download refused for want of its signed record says why for a moment; nothing was saved. */
+function DownloadButton({ strings, onDownload }: { strings: UiStrings; onDownload: () => unknown }): ReactElement {
+  const [refused, setRefused] = useState(false);
+  return (
+    <>
+      <button type="button" className="fdn-icon-button fdn-small" aria-label={strings.downloadCsv} title={strings.downloadCsv}
+        onClick={() => {
+          void Promise.resolve(onDownload()).then((result) => {
+            setRefused(result === "refused");
+            if (result === "refused") setTimeout(() => setRefused(false), COPIED_MS);
+          }, () => undefined);
+        }}>
+        <Icon name="download" size={14} />
+      </button>
+      {refused && <span className="fdn-copy-status fdn-refused" role="alert">{strings.downloadRefused}</span>}
+    </>
+  );
+}
+
 function TableView({ block, strings, onCopy, onDownload }: { block: TableBlock; strings: UiStrings; onCopy: ((table: TableBlock) => void) | undefined;
-  onDownload: ((table: TableBlock) => void) | undefined }): ReactElement {
+  onDownload: ((table: TableBlock) => unknown) | undefined }): ReactElement {
   return (
     <div className="fdn-md-table">
       <div className="fdn-md-table-scroll">
@@ -129,12 +148,7 @@ function TableView({ block, strings, onCopy, onDownload }: { block: TableBlock; 
       {(onCopy || onDownload) && (
         <div className="fdn-md-table-bar">
           {onCopy && <CopyButton label={strings.copyTable} strings={strings} onCopy={() => onCopy(block)} />}
-          {onDownload && (
-            <button type="button" className="fdn-icon-button fdn-small" aria-label={strings.downloadCsv} title={strings.downloadCsv}
-              onClick={() => onDownload(block)}>
-              <Icon name="download" size={14} />
-            </button>
-          )}
+          {onDownload && <DownloadButton strings={strings} onDownload={() => onDownload(block)} />}
         </div>
       )}
     </div>

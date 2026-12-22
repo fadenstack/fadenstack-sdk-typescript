@@ -389,6 +389,7 @@ export class FakeGateway {
   /** The server's grants, when `grants` is on. */
   readonly grants: FakeGrants | undefined;
   #provenanceDown: boolean;
+  #provenanceOff = false;
   readonly #agents: Map<string, Required<Pick<FakeAgent, "slug" | "name" | "id" | "version">> & FakeAgent>;
   readonly #users: (FakeUser & { id: string })[];
   readonly #signIns: SignIn[] = [];
@@ -434,6 +435,11 @@ export class FakeGateway {
   /** Stops or starts the provenance module's service (`provenance.down`). */
   setProvenanceDown(down: boolean): void {
     this.#provenanceDown = down;
+  }
+
+  /** Switches marking off as an administrator does: the provenance routes answer 503 `provenance_off`, as the gateway does. */
+  setProvenanceOff(off: boolean): void {
+    this.#provenanceOff = off;
   }
 
   /** Ends every sign-in (or one device's), as revoking a grant does. */
@@ -740,6 +746,7 @@ export class FakeGateway {
   /** A provenance route's answer when the module is missing (404) or down (503), else undefined. */
   #provenanceUnavailable(): Response | undefined {
     if (this.#options.provenance?.enabled === false) return json(404, { detail: "Not Found" });
+    if (this.#provenanceOff) return openAiError(503, "Content provenance is not switched on here.", "provenance_off", "provenance_unavailable");
     if (this.#provenanceDown) {
       return openAiError(503, "The provenance service is not available.", "provenance_unavailable", "server_error");
     }
@@ -853,7 +860,7 @@ export class FakeGateway {
   #receipt(reply: FakeReply, agent: FakeAgent): { value: Record<string, unknown>; id?: string } | undefined {
     if (!this.#options.provenance?.receipts || this.#options.provenance.enabled === false || reply.receipt === false) return undefined;
     if (reply.refuse || reply.streamError || (!reply.text && !reply.toolCalls?.length)) return undefined;
-    if (this.#provenanceDown || reply.receipt?.unsigned) return { value: { receipt: null, status: "unsigned", reason: "server-unavailable" } };
+    if (this.#provenanceDown || this.#provenanceOff || reply.receipt?.unsigned) return { value: { receipt: null, status: "unsigned", reason: "server-unavailable" } };
     const id = globalThis.crypto.randomUUID();
     const receipt: GenerationReceipt = {
       contract: PROVENANCE_CONTRACT, id, kind: "text", model: { id: agent.model ?? "fake-model", version: null },

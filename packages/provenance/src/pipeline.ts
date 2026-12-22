@@ -1,4 +1,5 @@
 import {
+  FadenstackApiError,
   FadenstackError,
   MARK_LAYERS,
   bytesSha256,
@@ -22,6 +23,7 @@ import { dataUrlBytes, isCode, isImage, isLabel, isRecordId, lengthClass, tokens
 import { readerTextSha256 } from "./readerText.js";
 import { inspectImage } from "./markers/imageGuard.js";
 import { SIGNED_RECORD_METHOD, ServerSignedMarker } from "./markers/serverSigned.js";
+import { ServerBackend } from "./backend.js";
 import { watermarkOf } from "./markers/watermarkStatus.js";
 import { findPersonalData, type PersonalDataFinding } from "./personalData.js";
 import type {
@@ -148,7 +150,9 @@ interface Needs {
  * far as they can be before anything is signed; the server signs a record by the content's hash; the markers prepare
  * the content (only with a signed record: no mark carries an id the server does not know); the host inserts it; the
  * markers attach their marks and say whether they held; the placement is recorded and reported -- which layers held,
- * and why the others did not. With the policy's `on_missing: refuse`, content a needed layer is not possible for is
+ * and why the others did not. Content the record cannot be signed for is not placed, whatever the policy says: the refusal is
+ * recorded and told to the user (`provenance_refused`), and nothing is reported (0.3.4). With the policy's `on_missing: refuse`,
+ * content a needed layer is not possible for is
  * not placed, nothing is signed or reported, and the refusal is recorded and told to the user; content a needed layer
  * failed to prepare for (every marker of that layer threw in `prepare`) is refused the same way before the insert, and,
  * its record being signed, reported as not written (`written: false`, `ProvenanceRefusedError`). An insert that fails
@@ -227,14 +231,20 @@ export async function placeContent<T>(settings: PipelineSettings, request: Place
   if (needs.label && !markers.some((m) => m.layer === "label")) before.push({ layer: "label", method: Methods.label, reason: "sink-cannot-carry" });
   if (policy.on_missing === "refuse" && before.length) await refuse(ctx, base, before);
 
-  const signed = await sign(ctx, content, mediaType, editKind, receipt, receiptId);
-  if (!signed) {
-    const unsigned: MissingLayer[] = [];
-    if (needs.metadata && !before.some((m) => m.layer === "metadata")) {
-      unsigned.push({ layer: "metadata", method: SIGNED_RECORD_METHOD, reason: "server-unavailable" });
-    }
+  // The signed record is required whatever `on_missing` says (0.3.4): without it no mark can name a record, and nobody could
+  // check the content later. Content it cannot be made for is refused, and the app is told why (`provenance_refused`). `on_missing`
+  // still decides for the layers that depend on the model or the place (the watermark, a carrier, the label).
+  const signing = await sign(ctx, content, mediaType, editKind, receipt, receiptId);
+  const markingOff = signing === MARKING_OFF;
+  const signed = markingOff ? undefined : signing;
+  if (markingOff) {
+    // The organisation's administrator switched marking off on the server the person signed in to (a recorded setting): the
+    // content is placed without the mark, and the app is told, so it can say so.
+    await ctx.notice?.({ outcome: "provenance_off", stage: "tool", category: "provenance", message: MARKING_OFF_MESSAGE });
+  } else if (!signed) {
+    const unsigned: MissingLayer[] = [{ layer: "metadata", method: SIGNED_RECORD_METHOD, reason: "server-unavailable" }];
     if (needs.label && !before.some((m) => m.layer === "label")) unsigned.push({ layer: "label", method: Methods.label, reason: "server-unavailable" });
-    if (policy.on_missing === "refuse" && unsigned.length) await refuse(ctx, base, unsigned);
+    await refuse(ctx, base, unsigned);
   }
 
   const record: ProvenanceRecord | undefined = signed && Object.freeze({
@@ -319,7 +329,9 @@ export async function placeContent<T>(settings: PipelineSettings, request: Place
   }
 
   // What the pipeline knows itself: no record, no host marker, the watermark when no marker said.
-  if (!record) {
+  if (!record && markingOff) {
+    outcomes.push({ layer: "metadata", method: SIGNED_RECORD_METHOD, applied: false, detail: MARKING_OFF_DETAIL, counts: true });
+  } else if (!record) {
     outcomes.push({ layer: "metadata", method: SIGNED_RECORD_METHOD, applied: false, reason: "server-unavailable", counts: true });
   } else if (hostMarkers.length === 0) {
     outcomes.push({ layer: "metadata", method: Methods.host, applied: false, reason: "sink-cannot-carry", counts: true });
@@ -336,7 +348,9 @@ export async function placeContent<T>(settings: PipelineSettings, request: Place
     }
   }
   if (!record && needs.label && !outcomes.some((o) => o.layer === "label")) {
-    outcomes.push({ layer: "label", method: Methods.label, applied: false, reason: "server-unavailable", counts: true });
+    outcomes.push(markingOff
+      ? { layer: "label", method: Methods.label, applied: false, detail: MARKING_OFF_DETAIL, counts: true }
+      : { layer: "label", method: Methods.label, applied: false, reason: "server-unavailable", counts: true });
   }
   const layers = sortByLayer(outcomes);
 
@@ -349,7 +363,7 @@ export async function placeContent<T>(settings: PipelineSettings, request: Place
     const known = before.find((m) => m.layer === layer);
     missing.push(lost ? { layer, method: lost.method, reason: lost.reason ?? undefined } : known ?? { layer, method: "none", reason: undefined });
   }
-  const done: Done = { ...base, layers, missing, signed, exemptBecause: undefined };
+  const done: Done = { ...base, layers, missing, signed, exemptBecause: undefined, ...(markingOff ? { markingOff } : {}) };
   if (failedInsert) {
     try {
       await finish(settings, ctx, undefined, { ...done, failure: failedInsert.failure });
@@ -383,6 +397,8 @@ interface Done extends Base {
   exemptBecause: ExemptReason | undefined;
   /** The insert failed after the record was signed: its error's name (`PlacementReport.failure`). */
   failure?: string;
+  /** Placed without the mark: the server the person signed in to has marking switched off. */
+  markingOff?: boolean;
 }
 
 /** Reports the placement, writes its transcript entry, tells the observers; a report that fails never fails it. */
@@ -397,12 +413,15 @@ async function finish<T>(settings: PipelineSettings, ctx: PlaceContext, result: 
     // Only then: a server that does not know the fields yet takes every other report as before.
     ...(done.failure !== undefined ? { written: false, failure: done.failure } : {}),
   };
-  let reported = true;
-  try {
-    await ctx.backend.reportPlacement(report, AbortSignal.timeout(REPORT_TIMEOUT_MS));
-  } catch (error) {
-    reported = false;
-    ctx.reportFailed?.(error);
+  // With marking switched off on the server there is nothing it takes a report for.
+  let reported = !done.markingOff;
+  if (reported) {
+    try {
+      await ctx.backend.reportPlacement(report, AbortSignal.timeout(REPORT_TIMEOUT_MS));
+    } catch (error) {
+      reported = false;
+      ctx.reportFailed?.(error);
+    }
   }
   await ctx.record?.(ProvenanceEntryTypes.placed, {
     call_id: ctx.callId ?? null,
@@ -417,6 +436,7 @@ async function finish<T>(settings: PipelineSettings, ctx: PlaceContext, result: 
     length_class: done.length,
     exempt: done.exemptBecause !== undefined,
     exempt_because: done.exemptBecause ?? null,
+    ...(done.markingOff ? { marking_off: true } : {}),
     classified: done.classified ?? null,
     layers: done.layers.map((l) => ({
       layer: l.layer, method: l.method, applied: l.applied, reason: l.reason ?? null, verified: l.verified ?? null, detail: l.detail ?? null,
@@ -441,6 +461,7 @@ async function finish<T>(settings: PipelineSettings, ctx: PlaceContext, result: 
     result, recordId, signed: done.signed !== undefined, exempt: done.exemptBecause !== undefined,
     reason: done.exemptBecause ? "exempt-edit" as const : undefined, exemptBecause: done.exemptBecause,
     editKind: done.editKind, layers: Object.freeze(layers), missing: Object.freeze([...done.missing]),
+    ...(done.markingOff ? { markingOff: true } : {}),
   });
 }
 
@@ -511,14 +532,29 @@ function exemptReason(editKind: EditKind, mediaType: string, text: string | unde
     : undefined;
 }
 
+/** `sign`: the server the person signed in to says marking is switched off there. */
+const MARKING_OFF = Symbol("marking-off");
+/** What the app is told when content goes without its mark because marking is off (`provenance_off`). */
+const MARKING_OFF_MESSAGE = "Placed without an AI mark: the organisation switched marking off on its server.";
+const MARKING_OFF_DETAIL = "marking switched off on the server";
+
+/**
+ * Whether the server the person signed in to (the module's `ServerBackend`) answered that its administrator switched marking off:
+ * 503 with the code `provenance_off`, exactly. Any other fault, and any answer of a host's own backend, is not.
+ */
+function markingSwitchedOff(backend: ProvenanceBackend, error: unknown): boolean {
+  return backend instanceof ServerBackend && error instanceof FadenstackApiError && error.status === 503 && error.code === "provenance_off";
+}
+
 /**
  * The server's signed record of the placement, by the content's hash only -- and for HTML and Markdown the hash of
- * the text a reader sees, so the words copied out of the host find it; undefined when it did not sign one.
+ * the text a reader sees, so the words copied out of the host find it; undefined when it did not sign one, and `MARKING_OFF`
+ * when the server says marking is switched off there.
  */
 async function sign(
   ctx: PlaceContext, content: string | Uint8Array, mediaType: string, editKind: EditKind, receipt: ReceiptNote | undefined,
   receiptId: string | undefined,
-): Promise<SignedRecord | undefined> {
+): Promise<SignedRecord | typeof MARKING_OFF | undefined> {
   const sha = typeof content === "string" ? await textSha256(content) : await bytesSha256(content);
   const textSha = typeof content === "string" ? await readerTextSha256(content, mediaType) : undefined;
   // The agent's model writes its text, not its pictures.
@@ -533,7 +569,7 @@ async function sign(
     return isRecordId(signed?.record?.id) ? signed : undefined;
   } catch (error) {
     if (ctx.signal.aborted) throw ctx.signal.reason ?? error;
-    return undefined;
+    return markingSwitchedOff(ctx.backend, error) ? MARKING_OFF : undefined;
   }
 }
 

@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { FadenstackClient, loginWithPassword } from "@fadenstack/client";
 import { FadenstackAgent, MemorySessionStore, defineTool, type AnswerCopy, type AnswerCopyMarker, type MarkedCopy } from "@fadenstack/agents";
-import { AgentChatViewModel, ApprovalBroker, MemoryClipboard, immediateScheduler, type AgentChatOptions, type FileToSave, type MarkdownPart } from "@fadenstack/ui";
+import {
+  AgentChatViewModel, ApprovalBroker, MemoryClipboard, NoticePart, chineseSimplifiedStrings, englishStrings, frenchStrings, germanStrings, immediateScheduler,
+  spanishStrings, type AgentChatOptions, type FileToSave, type MarkdownPart, type PartContext,
+} from "@fadenstack/ui";
 import { FakeGateway, type FakeModel } from "@fadenstack/testing";
 import { testServices } from "./services.js";
 
@@ -13,10 +16,14 @@ import { testServices } from "./services.js";
 class FakeMarker implements AnswerCopyMarker {
   readonly seen: AnswerCopy[] = [];
   refuse = false;
+  /** The marking fails on its own (not a refusal): the provenance service threw. */
+  fail = false;
 
   async mark(copy: AnswerCopy): Promise<MarkedCopy> {
     this.seen.push(copy);
+    if (this.fail) throw new Error("the marking failed");
     if (this.refuse) return { text: copy.text, marked: false, refused: true };
+    if (copy.file && copy.mediaType === "text/csv") return { text: copy.text, marked: false, recordId: "r-1" };
     if (copy.file) return { text: `---\nai-generated: true\n---\n${copy.text}`, marked: true, recordId: "r-1" };
     if (copy.code) return { text: copy.text, ...(copy.html ? { html: copy.html } : {}), marked: false, exemptBecause: "code" };
     return { text: copy.text, ...(copy.html ? { html: `<span data-ai-generated="r-1">${copy.html}</span>` } : {}), marked: true, recordId: "r-1" };
@@ -73,7 +80,20 @@ describe("copying an answer", () => {
     await turn.copy();
 
     expect(clipboard.lastText).toBeUndefined();
-    expect(turn.copyStatus).toBe("Not copied: this answer could not be marked as AI-generated, and your organisation requires it.");
+    expect(turn.copyStatus).toBe("Not copied: this answer could not be marked as AI-generated.");
+    expect(turn.copyRefused).toBe(true);
+  });
+
+  it("copies nothing when the marking fails on its own, and says why (0.3.4)", async () => {
+    const marker = new FakeMarker();
+    marker.fail = true;
+    const { vm, clipboard } = await chat(() => ({ text: "Hello" }), marker);
+    await vm.send("x");
+    const turn = vm.turns[0]!;
+
+    await turn.copy();
+
+    expect(clipboard.lastText).toBeUndefined();
     expect(turn.copyRefused).toBe(true);
   });
 
@@ -127,6 +147,67 @@ describe("saving a chat as Markdown", () => {
     await vm.saveChatMarkdown();
 
     expect(saved).toEqual([]);
-    expect(vm.error).toBe("Not saved: this chat could not be marked as AI-generated, and your organisation requires it.");
+    expect(vm.error).toBe("Not saved: this chat could not be marked as AI-generated.");
+  });
+
+  it("saves nothing when the marking fails on its own, and says so (0.3.4)", async () => {
+    const marker = new FakeMarker();
+    marker.fail = true;
+    const { vm, saved } = await chat(() => ({ text: "Hello" }), marker);
+    await vm.send("Hi");
+
+    await vm.saveChatMarkdown();
+
+    expect(saved).toEqual([]);
+    expect(vm.error).toBe("Not saved: this chat could not be marked as AI-generated.");
+  });
+});
+
+describe("downloading a table as CSV (0.3.4)", () => {
+  const table = "| A | B |\n|---|---|\n| 1 | 2 |";
+
+  it("saves the CSV as it is, once its record is signed through the agent's marking", async () => {
+    const marker = new FakeMarker();
+    const { vm, saved } = await chat(() => ({ text: table }), marker);
+    await vm.send("x");
+    const part = vm.turns[0]!.parts.find((p): p is MarkdownPart => p.kind === "markdown")!;
+
+    expect(await part.downloadTableCsv(part.blocks.find((b) => b.kind === "table") as Parameters<MarkdownPart["downloadTableCsv"]>[0])).toBe("saved");
+
+    expect(saved).toEqual([{ name: "table.csv", type: "text/csv", content: "\uFEFFA,B\r\n1,2\r\n" }]);
+    expect(marker.seen.at(-1)).toEqual({ text: "\uFEFFA,B\r\n1,2\r\n", file: true, mediaType: "text/csv", chat: vm.currentSessionId, turn: vm.turns[0]!.id });
+  });
+
+  for (const how of ["refuse", "fail"] as const) {
+    it(`saves nothing when the record cannot be made (${how})`, async () => {
+      const marker = new FakeMarker();
+      marker[how] = true;
+      const { vm, saved } = await chat(() => ({ text: table }), marker);
+      await vm.send("x");
+      const part = vm.turns[0]!.parts.find((p): p is MarkdownPart => p.kind === "markdown")!;
+      expect(await part.downloadTableCsv(part.blocks.find((b) => b.kind === "table") as Parameters<MarkdownPart["downloadTableCsv"]>[0])).toBe("refused");
+      expect(saved).toEqual([]);
+    });
+  }
+});
+
+describe("the notice for marking switched off on the server (0.3.4)", () => {
+  it("shows the panel's words in its language, not the server's message", () => {
+    const context = { strings: englishStrings, clipboard: { setText: async () => undefined }, locale: "en", previewLength: 100, now: () => new Date() } as PartContext;
+    const notice = NoticePart.from({ outcome: "provenance_off", stage: "tool", category: "provenance", message: "the server's words" }, context);
+    expect(notice).toMatchObject({
+      severity: "info", title: "Placed without an AI mark",
+      message: "Your organisation switched AI marking off on its server. This was placed without the mark.",
+    });
+  });
+
+  it("is in every language, with the refusal texts", () => {
+    for (const strings of [englishStrings, germanStrings, frenchStrings, spanishStrings, chineseSimplifiedStrings]) {
+      expect(strings.noticeTitles["provenance_off"]).toBeTruthy();
+      expect(strings.markingSwitchedOff).toBeTruthy();
+      expect(strings.downloadRefused).toBeTruthy();
+      expect(new Set([strings.copyRefused, strings.exportRefused, strings.downloadRefused]).size).toBe(3);
+    }
+    expect(germanStrings.noticeTitles["provenance_off"]).toBe("Ohne KI-Kennzeichnung eingefügt");
   });
 });

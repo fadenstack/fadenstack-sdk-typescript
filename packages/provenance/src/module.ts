@@ -438,11 +438,15 @@ class CopyMarker implements AnswerCopyMarker {
   async mark(copy: AnswerCopy, signal: AbortSignal = new AbortController().signal): Promise<MarkedCopy> {
     const provenance = new CallProvenance(this.#state, this.#host.call(copy, signal), true);
     const html = !copy.file && copy.html !== undefined && copy.html !== "";
+    // A file of another type than Markdown (a table as CSV) cannot carry the mark: it goes as it is, with its signed record.
+    const plainFile = copy.file === true && copy.mediaType !== undefined && copy.mediaType !== "text/markdown";
     let landed: string | undefined;
-    const sink: SinkInfo = copy.file
+    const sink: SinkInfo = plainFile
+      ? { kind: FILE, carries: [], container: false, readBack: () => landed }
+      : copy.file
       ? { kind: FILE, carries: [Carriers.frontMatter], container: true, readBack: () => landed }
       : { kind: CLIPBOARD, carries: [Carriers.htmlAttribute], container: html, readBack: () => landed };
-    const mediaType = copy.code ? "text/x-code" : html ? "text/html" : "text/markdown";
+    const mediaType = plainFile ? copy.mediaType! : copy.code ? "text/x-code" : html ? "text/html" : "text/markdown";
     let placement: Placement<string>;
     try {
       placement = await provenance.place({ content: html ? copy.html! : copy.text, mediaType, sink, editKind: "generated" }, (marked) => {
@@ -456,9 +460,11 @@ class CopyMarker implements AnswerCopyMarker {
     const marks = !placement.exempt && placement.signed && placement.result !== (html ? copy.html : copy.text);
     const exempt = placement.exempt ? { exemptBecause: placement.exemptBecause! } : {};
     const recordId = placement.recordId ? { recordId: placement.recordId } : {};
-    if (copy.file) return { text: marks ? placement.result : copy.text, marked: marks, ...recordId, ...exempt };
+    const off = placement.markingOff ? { markingOff: true } : {};
+    if (plainFile) return { text: copy.text, marked: false, ...recordId, ...exempt, ...off };
+    if (copy.file) return { text: marks ? placement.result : copy.text, marked: marks, ...recordId, ...exempt, ...off };
     return {
-      text: copy.text, ...(html ? { html: marks ? placement.result : copy.html! } : {}), marked: marks && html, ...recordId, ...exempt,
+      text: copy.text, ...(html ? { html: marks ? placement.result : copy.html! } : {}), marked: marks && html, ...recordId, ...exempt, ...off,
     };
   }
 }

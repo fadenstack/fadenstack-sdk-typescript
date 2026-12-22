@@ -206,7 +206,10 @@ export function placementFailure(name: string | undefined): string {
 
 /** The marking policy in an agent's profile. Local options may only tighten it. */
 export interface ProvenancePolicy {
-  /** What a placement does when a layer the content needs is not possible: record it (default), or refuse. */
+  /**
+   * What a placement does when a layer the content needs is not possible (the watermark, a carrier for the mark, the label): record
+   * it (default), or refuse. The signed record is not one of them: content it cannot be made for is refused either way (0.3.4).
+   */
   on_missing?: "record" | "refuse";
   /** Text shorter than this (in tokens) is exempt. */
   short_text_tokens?: number;

@@ -109,6 +109,8 @@ export interface UiStrings {
   imagesDisabled: string;
   /** When the organisation turned the agent off (`agent_disabled`): the server console's own words, in the panel's language. */
   agentTurnedOff: string;
+  /** When content went without its AI mark because the organisation switched marking off on its server (`provenance_off`). */
+  markingSwitchedOff: string;
   /** The button under that notice: reads the agent's profile again. */
   agentTurnedOffCheckAgain: string;
   /** The emergency stop's accessible name, its tooltip's text and its busy line. */
@@ -240,10 +242,12 @@ export interface UiStrings {
   copyCode: string;
   copyTable: string;
   copied: string;
-  /** What the answer's Copy says when the agent's policy refused the copy: nothing is on the clipboard. */
+  /** What the answer's Copy says when the copy could not get its AI mark: nothing is on the clipboard. */
   copyRefused: string;
-  /** What saving the chat as Markdown says when the policy refused it: nothing is saved. */
+  /** What saving the chat as Markdown says when it could not get its AI mark: nothing is saved. */
   exportRefused: string;
+  /** What a table's "Download CSV" says when the file's signed record could not be made: nothing is saved. */
+  downloadRefused: string;
   edit: string;
   editAndResend: string;
   retry: string;
@@ -1095,6 +1099,7 @@ export const englishStrings: UiStrings = {
     rate_limited: "Too many requests",
     round_limit: "Stopped",
     provenance_refused: "Not written: it could not be marked as AI-generated",
+    provenance_off: "Placed without an AI mark",
     empty_answer: "No answer came back",
     images_disabled: "Image generation is off",
     agent_disabled: "Agent turned off",
@@ -1158,6 +1163,7 @@ export const englishStrings: UiStrings = {
   imagesDisabled:
     "Image generation is turned off in this version. From 2 December 2026 the EU AI Act (Article 5) requires safeguards against generating harmful images, and this version does not have them yet. Image generation will return in a later version, with those safeguards.",
   agentTurnedOff: "Your organisation turned this agent off.",
+  markingSwitchedOff: "Your organisation switched AI marking off on its server. This was placed without the mark.",
   agentTurnedOffCheckAgain: "Check again",
   stopEverything: "Stop everything",
   stopEverythingTip: "Stops every running chat and ends every grant. What you allowed always stays.",
@@ -1254,8 +1260,9 @@ export const englishStrings: UiStrings = {
   copyCode: "Copy code",
   copyTable: "Copy table",
   copied: "Copied",
-  copyRefused: "Not copied: this answer could not be marked as AI-generated, and your organisation requires it.",
-  exportRefused: "Not saved: this chat could not be marked as AI-generated, and your organisation requires it.",
+  copyRefused: "Not copied: this answer could not be marked as AI-generated.",
+  exportRefused: "Not saved: this chat could not be marked as AI-generated.",
+  downloadRefused: "Not saved: this table could not be marked as AI-generated.",
   edit: "Edit",
   editAndResend: "Edit and resend",
   retry: "Retry",
