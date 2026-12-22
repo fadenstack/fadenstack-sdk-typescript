@@ -52,13 +52,19 @@ export interface DataDeletion {
 export interface HostData {
   /** Names of IndexedDB databases to delete; one count per database that existed. Close the host's connections on `versionchange`. */
   indexedDb?: readonly string[];
-  /** Prefixes of `localStorage` keys to delete; one count per key. */
+  /**
+   * Prefixes of `localStorage` keys to delete; one count per key. A key that a longer prefix of another identity's
+   * (`perIdentity`, `removing: false`) also matches is that identity's, and stays.
+   */
   localStoragePrefixes?: readonly string[];
   /**
    * What the host keeps per identity (sdk 0.3.1-rc.4; the Nextcloud session's point, and the TS half of the desktop's Ask 3): the SDK
    * asks it for the identity in use and for each other identity the person ticked, inside the removal, and deletes the databases and
-   * `localStorage` keys it names, whatever the scope. The identity's tenant and user reach only this function, never a panel. Names in
-   * the SDK's own namespaces (`fadenstack-…`, `fadenstack.…`) and empty prefixes are left alone. .NET: `AgentBuilder.UsePersonFolders`.
+   * `localStorage` keys it names, whatever the scope. It also asks it for every other identity it knows on the device (`removing:
+   * false`) and only reads those lists: a key belongs to the identity whose prefix matches the most of it, and a database or key that
+   * another identity's list claims stays. The identity's tenant and user reach only this function, never a panel. Names in the SDK's
+   * own namespaces (`fadenstack-…`, `fadenstack.…`) and empty prefixes are left alone. Build each prefix with `hostKeyPrefix`, so no
+   * identity's prefix starts another's; while older keys exist, return their prefix too. .NET: `AgentBuilder.UsePersonFolders`.
    */
   perIdentity?(identity: HostIdentity): HostIdentityData | undefined;
   /**
@@ -78,6 +84,22 @@ export interface HostIdentity {
   readonly isOwnAi: boolean;
   /** The identity in use, not one the person ticked. */
   readonly inUse: boolean;
+  /**
+   * Whether this removal takes this identity's data (the identity in use, or one the person ticked). False: an identity the SDK asks
+   * about only to keep its keys and databases (0.3.4).
+   */
+  readonly removing: boolean;
+}
+
+/**
+ * A `localStorage` key prefix for what a host keeps for one identity (0.3.4): `<base>:<tenant>:<user>:`, the tenant and the user
+ * each escaped with `encodeURIComponent`, which always escapes the colon. So no identity's prefix starts another's: `alice`'s
+ * never takes `alice.smith`'s keys. Use it in `HostIdentityData.localStoragePrefixes` and for the keys themselves. `TypeError` for an
+ * empty base.
+ */
+export function hostKeyPrefix(base: string, identity: Pick<HostIdentity, "tenantId" | "userId">): string {
+  if (typeof base !== "string" || base === "") throw new TypeError("hostKeyPrefix needs a base.");
+  return `${base}:${encodeURIComponent(identity.tenantId)}:${encodeURIComponent(identity.userId)}:`;
 }
 
 /** What a host keeps for one identity (`HostData.perIdentity`). */
@@ -97,46 +119,84 @@ const hostsOwn = (name: string): boolean => {
   return name !== "" && !SDK_NAMESPACES.some((ns) => lower.startsWith(ns) || ns.startsWith(lower));
 };
 
+/** What the host's lists name for the identities a removal keeps: their databases and `localStorage` key prefixes. */
+export interface HostDataKept {
+  readonly indexedDb: ReadonlySet<string>;
+  readonly localStoragePrefixes: readonly string[];
+}
+
+const NOTHING_KEPT: HostDataKept = Object.freeze({ indexedDb: new Set<string>(), localStoragePrefixes: [] });
+
+/** The host's lists for one identity; undefined when the host keeps none or its function throws. */
+function hostListsOf(host: HostData, principal: StorePrincipal, inUse: boolean, removing: boolean): HostIdentityData | undefined {
+  try {
+    return host.perIdentity?.(Object.freeze({
+      tenantId: principal.tenantId, userId: principal.userId, inUse, removing,
+      isOwnAi: principal.tenantId === STANDALONE_PRINCIPAL.tenantId && principal.userId === STANDALONE_PRINCIPAL.userId,
+    }));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What the host's lists name for the device's other identities, those a removal does not take (0.3.4): read, never removed, so a
+ * prefix of the removed identity's that also matches their keys (`alice.` and `alice.smith.`) leaves those keys alone.
+ */
+export function hostDataKept(host: HostData | undefined, kept: readonly StorePrincipal[]): HostDataKept {
+  if (!host?.perIdentity || kept.length === 0) return NOTHING_KEPT;
+  const indexedDb = new Set<string>();
+  const localStoragePrefixes: string[] = [];
+  for (const principal of kept) {
+    const lists = hostListsOf(host, principal, false, false);
+    for (const name of (lists?.indexedDb ?? []).filter(hostsOwn)) indexedDb.add(name);
+    localStoragePrefixes.push(...(lists?.localStoragePrefixes ?? []).filter(hostsOwn));
+  }
+  return { indexedDb, localStoragePrefixes };
+}
+
 /**
  * Removes what the host keeps per identity (`HostData.perIdentity`) for the identity in use and the ticked ones; how many things went.
- * A host's function that throws stops nothing else: that identity's lists count as none.
+ * What the kept identities' lists claim stays (`hostDataKept`). A host's function that throws stops nothing else: that identity's lists
+ * count as none.
  */
 export async function deleteHostIdentityData(
   host: HostData | undefined, identities: readonly { principal: StorePrincipal; inUse: boolean }[],
   factory: IDBFactory | undefined = globalThis.indexedDB, storage: Storage | undefined = pageLocalStorage(),
+  kept: HostDataKept = NOTHING_KEPT,
 ): Promise<number> {
   if (!host?.perIdentity) return 0;
   let removed = 0;
   for (const { principal, inUse } of identities) {
-    let lists: HostIdentityData | undefined;
-    try {
-      lists = host.perIdentity(Object.freeze({
-        tenantId: principal.tenantId, userId: principal.userId, inUse,
-        isOwnAi: principal.tenantId === STANDALONE_PRINCIPAL.tenantId && principal.userId === STANDALONE_PRINCIPAL.userId,
-      }));
-    } catch {
-      continue;
-    }
-    if (factory) for (const name of (lists?.indexedDb ?? []).filter(hostsOwn)) if (await deleteDatabase(factory, name)) removed++;
-    if (storage) removed += removeLocalStorage(storage, (lists?.localStoragePrefixes ?? []).filter(hostsOwn));
+    const lists = hostListsOf(host, principal, inUse, true);
+    if (!lists) continue;
+    if (factory) for (const name of (lists.indexedDb ?? []).filter(hostsOwn)) if (!kept.indexedDb.has(name) && await deleteDatabase(factory, name)) removed++;
+    if (storage) removed += removeLocalStorage(storage, (lists.localStoragePrefixes ?? []).filter(hostsOwn), kept.localStoragePrefixes);
   }
   return removed;
 }
 
-function removeLocalStorage(storage: Storage, prefixes: readonly string[]): number {
-  let removed = 0;
-  for (const prefix of prefixes) {
-    const names: string[] = [];
-    for (let i = 0; i < storage.length; i++) {
-      const name = storage.key(i);
-      if (name !== null && name.startsWith(prefix)) names.push(name);
-    }
-    for (const name of names) {
-      storage.removeItem(name);
-      removed++;
-    }
+/** The longest of `prefixes` that `key` starts with; 0 for none. */
+function longestMatch(key: string, prefixes: readonly string[]): number {
+  let longest = 0;
+  for (const prefix of prefixes) if (prefix.length > longest && key.startsWith(prefix)) longest = prefix.length;
+  return longest;
+}
+
+/**
+ * Removes the keys that one of `prefixes` matches, one count per key. A key belongs to the identity whose prefix matches the most of it:
+ * where a kept prefix matches as much or more, the key stays.
+ */
+function removeLocalStorage(storage: Storage, prefixes: readonly string[], kept: readonly string[] = []): number {
+  const names: string[] = [];
+  for (let i = 0; i < storage.length; i++) {
+    const name = storage.key(i);
+    if (name === null) continue;
+    const ours = longestMatch(name, prefixes);
+    if (ours > 0 && ours > longestMatch(name, kept)) names.push(name);
   }
-  return removed;
+  for (const name of names) storage.removeItem(name);
+  return names.length;
 }
 
 /**
@@ -146,25 +206,13 @@ function removeLocalStorage(storage: Storage, prefixes: readonly string[]): numb
 export async function deleteHostData(
   host: HostData | undefined, scope: DataScope, signal?: AbortSignal,
   factory: IDBFactory | undefined = globalThis.indexedDB, storage: Storage | undefined = pageLocalStorage(),
-  otherIdentities: readonly MyDataIdentity[] = [],
+  otherIdentities: readonly MyDataIdentity[] = [], kept: HostDataKept = NOTHING_KEPT,
 ): Promise<number> {
   if (!host) return 0;
   let removed = 0;
-  if (factory) for (const name of host.indexedDb ?? []) if (await deleteDatabase(factory, name)) removed++;
-  if (storage) {
-    for (const prefix of host.localStoragePrefixes ?? []) {
-      if (!prefix) continue; // an empty prefix would take every key of the page
-      const names: string[] = [];
-      for (let i = 0; i < storage.length; i++) {
-        const name = storage.key(i);
-        if (name !== null && name.startsWith(prefix)) names.push(name);
-      }
-      for (const name of names) {
-        storage.removeItem(name);
-        removed++;
-      }
-    }
-  }
+  if (factory) for (const name of host.indexedDb ?? []) if (!kept.indexedDb.has(name) && await deleteDatabase(factory, name)) removed++;
+  // an empty prefix would take every key of the page
+  if (storage) removed += removeLocalStorage(storage, (host.localStoragePrefixes ?? []).filter((prefix) => prefix !== ""), kept.localStoragePrefixes);
   if (host.remove) removed += await host.remove(scope, signal, { scope, otherIdentities: [...otherIdentities] });
   return removed;
 }

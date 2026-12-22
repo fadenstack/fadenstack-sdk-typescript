@@ -5,7 +5,7 @@ import { FadenstackClient, loginWithPassword } from "@fadenstack/client";
 import { toAgentPrincipal } from "../../client/src/models.js";
 import {
   ApprovalDecision, FadenstackAgent, IndexedDbApprovalStore, IndexedDbAppRecords, IndexedDbReasoningStore, IndexedDbSessionStore,
-  STANDALONE_PRINCIPAL, userStoreName, type HostDataRemoval, type MyDataIdentity, type StorePrincipal,
+  STANDALONE_PRINCIPAL, hostKeyPrefix, userStoreName, type HostDataRemoval, type MyDataIdentity, type StorePrincipal,
 } from "@fadenstack/agents";
 import { FakeGateway } from "@fadenstack/testing";
 
@@ -251,16 +251,108 @@ describe("my data: the device's other identities", () => {
 
     await a.deleteMyData({ scope: "thisApp", alsoFor: [ticked] });
 
-    expect(asked).toEqual([
-      { tenantId: "tenant-1", userId: "user-1", inUse: true, isOwnAi: false },
-      { tenantId: "tenant-1", userId: "user-2", inUse: false, isOwnAi: false },
+    expect(asked.filter((i) => (i as { removing: boolean }).removing)).toEqual([
+      { tenantId: "tenant-1", userId: "user-1", inUse: true, removing: true, isOwnAi: false },
+      { tenantId: "tenant-1", userId: "user-2", inUse: false, removing: true, isOwnAi: false },
     ]);
+    // The device's other identities are asked too, only so that their keys stay (0.3.4).
+    expect(asked.filter((i) => !(i as { removing: boolean }).removing).map((i) => (i as { userId: string }).userId).sort())
+      .toEqual(["standalone", "user-3", "user-4"]);
     expect(localStorage.getItem("nc.user-1.panel")).toBeNull();
     expect(localStorage.getItem("nc.user-2.panel")).toBeNull();
     expect(localStorage.getItem("nc.user-3.panel")).toBe("wide"); // not ticked
     expect(localStorage.getItem("fadenstack.language:tenant-1:user-3")).toBe("de"); // the SDK's namespace: never through the host
     expect(await has("nc-files-user-2")).toBe(false);
     expect(await has(name("fadenstack-skills", OLD_USER))).toBe(true); // an SDK database: never through the host
+  });
+
+  describe("keys of identities whose prefixes overlap (0.3.4)", () => {
+    const SMITH: StorePrincipal = { tenantId: "tenant-1", userId: "user-1.smith" };
+    const SERVER_SMITH: StorePrincipal = { tenantId: "tenant-1", userId: "user-2.smith" };
+
+    async function annaWith(perIdentity: (identity: { tenantId: string; userId: string }) => { localStoragePrefixes: string[] }, plain: string[] = []): Promise<FadenstackAgent> {
+      const gw = gateway();
+      const { client, tokens } = FadenstackClient.forAgent({ serverUrl: gw.serverUrl, agent: AGENT_A, fetch: gw.fetch });
+      await tokens.signIn(await loginWithPassword({ apiUrl: gw.serverUrl, email: "anna@example.com", password: "secret", fetch: gw.fetch }));
+      const a = FadenstackAgent.createBuilder().useClient(client).useApprovals(() => Promise.resolve(ApprovalDecision.approveAlways())).describeApp({ name: APP_A })
+        .useHostData({ localStoragePrefixes: plain, perIdentity }).build();
+      await a.start();
+      await seedAll();
+      await seed(SMITH, APP_A, AGENT_A, 1, { seen: LONG_AGO });
+      await seed(SERVER_SMITH, APP_A, AGENT_A, 1, { seen: LONG_AGO });
+      return a;
+    }
+
+    it("the identity in use's prefix leaves the keys of a longer prefix another identity on the device claims", async () => {
+      const a = await annaWith((identity) => ({ localStoragePrefixes: [`nc.${identity.userId}.`] }), ["nc.user-1."]);
+      localStorage.setItem("nc.user-1.panel", "wide");
+      localStorage.setItem("nc.user-1.smith.panel", "narrow");
+
+      const result = await a.deleteMyData({ scope: "thisApp" });
+
+      expect(localStorage.getItem("nc.user-1.panel")).toBeNull();
+      expect(localStorage.getItem("nc.user-1.smith.panel")).toBe("narrow");
+      expect(result.storesCleared).toBeGreaterThan(0);
+    });
+
+    it("a ticked identity's prefix leaves the keys of a longer prefix another identity on the device claims", async () => {
+      const a = await annaWith((identity) => ({ localStoragePrefixes: [`nc.${identity.userId}.`] }));
+      localStorage.setItem("nc.user-2.panel", "wide");
+      localStorage.setItem("nc.user-2.smith.panel", "narrow");
+      const ticked = (await a.myDataIdentities("thisApp")).find((i) => i.server === EARLIER)!;
+
+      await a.deleteMyData({ scope: "thisApp", alsoFor: [ticked] });
+
+      expect(localStorage.getItem("nc.user-2.panel")).toBeNull();
+      expect(localStorage.getItem("nc.user-2.smith.panel")).toBe("narrow");
+    });
+
+    it("keys that another identity's prefix claims as much stay", async () => {
+      const a = await annaWith(() => ({ localStoragePrefixes: ["nc.everyone."] }));
+      localStorage.setItem("nc.everyone.panel", "wide");
+
+      await a.deleteMyData({ scope: "thisApp" });
+
+      expect(localStorage.getItem("nc.everyone.panel")).toBe("wide");
+    });
+
+    it("a host that moves to hostKeyPrefix and still lists its older prefix loses no one's old or new keys but the person's", async () => {
+      const a = await annaWith((identity) => ({ localStoragePrefixes: [hostKeyPrefix("nc", identity), `nc.${identity.userId}.`] }));
+      for (const p of [{ tenantId: "tenant-1", userId: "user-1" }, SMITH]) {
+        localStorage.setItem(`${hostKeyPrefix("nc", p)}panel`, "new");
+        localStorage.setItem(`nc.${p.userId}.panel`, "old");
+      }
+
+      await a.deleteMyData({ scope: "thisApp" });
+
+      expect(localStorage.getItem(`${hostKeyPrefix("nc", { tenantId: "tenant-1", userId: "user-1" })}panel`)).toBeNull();
+      expect(localStorage.getItem("nc.user-1.panel")).toBeNull();
+      expect(localStorage.getItem(`${hostKeyPrefix("nc", SMITH)}panel`)).toBe("new");
+      expect(localStorage.getItem("nc.user-1.smith.panel")).toBe("old");
+    });
+  });
+
+  it("hostKeyPrefix gives each identity a prefix that starts no other identity's", () => {
+    const ids: StorePrincipal[] = [
+      { tenantId: "t", userId: "alice" }, { tenantId: "t", userId: "alice.smith" }, { tenantId: "t", userId: "alice:smith" },
+      { tenantId: "t", userId: "alice%3Asmith" }, { tenantId: "t:alice", userId: "smith" }, { tenantId: "t", userId: "governed:standalone" },
+      { tenantId: "standalone", userId: "governed" }, { tenantId: "t", userId: "" }, { tenantId: "", userId: "t" }, { tenantId: "T", userId: "alice" },
+    ];
+    let seed = 7;
+    const next = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed; };
+    const alphabet = ["a", ".", ":", "%", "3", "A", " ", "/", "\u00e9", "\u0000"];
+    for (let i = 0; i < 300; i++) {
+      const part = () => Array.from({ length: next() % 6 }, () => alphabet[next() % alphabet.length]).join("");
+      ids.push({ tenantId: part(), userId: part() });
+    }
+    for (const x of ids) {
+      for (const y of ids) {
+        if (x.tenantId === y.tenantId && x.userId === y.userId) continue;
+        expect(hostKeyPrefix("nc", y).startsWith(hostKeyPrefix("nc", x))).toBe(false);
+      }
+    }
+    expect(hostKeyPrefix("nc", { tenantId: "t", userId: "alice.smith" })).toBe("nc:t:alice.smith:");
+    expect(() => hostKeyPrefix("", { tenantId: "t", userId: "u" })).toThrow(TypeError);
   });
 
   it("without a tick nothing of another identity goes", async () => {

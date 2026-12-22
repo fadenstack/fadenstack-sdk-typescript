@@ -24,9 +24,9 @@ import {
 import type { PermissionMode } from "./approvals.js";
 import { type ApprovalStore, type StoredApproval } from "./approvalStore.js";
 import { ARGUMENTS_SHA256_FEATURE, AuditRetention, MemoryAuditLog, type AuditExportFormat, type AuditLog, type AuditVerification } from "./audit.js";
-import { pageLocalStorage } from "./userData.js";
+import { pageLocalStorage, type StorePrincipal } from "./userData.js";
 import { confirmIdentities, listIdentityEntries, removeIdentity, type IdentityContext, type MyDataIdentity } from "./myDataIdentities.js";
-import { DefaultStores, buildExport, deleteHostData, deleteHostIdentityData, deleteUserDatabases, deleteUserLocalStorage, userDatabaseNames, type DataDeletion, type MyDataExport } from "./dataRights.js";
+import { DefaultStores, buildExport, deleteHostData, deleteHostIdentityData, deleteUserDatabases, hostDataKept, deleteUserLocalStorage, userDatabaseNames, type DataDeletion, type MyDataExport } from "./dataRights.js";
 import {
   IndexedDbAppRecords, MemoryAppRecords, appNameOf, cleanDisplayNames, cleanServerUrl, listMyDataApps, planMyData,
   type AppDisplayNames, type AppRecords, type DataScope, type MyDataApp, type MyDataOptions, type MyDataPlan,
@@ -1295,6 +1295,21 @@ export class FadenstackAgent implements AgentSwitch {
   }
 
   /**
+   * The identities with data in this browser profile that a removal does not take: every one a listing of all apps finds, except the
+   * identity in use (never listed) and the ticked ones. None when the host keeps nothing per identity, or the listing fails.
+   */
+  async #identitiesKept(removed: readonly { principal: StorePrincipal }[]): Promise<StorePrincipal[]> {
+    if (!this.settings.hostData?.perIdentity) return [];
+    const same = (a: StorePrincipal, b: StorePrincipal) => a.tenantId === b.tenantId && a.userId === b.userId;
+    try {
+      return (await listIdentityEntries(this.#identityContext(), "allApps"))
+        .map((e) => e.principal).filter((p) => !removed.some((r) => same(r.principal, p)));
+    } catch {
+      return [];
+    }
+  }
+
+  /**
    * Deletes the signed-in user's data on this device -- since 0.3.0 this app's part (`scope: "thisApp"`, the default; owner, 16 Nov), or,
    * with `scope: "allApps"`, all of the person's (an erasure request, GDPR Art. 17).
    *
@@ -1314,6 +1329,9 @@ export class FadenstackAgent implements AgentSwitch {
     const principal = this.profile.principal;
     // Checked against the browser before anything goes: only identities a fresh listing holds, never the identity in use. TypeError otherwise.
     const others = await confirmIdentities(this.#identityContext(), scope, alsoFor);
+    // The device's other identities, which this removal does not take: the host's lists for them are only read, so a prefix of the
+    // removed identity's that also matches their keys (`alice.` and `alice.smith.`) leaves those keys alone (0.3.4).
+    const kept = hostDataKept(this.settings.hostData, await this.#identitiesKept(others));
     const hostSessionStoreLeft = this.settings.sessions !== undefined;
     const hostApprovalStoreLeft = this.settings.approvalStore !== undefined;
     // The host's own data (`useHostData`) goes after the SDK's, whichever the scope, so a host's removal that fails never keeps the
@@ -1325,9 +1343,10 @@ export class FadenstackAgent implements AgentSwitch {
       // What the host keeps per identity (rc.4), for the identity in use and each ticked one, before the host's own removal.
       const current = this.#identityContext().current;
       ofOthers += await deleteHostIdentityData(this.settings.hostData,
-        [...(current ? [{ principal: current, inUse: true }] : []), ...others.map((e) => ({ principal: e.principal, inUse: false }))]);
+        [...(current ? [{ principal: current, inUse: true }] : []), ...others.map((e) => ({ principal: e.principal, inUse: false }))],
+        undefined, undefined, kept);
       return {
-        storesCleared: storesCleared + ofOthers + await deleteHostData(this.settings.hostData, scope, signal, undefined, undefined, others.map((e) => e.identity)),
+        storesCleared: storesCleared + ofOthers + await deleteHostData(this.settings.hostData, scope, signal, undefined, undefined, others.map((e) => e.identity), kept),
         hostSessionStoreLeft, hostApprovalStoreLeft, hostStoresLeft: hostSessionStoreLeft || hostApprovalStoreLeft,
         scope: extra.scope, otherApps: extra.otherApps, sharedDataKept: extra.otherApps.length > 0, agentsKept: extra.agentsKept,
         otherIdentitiesRemoved: others.length,
