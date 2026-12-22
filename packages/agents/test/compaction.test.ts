@@ -642,6 +642,21 @@ describe("fenced results in cuts and previews", () => {
     expect(shown).not.toContain("\u202E");
   });
 
+  it("never decodes an escape in a host's JSON result into a hidden character", () => {
+    // Compliance's blind review (22 Dec): a host's result keeps non-ASCII as escapes; the preview decodes the longest string, and
+    // the escapes became tag and zero-width characters.
+    const text = `{"id":7,"content":"\\uDB40\\uDC49\\uDB40\\uDC47\\u200Bok\\uFE0F\\u2060 ${"i".repeat(900)}"}`;
+    expect(text).not.toContain("\u200B");
+    const shown = preview(text, "read_document", "call1");
+    expect(shown).toContain(`It is JSON; its "content" text begins: "ok ${"i".repeat(797)}"`);
+    expect(/[\uD800-\uDFFF\u200B\uFE0F\u2060]/.test(shown)).toBe(false); // no u flag: each surrogate half counts
+  });
+
+  it("cleans the preview of a host's plain result too", () => {
+    const shown = preview(`a\u200Bb\uFE0Fc ${"p".repeat(9_000)}`, "read", "c1");
+    expect(shown).toContain(`It begins: "abc ${"p".repeat(796)}"`);
+  });
+
   it("previews the body itself where the decoded JSON spells the tag", () => {
     const body = `{"t":"\\u0061b${"z".repeat(300)}"}`; // decodes to "ab...", the tag
     const text = fenced(body, "mcp-result", "ab");

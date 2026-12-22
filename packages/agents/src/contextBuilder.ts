@@ -258,7 +258,11 @@ function withNote(messages: ChatMessage[], note: string): void {
  */
 export function preview(text: string, tool: string | undefined, callId: string): string {
   const fence = ownFence(text);
-  const { shown, field } = fence ? fencedSource(fence) : previewSource(text);
+  const source = fence ? fencedSource(fence) : previewSource(text);
+  // Unfenced too (a host's result): a JSON text is decoded here, and an escape such as \u200B spells a hidden character the raw
+  // result did not hold (Compliance's blind review, 22 Dec).
+  const shown = fence ? source.shown : cleanUntrusted(source.shown);
+  const field = source.field;
   let first = shown.slice(0, PREVIEW_LENGTH);
   const last = first.charCodeAt(first.length - 1);
   if (first.length > 0 && last >= 0xd800 && last <= 0xdbff) first = first.slice(0, -1);
