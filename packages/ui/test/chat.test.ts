@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { FadenstackClient, loginWithPassword } from "@fadenstack/client";
-import { FadenstackAgent, MemorySessionStore, defineTool } from "@fadenstack/agents";
+import { FadenstackAgent, MemorySessionStore, defineTool, type TranscriptEntry } from "@fadenstack/agents";
 import {
   AgentChatViewModel,
   ApprovalBroker,
@@ -34,7 +34,29 @@ async function waitFor<T>(find: () => T | undefined, timeoutMs = 2000): Promise<
   }
 }
 
-async function chat(options: FakeGatewayOptions = {}, chatOptions: Partial<AgentChatOptions> = {}) {
+/** A store whose reads wait, while `holding`, until `release(sessionId)`: a chat that opens slowly. */
+class SlowStore extends MemorySessionStore {
+  readonly #held = new Map<string, () => void>();
+  holding = false;
+
+  /** The sessions whose read is waiting now. */
+  get waiting(): string[] {
+    return [...this.#held.keys()];
+  }
+
+  release(sessionId: string): void {
+    const go = this.#held.get(sessionId);
+    this.#held.delete(sessionId);
+    go?.();
+  }
+
+  override async read(agent: string, sessionId: string): Promise<TranscriptEntry[]> {
+    if (this.holding) await new Promise<void>((go) => this.#held.set(sessionId, go));
+    return super.read(agent, sessionId);
+  }
+}
+
+async function chat(options: FakeGatewayOptions = {}, chatOptions: Partial<AgentChatOptions> = {}, store = new MemorySessionStore()) {
   const gateway = new FakeGateway({
     agents: [{
       slug: "page", name: "Page assistant", ui: { greeting: "I read pages.", suggestions: ["Summarise", 7, "Explain"] },
@@ -48,7 +70,7 @@ async function chat(options: FakeGatewayOptions = {}, chatOptions: Partial<Agent
   const approvals = new ApprovalBroker();
   const agent = FadenstackAgent.createBuilder()
     .useClient(client)
-    .useSessionStore(new MemorySessionStore())
+    .useSessionStore(store)
     .useApprovals(approvals)
     .addTools(
       defineTool({ name: "read_page", toolClass: "read", run: () => "The page text." }),
@@ -207,6 +229,94 @@ describe("AgentChatViewModel", () => {
     page.toggle();
     await vm.send("Again");
     expect(vm.turns[1]!.attachments).toEqual([]);
+  });
+
+  it("sends nothing while a chat opens: the message stays in the composer and then goes to the chat opened", async () => {
+    const store = new SlowStore();
+    const { vm, gateway } = await chat({ model: () => ({ text: "ok" }) }, {}, store);
+    await vm.send("First chat");
+    const first = vm.currentSessionId!;
+    vm.newChat();
+    await vm.send("Second chat");
+    const second = vm.currentSessionId!;
+    store.holding = true;
+    const opening = vm.openSession(first);
+    await waitFor(() => (store.waiting.includes(first) ? true : undefined));
+    vm.setInput("Where does this go?");
+    expect(vm.canSend).toBe(false);
+    await vm.send();
+    expect(await vm.invokeTool("read_page", {})).toBeUndefined();
+    expect(vm.input).toBe("Where does this go?");
+    expect(vm.isBusy).toBe(false);
+    store.holding = false;
+    store.release(first);
+    await opening;
+    expect(vm.currentSessionId).toBe(first);
+    expect(vm.canSend).toBe(true);
+    await vm.send();
+    expect(vm.turns.map((t) => t.userText)).toEqual(["First chat", "Where does this go?"]);
+    expect(gateway.modelCalls).toHaveLength(3);
+    await vm.openSession(second);
+    expect(vm.turns.map((t) => t.userText)).toEqual(["Second chat"]);
+  });
+
+  it("opens the chat picked last when two opens overlap, even when the other one ends later", async () => {
+    const store = new SlowStore();
+    const { vm } = await chat({ model: () => ({ text: "ok" }) }, {}, store);
+    await vm.send("First chat");
+    const first = vm.currentSessionId!;
+    vm.newChat();
+    await vm.send("Second chat");
+    const second = vm.currentSessionId!;
+    vm.newChat();
+    await vm.refreshSessions();
+    store.holding = true;
+    const earlier = vm.openSession(first);
+    const later = vm.openSession(second);
+    await waitFor(() => (store.waiting.length === 2 ? true : undefined));
+    store.holding = false;
+    store.release(second);
+    await later;
+    expect(vm.currentSessionId).toBe(second);
+    expect(vm.canSend).toBe(false); // no input yet
+    store.release(first);
+    await earlier;
+    expect(vm.currentSessionId).toBe(second);
+    expect(vm.turns.map((t) => t.userText)).toEqual(["Second chat"]);
+    expect(vm.sessions.filter((s) => s.isCurrent).map((s) => s.id)).toEqual([second]);
+    vm.setInput("Next");
+    expect(vm.canSend).toBe(true);
+  });
+
+  it("drops a chat still opening when the person starts a new chat or deletes that chat", async () => {
+    const store = new SlowStore();
+    const { vm } = await chat({ model: () => ({ text: "ok" }) }, {}, store);
+    await vm.send("First chat");
+    const first = vm.currentSessionId!;
+    vm.newChat();
+    await vm.send("Second chat");
+    const second = vm.currentSessionId!;
+    vm.newChat();
+    store.holding = true;
+    const opening = vm.openSession(first);
+    await waitFor(() => (store.waiting.includes(first) ? true : undefined));
+    vm.newChat();
+    vm.setInput("A new question");
+    expect(vm.canSend).toBe(true);
+    store.release(first);
+    await opening;
+    expect(vm.currentSessionId).toBeUndefined();
+    expect(vm.turns).toEqual([]);
+    const deleted = vm.openSession(second);
+    await waitFor(() => (store.waiting.includes(second) ? true : undefined));
+    await vm.deleteSession(second);
+    store.holding = false;
+    store.release(second);
+    await deleted;
+    expect(vm.currentSessionId).toBeUndefined();
+    expect(vm.turns).toEqual([]);
+    expect(vm.error).toBeUndefined();
+    expect(vm.input).toBe("A new question");
   });
 
   it("opens a long session at its latest turns and pages in older ones", async () => {

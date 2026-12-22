@@ -333,6 +333,8 @@ export class AgentChatViewModel extends Observable implements TurnHost {
   #input = "";
   #ready = false;
   #busy = false;
+  /** The chat the person picked last while it is read; a later pick ("new chat", another chat, deleting it) drops it. */
+  #opening: { readonly id: string } | undefined;
   #waitingForSlot = false;
   readonly #turnGate: AgentChatOptions["turnGate"];
   #historyOpen = false;
@@ -754,7 +756,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
   }
 
   get canSend(): boolean {
-    return this.#ready && !this.#busy && !this.isAgentOff && this.#input.trim().length > 0;
+    return this.#ready && !this.#busy && !this.#opening && !this.isAgentOff && this.#input.trim().length > 0;
   }
 
   /**
@@ -1016,11 +1018,12 @@ export class AgentChatViewModel extends Observable implements TurnHost {
 
   /**
    * Sends a message (the composer's when none is given), after the host's `beforeSend`; settles when its turn has
-   * ended and been shown. A new message clears the last `error`.
+   * ended and been shown. A new message clears the last `error`. Nothing is sent while a chat opens: the message stays in
+   * the composer until the chat it goes to is shown.
    */
   async send(text: string = this.#input): Promise<void> {
     const message = text.trim();
-    if (!message || !this.#ready || this.#busy) return;
+    if (!message || !this.#ready || this.#busy || this.#opening) return;
     const outgoing: OutgoingMessage = { text: message };
     const stop = new AbortController();
     this.#stop = stop;
@@ -1087,9 +1090,10 @@ export class AgentChatViewModel extends Observable implements TurnHost {
    * Runs a concrete host command through the SDK's current policy/approval path without a model call.
    * Shares busy/Stop/approval rendering with chat, while preserving its draft, skills and attachments.
    * History commands cannot be retried as a prompt or replayed automatically from a transcript.
+   * Undefined when nothing was started: the chat is not ready, is busy or is opening a chat.
    */
   async invokeTool(name: string, args: Record<string, unknown>, options: ChatCommandOptions = {}): Promise<HostCommandResult | undefined> {
-    if (!this.#ready || this.#busy) return undefined;
+    if (!this.#ready || this.#busy || this.#opening) return undefined;
     const label = options.label;
     if (label !== undefined && (typeof label !== "string" || !label.trim() || label.length > 200 || /[\x00-\x1f\x7f]/.test(label))) throw new TypeError("A command label must be a single line of at most 200 characters.");
     const command: OutgoingCommand = Object.freeze({ name, origin: options.origin ?? "user_command", ...(label ? { label: label.trim() } : {}) });
@@ -1140,6 +1144,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
   /** Starts a new chat; the session is created with its first message. */
   newChat(): void {
     if (this.#busy) return;
+    this.#opening = undefined; // picked last: a chat still opening is dropped
     this.#leaveBypass();
     this.#session = undefined;
     this.#history = [];
@@ -1153,12 +1158,19 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     this.notify();
   }
 
-  /** Opens a session from this device: its latest turns first. */
+  /**
+   * Opens a session from this device: its latest turns first. The chat picked last wins: an open still running when the
+   * person picks another chat or "new chat" is dropped, and nothing is sent until the open ends.
+   */
   async openSession(sessionId: string): Promise<void> {
     if (this.#busy) return;
+    const run = { id: sessionId };
+    this.#opening = run;
     this.#error = undefined;
+    this.notify();
     try {
       const session = await this.#agent.openSession(sessionId);
+      if (this.#opening !== run || this.#busy) return; // checked again after the wait: a later pick won
       this.#leaveBypass();
       const grouped = groupTurns(session.transcript);
       const from = Math.max(0, grouped.length - this.#initialTurns);
@@ -1173,9 +1185,11 @@ export class AgentChatViewModel extends Observable implements TurnHost {
       this.#markCurrent();
       this.grants.tick();
     } catch (error) {
-      this.#error = failureText(this.strings, error);
+      if (this.#opening === run) this.#error = failureText(this.strings, error);
+    } finally {
+      if (this.#opening === run) this.#opening = undefined;
+      this.notify();
     }
-    this.notify();
   }
 
   /** Shows the next page of older turns. */
@@ -1191,6 +1205,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
   async deleteSession(sessionId: string): Promise<void> {
     if (this.#busy && sessionId === this.#session?.id) return;
     await this.#agent.deleteSession(sessionId);
+    if (sessionId === this.#opening?.id) this.#opening = undefined; // a deleted chat is not opened after all
     this.#sessions = this.#sessions.filter((s) => s.id !== sessionId);
     if (sessionId === this.#session?.id) this.newChat();
     this.notify();
