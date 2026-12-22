@@ -4,6 +4,8 @@
  * they happened, a tool-mode picker, history, and a composer with context chips. It only renders: everything it
  * shows and does is the view model's, and every text is the chat's `strings` (their `lang` and `dir` too).
  */
+import { watchPostEffect } from "vue";
+
 import type { AgentChatViewModel } from "@fadenstack/ui";
 
 import ChatHeader from "./ChatHeader.vue";
@@ -43,6 +45,10 @@ const slots = defineSlots<{
   avatar?(): unknown;
 }>();
 const chat = useViewModel(() => props.chat);
+// Drawn: the earlier-data notices count as told only now, so a reload before this loses none.
+watchPostEffect(() => {
+  if (chat.value.earlierDataNotices.length > 0) chat.value.earlierDataShown();
+});
 </script>
 
 <template>

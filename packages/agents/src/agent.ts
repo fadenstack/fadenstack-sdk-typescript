@@ -132,6 +132,7 @@ export class FadenstackAgent implements AgentSwitch {
   // The id this agent keeps for each server person it resolved (server key, tenant, user), so a refresh keeps the same one.
   readonly #keptIds = new Map<string, string>();
   #earlierAside = false;
+  readonly #earlierPending = new Map<string, string[]>();
   #earlierElsewhere = false;
   #reasoningStore: ReasoningStore | undefined;
   #reasoningChoices: ReasoningChoices = ReasoningChoices.everything;
@@ -488,11 +489,12 @@ export class FadenstackAgent implements AgentSwitch {
       kept = earlier === "keep" ? principal.userId : serverUserId(key, principal.userId);
       const others = earlier === "keep" ? [] : await otherAddressStores(globalThis.indexedDB, { tenantId: principal.tenantId, userId: principal.userId }, key);
       const found = [...(earlier === "aside" ? ["aside"] : []), ...(earlier === "theirs" ? ["elsewhere"] : []), ...others.map((k) => `elsewhere:${k}`)];
-      const told = readTold(userLocalKey(EARLIER_TOLD, { tenantId: principal.tenantId, userId: kept }));
-      const fresh = found.filter((item) => !told.items.includes(item));
+      const toldKey = userLocalKey(EARLIER_TOLD, { tenantId: principal.tenantId, userId: kept });
+      const fresh = found.filter((item) => !readTold(toldKey).items.includes(item));
       if (fresh.includes("aside")) this.#earlierAside = true;
       if (fresh.some((item) => item.startsWith("elsewhere"))) this.#earlierElsewhere = true;
-      if (fresh.length > 0) told.save([...told.items, ...fresh]);
+      // Told when the app shows the notice (`earlierDataShown`), not now: a reload before the panel draws it must not lose it.
+      if (fresh.length > 0) this.#earlierPending.set(toldKey, [...(this.#earlierPending.get(toldKey) ?? []), ...fresh]);
       this.#keptIds.set(resolved, kept);
     }
     return kept === principal.userId ? profile : { ...profile, principal: { ...principal, userId: kept } };
@@ -529,12 +531,26 @@ export class FadenstackAgent implements AgentSwitch {
   }
 
   /**
-   * The person has read the notices: they go for this run. Each earlier store is told once anyway: the next start shows a notice
-   * only for one found since (kept in `localStorage`; where that refuses, it shows again at the next start).
+   * The person has read the notices: they go for this run, and count as shown (`earlierDataShown`).
    */
   acknowledgeEarlierDataSetAside(): void {
+    this.earlierDataShown();
     this.#earlierAside = false;
     this.#earlierElsewhere = false;
+  }
+
+  /**
+   * The app has shown the notices (`earlierDataSetAside`, `earlierDataOtherAddress`): each earlier store they name counts as
+   * told, and the next start shows a notice only for one found since. Until then a new start shows them again, so a reload
+   * before the panel drew them loses none (Compliance, 22 Dec 2026). The SDK's chat panels call it after drawing them; OK
+   * (`acknowledgeEarlierDataSetAside`) does too. Where `localStorage` refuses, they show again at the next start.
+   */
+  earlierDataShown(): void {
+    for (const [key, items] of this.#earlierPending) {
+      const told = readTold(key);
+      told.save([...told.items, ...items]);
+    }
+    this.#earlierPending.clear();
   }
 
   #narrowed(profile: AgentProfile): AgentProfile {

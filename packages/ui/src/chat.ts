@@ -841,6 +841,11 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     return this.strings.earlierDataDismiss;
   }
 
+  /** The panel has drawn the notices: each counts as told (`FadenstackAgent.earlierDataShown`). The SDK's panels call it. */
+  earlierDataShown(): void {
+    this.#agent.earlierDataShown();
+  }
+
   /** OK: the notices go (`FadenstackAgent.acknowledgeEarlierDataSetAside`). */
   dismissEarlierData(): void {
     this.#agent.acknowledgeEarlierDataSetAside();

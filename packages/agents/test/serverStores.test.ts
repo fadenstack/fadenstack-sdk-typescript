@@ -157,6 +157,7 @@ describe("a server's person on this device (051)", () => {
     const theirs = new IndexedDbSessionStore({ name: name("fadenstack-sessions", EARLIER) });
     expect(await theirs.list(AGENT)).toHaveLength(2);
     await theirs.closeAsync();
+    agent.earlierDataShown(); // the panel drew it
 
     const again = await anna(gateway(A));
     await again.start();
@@ -193,6 +194,150 @@ describe("a server's person on this device (051)", () => {
     expect(await databases()).toContain(name("fadenstack-sessions", EARLIER)); // not ticked: it stays
     await onA.deleteMyData({ scope: "allApps", alsoFor: listed.filter((i) => i.server?.includes("other.test")) });
     expect(await databases()).not.toContain(name("fadenstack-sessions", EARLIER));
+  });
+
+  it("a notice is told when the app shows it: one never shown (a reload before the panel drew it) comes again", async () => {
+    await earlier(1, "no record");
+    const first = await anna(gateway(A));
+    await first.start();
+    expect(first.earlierDataSetAside).toBe(true);
+
+    const reloaded = await anna(gateway(A)); // the page reloaded before the panel drew the notice
+    await reloaded.start();
+    expect(reloaded.earlierDataSetAside).toBe(true);
+    reloaded.earlierDataShown();
+
+    const later = await anna(gateway(A));
+    await later.start();
+    expect(later.earlierDataSetAside).toBe(false);
+  });
+
+  it("where localStorage refuses, the agent starts and the notice shows, again at the next start", async () => {
+    const refusing = { get length(): number { throw new Error("denied"); }, key: () => { throw new Error("denied"); },
+      getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); }, removeItem: () => { throw new Error("denied"); } };
+    vi.stubGlobal("localStorage", refusing);
+    await earlier(1, "no record");
+    for (let run = 0; run < 2; run++) {
+      const agent = await anna(gateway(A));
+      await agent.start();
+      expect(agent.profile.principal?.userId).toBe(await kept(A));
+      expect(agent.earlierDataSetAside).toBe(true);
+      agent.earlierDataShown();
+    }
+  });
+
+  describe("what cannot be read sets aside, and opens nothing", () => {
+    it("an app records database the SDK cannot open (a newer version): set aside", async () => {
+      await earlier(2, "no record");
+      await new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open(name("fadenstack-apps", EARLIER), 7);
+        open.onupgradeneeded = () => { open.result.createObjectStore("apps", { keyPath: "app" }).put({ app: APP, agents: [AGENT], server: A }); };
+        open.onsuccess = () => { open.result.close(); resolve(); };
+        open.onerror = () => reject(open.error);
+      });
+
+      const agent = await anna(gateway(A));
+      await agent.start();
+
+      expect(agent.profile.principal?.userId).toBe(await kept(A));
+      expect(agent.earlierDataSetAside).toBe(true);
+      expect(await agent.listSessions()).toEqual([]);
+    });
+
+    it("a browser that cannot list its databases: nothing is found, nothing is opened, a fresh start", async () => {
+      await earlier(2, [A]);
+      const real = indexedDB;
+      vi.stubGlobal("indexedDB", Object.assign(Object.create(Object.getPrototypeOf(real) as object) as IDBFactory, {
+        open: real.open.bind(real), deleteDatabase: real.deleteDatabase.bind(real), cmp: real.cmp.bind(real),
+        databases: () => Promise.reject(new Error("not allowed")),
+      }));
+
+      const agent = await anna(gateway(A));
+      await agent.start();
+
+      expect(agent.profile.principal?.userId).toBe(await kept(A));
+      expect(agent.earlierDataSetAside).toBe(false);
+      expect(agent.earlierDataOtherAddress).toBe(false);
+    });
+
+    it.each([
+      ["rows that are no records", [{ nothing: true }, 42, null]],
+      ["a server that is no web address", [{ app: APP, agents: [AGENT], server: "not an address" }]],
+      ["a server of another scheme", [{ app: APP, agents: [AGENT], server: "ftp://faden.test/" }]],
+      ["a server that is not text", [{ app: APP, agents: [AGENT], server: 42 }]],
+      ["a good record beside a damaged one", [{ app: APP, agents: [AGENT], server: A }, { app: "Other", agents: [AGENT], server: "javascript:alert(1)" }]],
+    ])("app records with %s: set aside", async (_, rows) => {
+      await earlier(2, "no record");
+      await new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open(name("fadenstack-apps", EARLIER), 1);
+        open.onupgradeneeded = () => { const store = open.result.createObjectStore("apps", { keyPath: "app" }); void store; };
+        open.onsuccess = () => {
+          const tx = open.result.transaction(["apps"], "readwrite");
+          for (const [i, row] of (rows as unknown[]).entries()) tx.objectStore("apps").put(row !== null && typeof row === "object" && "app" in row ? row : { app: `damaged-${i}`, damaged: row }, undefined);
+          tx.oncomplete = () => { open.result.close(); resolve(); };
+          tx.onerror = () => reject(tx.error);
+        };
+        open.onerror = () => reject(open.error);
+      });
+
+      const agent = await anna(gateway(A));
+      await agent.start();
+
+      expect(agent.profile.principal?.userId).toBe(await kept(A));
+      expect(agent.earlierDataSetAside).toBe(true);
+      expect(await agent.listSessions()).toEqual([]);
+    });
+  });
+
+  describe("the other-address scan reads only this person's names", () => {
+    const store = async (dbName: string) => new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open(dbName, 1);
+      open.onupgradeneeded = () => { open.result.createObjectStore("x"); };
+      open.onsuccess = () => { open.result.close(); resolve(); };
+      open.onerror = () => reject(open.error);
+    });
+
+    it("another tenant, another user, a user whose id ends the same, a key that is no key: no notice", async () => {
+      const kB = (await serverKey(B))!;
+      for (const n of [
+        `fadenstack-sessions:tenant-2:s.${kB}.user-1`, // another tenant
+        `fadenstack-sessions:tenant-1:s.${kB}.user-2`, // another user
+        `fadenstack-sessions:tenant-1:s.${kB}.xuser-1`, // ends the same
+        `fadenstack-sessions:tenant-1:s.${kB}.s.${kB}.user-1`, // another person whose id holds this one's
+        `fadenstack-sessions:tenant-1:s.${kB.slice(1)}z.user-1`, // no key
+        `fadenstack-sessions:tenant-1:s.${kB.toUpperCase()}.user-1`, // no key: keys are lower case
+        `other-sessions:tenant-1:s.${kB}.user-1`, // not the SDK's
+        `fadenstack-a:b:tenant-1:s.${kB}.user-1`, // a base with a colon
+      ]) await store(n);
+
+      const agent = await anna(gateway(A));
+      await agent.start();
+
+      expect(agent.earlierDataOtherAddress).toBe(false);
+    });
+
+    it("an id a server chose to look like another server's kept id is found only for that exact person", async () => {
+      // Server A names its person "<key of B>.user-1", so that its kept id ends like B's person "user-1": B's stores stay unseen.
+      const kB = (await serverKey(B))!;
+      await store(`fadenstack-sessions:tenant-1:s.${kB}.user-1`);
+
+      const agent = await anna(gateway(A, { id: `${kB}.user-1` }));
+      await agent.start();
+
+      expect(agent.profile.principal?.userId).toBe(await kept(A, `${kB}.user-1`));
+      expect(agent.earlierDataOtherAddress).toBe(false);
+      expect(await agent.listSessions()).toEqual([]);
+    });
+
+    it("an id with characters a name escapes cannot reach another person's names", async () => {
+      const kB = (await serverKey(B))!;
+      await store(`fadenstack-sessions:tenant-1:s.${kB}.user-1`);
+
+      const agent = await anna(gateway(A, { id: "x:tenant-1:s.user-1" }));
+      await agent.start();
+
+      expect(agent.earlierDataOtherAddress).toBe(false);
+    });
   });
 
   it("an earlier id that starts with s. is never kept in place, even when its records name this server", async () => {

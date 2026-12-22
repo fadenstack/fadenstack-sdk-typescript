@@ -17,6 +17,7 @@ const wrappers: VueWrapper[] = [];
 beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
   vi.stubGlobal("IDBKeyRange", IDBKeyRange);
+  localStorage.clear(); // what was told in another test
 });
 afterEach(() => {
   for (const w of wrappers.splice(0)) w.unmount();
@@ -61,5 +62,17 @@ describe("the earlier-data notice in the chat panel (Vue)", () => {
     await flushPromises();
     expect(agent.earlierDataSetAside).toBe(false);
     expect(wrapper.find(".fdn-earlier-data").exists()).toBe(false);
+  });
+
+  it("drawing the notice counts as told: the next start shows none, even without OK", async () => {
+    const earlier = new IndexedDbSessionStore({ name: userStoreName("fadenstack-sessions", { tenantId: "tenant-1", userId: "user-1" }) });
+    await earlier.append("page", "s0", { id: "e0", parentId: null, timestamp: "2026-12-01T10:00:00.000Z", type: "user.message", turnId: null, status: null, data: { text: "hello" } });
+    await earlier.closeAsync();
+
+    const first = await chatPanel();
+    expect(first.agent.earlierDataSetAside).toBe(true);
+    for (const w of wrappers.splice(0)) w.unmount(); // the page goes; the notice was drawn
+    const next = await chatPanel();
+    expect(next.agent.earlierDataSetAside).toBe(false);
   });
 });

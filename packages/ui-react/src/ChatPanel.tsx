@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import { useEffect, type ReactElement, type ReactNode } from "react";
 
 import type { AgentChatViewModel } from "@fadenstack/ui";
 
@@ -51,6 +51,10 @@ export interface ChatPanelProps {
 export function ChatPanel(props: ChatPanelProps): ReactElement {
   const { chat, theme = "system" } = props;
   useViewModel(chat);
+  const earlierShown = chat.earlierDataNotices.length > 0;
+  useEffect(() => { // drawn: the earlier-data notices count as told only now, so a reload before this loses none
+    if (earlierShown) chat.earlierDataShown();
+  }, [chat, earlierShown]);
   return (
     <div className={`fdn-chat${props.className ? ` ${props.className}` : ""}`} data-theme={theme} lang={chat.strings.language}
       dir={chat.strings.direction}>
