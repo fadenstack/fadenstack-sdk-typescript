@@ -48,7 +48,8 @@ export function isAllowedSearxngUrl(url: string | undefined): boolean {
   if (parsed.username || parsed.password) return false;
   if (parsed.protocol === "https:") return true;
   const host = parsed.hostname.replace(/^\[|\]$/g, "");
-  return parsed.protocol === "http:" && (host === "localhost" || host === "::1" || /^127\./.test(host));
+  // An address the URL parser read as IPv4 is written as four decimal numbers, so these are 127.0.0.0/8 and no name.
+  return parsed.protocol === "http:" && (host === "localhost" || host === "::1" || /^127(\.\d{1,3}){3}$/.test(host));
 }
 
 /**

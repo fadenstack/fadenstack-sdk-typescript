@@ -282,6 +282,13 @@ describe("web_search", () => {
     expect(isAllowedSearxngUrl("http://192.168.1.5:8080/")).toBe(false);
     expect(isAllowedSearxngUrl("https://me:pw@searx.example.org/")).toBe(false);
     expect(isAllowedSearxngUrl("http://localhost:8888/")).toBe(true);
+    for (const local of ["http://127.0.0.1:8888/", "http://127.1/", "http://0x7f.0.0.1/", "http://[::1]:8888/"]) {
+      expect(isAllowedSearxngUrl(local), local).toBe(true);
+    }
+    // a name that starts with "127." is not this computer
+    for (const name of ["http://127.evil.example/", "http://127.0.0.1.evil.example/", "http://127.0.0.1.nip.io/", "http://[::ffff:7f00:1]/"]) {
+      expect(isAllowedSearxngUrl(name), name).toBe(false);
+    }
     await expect(store.save({ provider: "searxng", searxngUrl: "http://192.168.1.5:8080/" })).rejects.toThrow(TypeError);
     await store.setBraveKey(undefined);
     expect(await store.hasBraveKey()).toBe(false);
