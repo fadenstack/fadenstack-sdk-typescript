@@ -225,6 +225,7 @@ export {
   type PlainHttpRefusal,
 } from "./endpoints/endpointErrors.js";
 export { ENDPOINT_PASS_THROUGH, endpointRequest, isDeterministic, isUnread, parseWatermarkHeader } from "./endpoints/endpointWire.js";
+export { SERVER_MAX_BODY_BYTES, readBodyText } from "./http/boundedBody.js";
 export { EndpointTransport, checkPlainHttp, parseEndpointError, toEndpointError, ENDPOINT_MAX_BODY_CHARS, type EndpointRequest } from "./endpoints/endpointTransport.js";
 export { DirectChatClient } from "./endpoints/directChatClient.js";
 export { TextWatermark, TextWatermarks, type EndpointWatermarkStatus } from "./endpoints/textWatermarks.js";

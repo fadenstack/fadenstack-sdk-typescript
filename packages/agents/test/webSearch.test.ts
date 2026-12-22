@@ -288,3 +288,16 @@ describe("web_search", () => {
     for (const s of [store, again, other]) s.close();
   });
 });
+
+describe("web_search answer size", () => {
+  it("gives up on a provider answer over 32 MiB and says so", async () => {
+    const store = new MemoryWebSearchStore();
+    await store.save({ provider: "brave" });
+    await store.setBraveKey(BRAVE_KEY);
+    const fetch = (async () => new Response("{}", { headers: { "content-length": String(40 * 1024 * 1024) } })) as typeof globalThis.fetch;
+    const { model, agent: target } = agent(store, fetch);
+    model.answers.push(OpenAiFake.calls(["call-1", "web_search", JSON.stringify({ query: "big" })]), OpenAiFake.text("Done."));
+    await send(target, "auto", "Search.");
+    expect(lastToolResult(model)).toBe("The search provider's answer was larger than the SDK accepts; no results.");
+  });
+});

@@ -3,6 +3,7 @@ import { cleanEndpointText, safeEndpointCode } from "../endpoints/endpointText.j
 import { ClientLog, writeLog, type FadenstackLogger } from "../logging.js";
 import { isRefusal, readNotice, type GovernanceNotice } from "../governance.js";
 import { parseError, toApiError } from "../http/errorReader.js";
+import { readBodyText } from "../http/boundedBody.js";
 import type { FadenstackTransport, RequestSpec } from "../http/transport.js";
 import { RECEIPT_EVENT, RECEIPT_HEADER, readReceiptEvent, readReceiptHeader } from "../provenance/receipts.js";
 import { TOOL_MODE_HEADER, type ToolMode } from "../tools/toolModes.js";
@@ -68,7 +69,7 @@ export class FadenstackChatClient implements ChatStreamer {
     const body = JSON.stringify(requestBody(messages, options, this.#model(options), true));
     const response = await this.#transport.open(() => this.#build(body, options), options.signal);
     if (!response.ok) {
-      const text = await response.text();
+      const text = await readBodyText(response);
       const refused = refusal(response, text);
       if (!refused) throw toApiError(response, text);
       yield { type: "refused", notice: refused };

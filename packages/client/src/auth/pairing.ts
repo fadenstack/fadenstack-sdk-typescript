@@ -1,5 +1,6 @@
 import { FadenstackError, FadenstackPairingPageElsewhereError, FadenstackUnreachableError, hostFetchError, isNetworkFailure } from "../errors.js";
 import { toApiError, retryAfterMs } from "../http/errorReader.js";
+import { BodyTooLargeError, readBodyText } from "../http/boundedBody.js";
 import { redirectError, requireSecureUrl, type FetchLike } from "../http/transport.js";
 import { ClientLog, writeLog, type FadenstackLogger } from "../logging.js";
 import { AgentTokenProvider, MemoryTokenStore, readTokenSet, type SignedInUser, type TokenStore } from "./tokens.js";
@@ -480,9 +481,10 @@ export class AgentPairing {
       throw redirected; // the pairing code is not sent on
     }
     try {
-      return { response, text: await response.text() };
+      return { response, text: await readBodyText(response) };
     } catch (error) {
       if (signal?.aborted) throw signal.reason ?? error;
+      if (error instanceof BodyTooLargeError) throw error;
       if (!isNetworkFailure(error)) throw hostFetchError(error);
       throw new FadenstackUnreachableError(`Fadenstack could not be reached: ${(error as Error).message}`, { cause: error });
     }

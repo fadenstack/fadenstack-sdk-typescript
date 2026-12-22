@@ -3,6 +3,7 @@ import {
   isNetworkFailure,
 } from "../errors.js";
 import { toApiError } from "../http/errorReader.js";
+import { readBodyText } from "../http/boundedBody.js";
 import { redirectError, requireSecureUrl, type FetchLike } from "../http/transport.js";
 import { ClientLog, writeLog, type FadenstackLogger } from "../logging.js";
 
@@ -396,7 +397,7 @@ export class AgentTokenProvider implements TokenProvider {
     }
     const redirected = redirectError(response, new URL(path, this.#apiUrl));
     if (redirected) throw redirected;
-    const text = await response.text();
+    const text = await readBodyText(response);
     if (!response.ok) throw toApiError(response, text);
     return readTokenSet(JSON.parse(text) as Record<string, unknown>, this.#now(), this.agent);
   }
@@ -438,7 +439,7 @@ export async function loginWithPassword(options: PasswordLoginOptions): Promise<
   }
   const redirected = redirectError(response, url);
   if (redirected) throw redirected;
-  const text = await response.text();
+  const text = await readBodyText(response);
   if (!response.ok) {
     if (response.status === 400 && text.includes("LOGIN_BAD_CREDENTIALS")) {
       throw new FadenstackBadCredentialsError();

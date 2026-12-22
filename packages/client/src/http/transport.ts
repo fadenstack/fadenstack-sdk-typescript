@@ -2,6 +2,7 @@ import type { TokenProvider } from "../auth/tokens.js";
 import { FadenstackApiError, FadenstackError, FadenstackHttpsRequiredError, FadenstackUnreachableError, hostFetchError, isNetworkFailure } from "../errors.js";
 import { ClientLog, writeLog, type FadenstackLogger } from "../logging.js";
 import { toApiError } from "./errorReader.js";
+import { readBodyText } from "./boundedBody.js";
 import { routeTemplate } from "./routeTemplate.js";
 
 /** A `fetch` -- the global one, a test's, or one with the host's own settings. */
@@ -119,7 +120,7 @@ export class FadenstackTransport {
   async request(build: () => RequestSpec, signal?: AbortSignal): Promise<{ response: Response; text: string }> {
     return this.#withTimeout(signal, async (linked) => {
       const response = await this.#send(build, linked);
-      return { response, text: await response.text() };
+      return { response, text: await readBodyText(response) };
     }, true);
   }
 

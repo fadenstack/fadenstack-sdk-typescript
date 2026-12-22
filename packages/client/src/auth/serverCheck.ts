@@ -1,4 +1,5 @@
 import { FadenstackApiError, FadenstackUnreachableError, hostFetchError, isNetworkFailure } from "../errors.js";
+import { BodyTooLargeError, readBodyText } from "../http/boundedBody.js";
 import { redirectError, requireSecureUrl, type FetchLike } from "../http/transport.js";
 
 /** How long the server may take (sdk/51 I15 §2). .NET: `ServerCheck.Timeout`. */
@@ -43,9 +44,10 @@ export async function checkServer(options: ServerCheckOptions): Promise<void> {
       response = await fetchImpl(url, {
         method: "GET", credentials: "omit", redirect: "manual", signal: limit.signal, headers: { accept: "application/json" },
       });
-      text = await response.text();
+      text = await readBodyText(response);
     } catch (error) {
       if (caller?.aborted) throw caller.reason ?? error;
+      if (error instanceof BodyTooLargeError) throw error;
       if (timedOut) {
         throw new FadenstackUnreachableError(`The server did not answer within ${SERVER_CHECK_TIMEOUT_MS / 1000} s.`, { cause: error });
       }

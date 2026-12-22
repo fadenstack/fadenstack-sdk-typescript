@@ -1,4 +1,4 @@
-import { writeLog, type FadenstackLogger } from "@fadenstack/client";
+import { FadenstackError, readBodyText, writeLog, type FadenstackLogger } from "@fadenstack/client";
 
 import type { AgentBuilder } from "./builder.js";
 import { AgentLog } from "./log.js";
@@ -406,7 +406,7 @@ export class WebSearchModule implements FadenstackModule, ChangingToolSource {
         writeLog(logger, AgentLog.webSearchFailed, { Provider: provider, Kind: `status_${response.status}` });
         return `The search provider answered ${response.status}; no results.`;
       }
-      const body = (await response.json()) as unknown;
+      const body = JSON.parse(await readBodyText(response)) as unknown;
       const found = (provider === "brave" ? braveResults(body) : searxngResults(body)).slice(0, count);
       writeLog(logger, AgentLog.webSearchRan, { Provider: provider, Count: found.length, DurationMs: Date.now() - started });
       return fence(found);
@@ -419,6 +419,10 @@ export class WebSearchModule implements FadenstackModule, ChangingToolSource {
       if (error instanceof SyntaxError) {
         writeLog(logger, AgentLog.webSearchFailed, { Provider: provider, Kind: "unreadable" });
         return "The search provider's answer could not be read; no results.";
+      }
+      if (error instanceof FadenstackError) {
+        writeLog(logger, AgentLog.webSearchFailed, { Provider: provider, Kind: "too_large" });
+        return "The search provider's answer was larger than the SDK accepts; no results.";
       }
       writeLog(logger, AgentLog.webSearchFailed, { Provider: provider, Kind: "unreachable" });
       return "The search provider could not be reached; no results.";
