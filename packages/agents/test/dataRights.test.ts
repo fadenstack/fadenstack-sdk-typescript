@@ -7,6 +7,7 @@ import {
   FadenstackAgent,
   MemoryApprovalStore,
   MemorySessionStore,
+  defineTool,
   newId,
   withinServerRetention,
   type SecretProtector,
@@ -404,6 +405,83 @@ describe("my data on this device", () => {
       await expect(anna.deleteMyData()).rejects.toThrow("the host's store is locked");
 
       expect(await names()).toEqual([]);
+      await anna.dispose();
+    });
+
+    it("goes on past a database another tab keeps open, and says what stayed until that tab closes it (0.3.4)", async () => {
+      const gateway = gatewayFor();
+      const anna = await agentFor(gateway, "anna@example.com");
+      await chat(anna);
+      // another tab of an older app: it holds the sessions database open and does not let go when asked
+      const other = await new Promise<IDBDatabase>((resolve, reject) => {
+        const open = indexedDB.open("fadenstack-sessions:tenant-1:user-1");
+        open.onsuccess = () => resolve(open.result);
+        open.onerror = () => reject(open.error);
+      });
+      other.onversionchange = null;
+
+      const result = await anna.deleteMyData();
+
+      expect(result.left).toEqual({ databases: 1, identities: 0 });
+      expect(result.storesCleared).toBe(4); // the other four went
+      expect(await names()).toEqual(["fadenstack-sessions:tenant-1:user-1"]);
+      // the deletion waited, and finishes once the other tab lets go
+      other.close();
+      await vi.waitFor(async () => expect(await names()).toEqual([]));
+      await anna.dispose();
+    });
+
+    it("stops a running answer and waits for it, so it writes nothing into the stores after they went (0.3.4)", async () => {
+      const gateway = gatewayFor();
+      let asked!: () => void;
+      const waiting = new Promise<void>((resolve) => { asked = resolve; });
+      // the person has not answered yet; the removal's stop answers no
+      const anna = await agentFor(gateway, "anna@example.com", (b) => b.useApprovals(() => { asked(); return new Promise<ApprovalDecision>(() => {}); }));
+      const session = await anna.startSession("ask");
+      const sending = session.send(SECRET).catch((error: unknown) => error);
+      await waiting;
+
+      const result = await anna.deleteMyData();
+      await sending;
+
+      expect(result.left).toBeUndefined();
+      expect(session.isRunning).toBe(false);
+      expect(await anna.listSessions()).toEqual([]);
+      await anna.dispose();
+    });
+
+    it("keeps what a turn writes after the wait out of the stores: it stays in the chat object (0.3.4)", async () => {
+      const gateway = gatewayFor();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      let started!: () => void;
+      const running = new Promise<void>((resolve) => { started = resolve; });
+      // a tool that does not stop when asked
+      const slowWrite = defineTool<{ page: number; text: string }>({
+        name: "write_page",
+        toolClass: "write",
+        parameters: { type: "object", properties: { page: { type: "integer" }, text: { type: "string" } }, required: ["page", "text"] },
+        run: async () => {
+          started();
+          await gate;
+          return { written: 8 };
+        },
+      });
+      const { client, tokens } = FadenstackClient.forAgent({ serverUrl: gateway.serverUrl, agent: "docs", fetch: gateway.fetch });
+      await tokens.signIn(await loginWithPassword({ apiUrl: gateway.serverUrl, email: "anna@example.com", password: "secret", fetch: gateway.fetch }));
+      const anna = FadenstackAgent.createBuilder().useClient(client).addTools(slowWrite)
+        .useApprovals(() => Promise.resolve(ApprovalDecision.approve())).build();
+      anna.removalWaitMs = 20;
+      const session = await anna.startSession("ask");
+      const sending = session.send(SECRET).catch((error: unknown) => error);
+      await running;
+
+      await anna.deleteMyData();
+      release();
+      await sending;
+
+      expect(await anna.listSessions()).toEqual([]);
+      expect(session.transcript.length).toBeGreaterThan(2); // the chat still shows what happened
       await anna.dispose();
     });
 

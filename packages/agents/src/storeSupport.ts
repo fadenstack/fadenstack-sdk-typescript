@@ -86,6 +86,30 @@ export function transact(db: IDBDatabase, stores: string[], mode: IDBTransaction
   });
 }
 
+/** What a removal could not take now (`DataDeletion.left`): it goes on with the rest and counts these. */
+export class RemovalLeft {
+  /** Databases another tab or window keeps open, or the browser did not delete. */
+  databases = 0;
+  /** Ticked identities whose removal failed part way. */
+  identities = 0;
+
+  get any(): boolean {
+    return this.databases > 0 || this.identities > 0;
+  }
+}
+
+/**
+ * Deletes a database for "Remove my data"; resolves with whether it existed. When another tab or window keeps it open, or the browser
+ * fails, `left` counts it and the removal goes on with the rest. A blocked deletion stays queued: it finishes once that tab closes the
+ * database, and until then the data is there.
+ */
+export function removeDatabase(factory: IDBFactory, name: string, left: RemovalLeft): Promise<boolean> {
+  return deleteDatabase(factory, name).catch(() => {
+    left.databases++;
+    return false;
+  });
+}
+
 /** Deletes a database; resolves with whether it existed. Reject when another open connection (another tab) keeps it. */
 export function deleteDatabase(factory: IDBFactory, name: string): Promise<boolean> {
   return new Promise<boolean>((resolve, reject) => {

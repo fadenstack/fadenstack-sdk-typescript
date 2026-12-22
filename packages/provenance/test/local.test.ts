@@ -1,6 +1,6 @@
 import { X509Certificate, createHash } from "node:crypto";
 import { IDBFactory } from "fake-indexeddb";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { EndpointDialect, StaticTokenProvider, textSha256, type PlacementReport, type RecordRequest } from "@fadenstack/client";
 import {
@@ -706,6 +706,29 @@ describe("which backend", () => {
     expect(run.editor.html).toContain(placed.recordId!);
     // Nothing but the endpoint was contacted.
     expect(run.fake.requests.every((r) => r.url.pathname.endsWith("/chat/completions"))).toBe(true);
+  });
+
+  it("after Remove my data the next record is signed with the device's new key, never the removed one (0.3.4)", async () => {
+    const factory = new IDBFactory();
+    vi.stubGlobal("indexedDB", factory);
+    try {
+      const run = await standaloneRun({ local: { indexedDB: factory } });
+      const name = "fadenstack-provenance:standalone:standalone";
+      const kid = (signed: { signature: string }) => (JSON.parse(Buffer.from(signed.signature.split(".")[0]!, "base64url").toString()) as { kid: string }).kid;
+      const before = (await new LocalProvenanceBackend({ indexedDB: factory }).keptRecords()).map((r) => kid(r.signed));
+      expect(before).toHaveLength(1);
+
+      await run.agent.deleteMyData({ scope: "allApps" });
+      run.fake.answers.push(OpenAiFake.calls(["call-2", "fill_field", JSON.stringify({ text: `<p>${LONG}</p>` })]), OpenAiFake.text("Done."));
+      await run.session.send("Tell the customer again.");
+
+      const after = (await new LocalProvenanceBackend({ indexedDB: factory }).keptRecords()).map((r) => kid(r.signed));
+      const key = await DeviceSigner.forInstallation({ name, indexedDB: factory });
+      expect(after).toEqual([key.keyId]);
+      expect(after[0]).not.toBe(before[0]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("the record names the app the agent runs in as its system", async () => {

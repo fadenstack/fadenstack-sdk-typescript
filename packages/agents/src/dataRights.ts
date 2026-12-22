@@ -4,7 +4,7 @@ import { IndexedDbAuditLog, MemoryAuditLog, type AuditLog, type AuditVerificatio
 import { IndexedDbSessionStore } from "./indexedDbSessionStore.js";
 import { browserSecretProtector, type IndexedDbKeyStore, type SecretProtector } from "./secretProtection.js";
 import { MemorySessionStore, type SessionRetention, type SessionStore } from "./sessionStore.js";
-import { deleteDatabase, listsAgents, type StoreProblemHandler } from "./storeSupport.js";
+import { listsAgents, removeDatabase, RemovalLeft, type StoreProblemHandler } from "./storeSupport.js";
 import type { TranscriptEntry } from "./transcript.js";
 import { readPersonalDatabases, type PersonalDatabases } from "./personalData.js";
 import type { DataScope, MyDataApp, MyDataPlan } from "./myData.js";
@@ -39,8 +39,28 @@ export interface DataDeletion {
   sharedDataKept: boolean;
   /** This app's agents whose data stayed because another app uses the same agent. */
   agentsKept: string[];
-  /** How many other identities' data the removal took as well: the ones the person ticked (`alsoFor`; `MyDataIdentity`); absent counts as none. 0.3.1. .NET: `OtherIdentitiesRemoved`. */
+  /**
+   * How many other identities' data the removal took as well: the ones the person ticked (`alsoFor`; `MyDataIdentity`), less those whose
+   * removal failed (`left`); absent counts as none. 0.3.1. .NET: `OtherIdentitiesRemoved`.
+   */
   otherIdentitiesRemoved?: number;
+  /**
+   * What stayed, when part of the removal failed (0.3.4); absent when everything went. The removal goes on past each failure, so
+   * only these stayed. A host tells the person that part of their data is still on the device: closing the app's other tabs and
+   * windows and removing again takes the rest. .NET: `Left`.
+   */
+  left?: DataLeft;
+}
+
+/** What "Remove my data" could not take (`DataDeletion.left`). .NET: `DataLeft`. */
+export interface DataLeft {
+  /**
+   * IndexedDB databases that did not go: another tab or window keeps them open, or the browser failed. A blocked deletion stays
+   * queued and finishes when that tab closes the database; until then the data is there.
+   */
+  databases: number;
+  /** Ticked identities (`alsoFor`) whose removal failed part way; `otherIdentitiesRemoved` does not count them. */
+  identities: number;
 }
 
 /**
@@ -164,14 +184,14 @@ export function hostDataKept(host: HostData | undefined, kept: readonly StorePri
 export async function deleteHostIdentityData(
   host: HostData | undefined, identities: readonly { principal: StorePrincipal; inUse: boolean }[],
   factory: IDBFactory | undefined = globalThis.indexedDB, storage: Storage | undefined = pageLocalStorage(),
-  kept: HostDataKept = NOTHING_KEPT,
+  kept: HostDataKept = NOTHING_KEPT, left: RemovalLeft = new RemovalLeft(),
 ): Promise<number> {
   if (!host?.perIdentity) return 0;
   let removed = 0;
   for (const { principal, inUse } of identities) {
     const lists = hostListsOf(host, principal, inUse, true);
     if (!lists) continue;
-    if (factory) for (const name of (lists.indexedDb ?? []).filter(hostsOwn)) if (!kept.indexedDb.has(name) && await deleteDatabase(factory, name)) removed++;
+    if (factory) for (const name of (lists.indexedDb ?? []).filter(hostsOwn)) if (!kept.indexedDb.has(name) && await removeDatabase(factory, name, left)) removed++;
     if (storage) removed += removeLocalStorage(storage, (lists.localStoragePrefixes ?? []).filter(hostsOwn), kept.localStoragePrefixes);
   }
   return removed;
@@ -207,12 +227,12 @@ function removeLocalStorage(storage: Storage, prefixes: readonly string[], kept:
 export async function deleteHostData(
   host: HostData | undefined, scope: DataScope, signal?: AbortSignal,
   factory: IDBFactory | undefined = globalThis.indexedDB, storage: Storage | undefined = pageLocalStorage(),
-  otherIdentities: readonly MyDataIdentity[] = [], kept: HostDataKept = NOTHING_KEPT,
+  otherIdentities: readonly MyDataIdentity[] = [], kept: HostDataKept = NOTHING_KEPT, left: RemovalLeft = new RemovalLeft(),
 ): Promise<number> {
   if (!host) return 0;
   let removed = 0;
   // only the host's own names: an empty prefix would take every key of the page, and an SDK name every identity's data
-  if (factory) for (const name of (host.indexedDb ?? []).filter(hostsOwn)) if (!kept.indexedDb.has(name) && await deleteDatabase(factory, name)) removed++;
+  if (factory) for (const name of (host.indexedDb ?? []).filter(hostsOwn)) if (!kept.indexedDb.has(name) && await removeDatabase(factory, name, left)) removed++;
   if (storage) removed += removeLocalStorage(storage, (host.localStoragePrefixes ?? []).filter(hostsOwn), kept.localStoragePrefixes);
   if (host.remove) removed += await host.remove(scope, signal, { scope, otherIdentities: [...otherIdentities] });
   return removed;
@@ -406,11 +426,14 @@ export function userDatabaseNames(principal: StorePrincipal | undefined): { sess
  * Deletes the user's databases (their key with them, so no copy can ever be read again, and their preferences, as .NET's
  * `DeleteMyDataAsync` removes the user's whole folder); returns how many existed. Close them first: an open one blocks.
  */
-export async function deleteUserDatabases(principal: StorePrincipal | undefined, factory: IDBFactory | undefined = globalThis.indexedDB): Promise<number> {
+export async function deleteUserDatabases(
+  principal: StorePrincipal | undefined, factory: IDBFactory | undefined = globalThis.indexedDB, left: RemovalLeft = new RemovalLeft(),
+): Promise<number> {
   if (!factory) return 0;
   const names = userDatabaseNames(principal);
   let removed = 0;
-  for (const name of [names.sessions, names.approvals, names.keys, names.preferences, names.provenance, names.skills, names.skillSwitches, names.mcp, names.webSearch, names.apps, names.audit, names.log]) if (await deleteDatabase(factory, name)) removed++;
+  // Each one is tried: a database another tab keeps open is counted in `left`, and the others still go.
+  for (const name of [names.sessions, names.approvals, names.keys, names.preferences, names.provenance, names.skills, names.skillSwitches, names.mcp, names.webSearch, names.apps, names.audit, names.log]) if (await removeDatabase(factory, name, left)) removed++;
   return removed;
 }
 

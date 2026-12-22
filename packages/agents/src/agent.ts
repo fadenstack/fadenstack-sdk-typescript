@@ -31,7 +31,7 @@ import {
   IndexedDbAppRecords, MemoryAppRecords, appNameOf, cleanDisplayNames, cleanServerUrl, listMyDataApps, planMyData,
   type AppDisplayNames, type AppRecords, type DataScope, type MyDataApp, type MyDataOptions, type MyDataPlan,
 } from "./myData.js";
-import { deleteDatabase, deletesAgents, listsAgents } from "./storeSupport.js";
+import { deletesAgents, listsAgents, removeDatabase, RemovalLeft } from "./storeSupport.js";
 import { DEFAULT_RETENTION, withinServerRetention, type PrunesSessions, type SessionRetention, type SessionStore } from "./sessionStore.js";
 import {
   IndexedDbChatRetentionStore, MemoryChatRetentionStore, chatRetentionChoice, chatRetentionFromApp, chatRetentionState, retentionLimits,
@@ -250,6 +250,40 @@ export class FadenstackAgent implements AgentSwitch {
 
   /** @internal How long a read of the server's grants may take when someone presses Stop, in milliseconds: the stop does not wait for a slow server; tests shorten it. */
   stopServerWaitMs = 10_000;
+
+  /** @internal How long "Remove my data" waits for running answers to end, in milliseconds; tests shorten it. */
+  removalWaitMs = 10_000;
+
+  #removals = 0;
+
+  /** @internal How many times "Remove my data" began on this agent: a turn begun before the last one writes nothing to the stores. */
+  get removals(): number {
+    return this.#removals;
+  }
+
+  /**
+   * The start of "Remove my data": every running answer stops as with Stop, and the removal waits for them to end (at most
+   * `removalWaitMs`), so none writes into a store after it went. What a turn still writes after that stays in the chat object only.
+   */
+  async #stopForRemoval(): Promise<void> {
+    this.#removals++;
+    const running = this.#openChats().map((chat) => chat.stopForRemoval());
+    if (running.length === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([Promise.all(running), new Promise((resolve) => { timer = setTimeout(resolve, this.removalWaitMs); })]);
+    clearTimeout(timer);
+  }
+
+  /** What modules forget after a removal (`AgentBuilder.addMyDataRemoval`), such as a key kept in memory; one that throws stops none. */
+  async #forgetAfterRemoval(scope: DataScope): Promise<void> {
+    for (const forget of this.settings.myDataRemovals ?? []) {
+      try {
+        await forget(scope);
+      } catch {
+        // the module's own; the person's data is gone either way
+      }
+    }
+  }
 
   /**
    * Stops everything this agent does for the person, at once (the emergency stop; release plan 8.11). Every running turn in every open
@@ -1334,30 +1368,44 @@ export class FadenstackAgent implements AgentSwitch {
     const kept = hostDataKept(this.settings.hostData, await this.#identitiesKept(others));
     const hostSessionStoreLeft = this.settings.sessions !== undefined;
     const hostApprovalStoreLeft = this.settings.approvalStore !== undefined;
+    // Running answers end first, so none writes into a store after it went (0.3.4). .NET: the same.
+    await this.#stopForRemoval();
+    // What could not go now (a database another tab keeps open, a ticked identity whose removal failed): counted, and the rest goes.
+    const left = new RemovalLeft();
     // The host's own data (`useHostData`) goes after the SDK's, whichever the scope, so a host's removal that fails never keeps the
     // SDK's data; it is counted with the SDK's own. .NET: the same order.
     const result = async (storesCleared: number, extra: Pick<DataDeletion, "scope" | "otherApps" | "agentsKept">): Promise<DataDeletion> => {
       // The ticked identities' data goes after the person's own and before the host's, which is told which went. .NET: the same order.
+      // One that fails stops none of the others (0.3.4).
       let ofOthers = 0;
-      for (const entry of others) ofOthers += await removeIdentity(this.#identityContext(), scope, entry);
+      for (const entry of others) {
+        try {
+          ofOthers += await removeIdentity(this.#identityContext(), scope, entry, left);
+        } catch {
+          left.identities++;
+        }
+      }
       // What the host keeps per identity (rc.4), for the identity in use and each ticked one, before the host's own removal.
       const current = this.#identityContext().current;
       ofOthers += await deleteHostIdentityData(this.settings.hostData,
         [...(current ? [{ principal: current, inUse: true }] : []), ...others.map((e) => ({ principal: e.principal, inUse: false }))],
-        undefined, undefined, kept);
+        undefined, undefined, kept, left);
+      const host = await deleteHostData(this.settings.hostData, scope, signal, undefined, undefined, others.map((e) => e.identity), kept, left);
+      await this.#forgetAfterRemoval(scope);
       return {
-        storesCleared: storesCleared + ofOthers + await deleteHostData(this.settings.hostData, scope, signal, undefined, undefined, others.map((e) => e.identity), kept),
+        storesCleared: storesCleared + ofOthers + host,
         hostSessionStoreLeft, hostApprovalStoreLeft, hostStoresLeft: hostSessionStoreLeft || hostApprovalStoreLeft,
         scope: extra.scope, otherApps: extra.otherApps, sharedDataKept: extra.otherApps.length > 0, agentsKept: extra.agentsKept,
-        otherIdentitiesRemoved: others.length,
+        otherIdentitiesRemoved: others.length - left.identities,
+        ...(left.any ? { left: { databases: left.databases, identities: left.identities } } : {}),
       };
     };
-    if (scope === "allApps") return result(await this.#deleteEverything(principal, true), { scope, otherApps: [], agentsKept: [] });
+    if (scope === "allApps") return result(await this.#deleteEverything(principal, left, true), { scope, otherApps: [], agentsKept: [] });
     if (!principal) {
-      return result(await this.#deleteOwn(this.#noUserPlan()) + await this.#deleteLog(undefined), { scope, otherApps: [], agentsKept: [] });
+      return result(await this.#deleteOwn(this.#noUserPlan()) + await this.#deleteLog(undefined, left), { scope, otherApps: [], agentsKept: [] });
     }
     const plan = await this.#myDataPlan();
-    const cleared = plan.sharedGoes ? await this.#deleteEverything(principal) : await this.#deleteOwn(plan, true) + await this.#deleteLog(principal);
+    const cleared = plan.sharedGoes ? await this.#deleteEverything(principal, left) : await this.#deleteOwn(plan, true) + await this.#deleteLog(principal, left);
     return result(cleared, { scope, otherApps: plan.otherApps.map((a) => a.name), agentsKept: plan.keptAgents });
   }
 
@@ -1365,13 +1413,13 @@ export class FadenstackAgent implements AgentSwitch {
    * The person's browser log (`useBrowserLog`), with every removal, this app's too: it records what this person's agents did and holds
    * nothing anyone needs back. Its connection is closed first (an open database blocks its deletion); the next entry opens a new one.
    */
-  async #deleteLog(principal: AgentPrincipal | undefined): Promise<number> {
+  async #deleteLog(principal: AgentPrincipal | undefined, left: RemovalLeft): Promise<number> {
     await this.settings.browserLog?.release();
-    return globalThis.indexedDB && await deleteDatabase(globalThis.indexedDB, userDatabaseNames(principal).log) ? 1 : 0;
+    return globalThis.indexedDB && await removeDatabase(globalThis.indexedDB, userDatabaseNames(principal).log, left) ? 1 : 0;
   }
 
   /** The whole of the person's data: their databases (their key with them) and their `localStorage` keys. */
-  async #deleteEverything(principal: AgentPrincipal | undefined, unattributed = false): Promise<number> {
+  async #deleteEverything(principal: AgentPrincipal | undefined, left: RemovalLeft, unattributed = false): Promise<number> {
     // The SDK's own preferences store goes too (a host's own reasoning store stays the host's): closed first, an open
     // database blocks its deletion.
     if (!this.settings.reasoningStore) (this.#reasoningStore as { close?: () => void } | undefined)?.close?.();
@@ -1382,10 +1430,10 @@ export class FadenstackAgent implements AgentSwitch {
     await (this.#appRecords as { closeAsync?: () => Promise<void> } | undefined)?.closeAsync?.();
     let storesCleared = 0;
     try {
-      storesCleared = await deleteUserDatabases(principal);
+      storesCleared = await deleteUserDatabases(principal, globalThis.indexedDB, left);
       storesCleared += deleteUserLocalStorage(principal); // the panel's language and notice, the saved prompts
       // All of the person's data on the device: the log kept before anybody signed in has no person; it is the device's, and goes too.
-      if (unattributed && principal && globalThis.indexedDB && await deleteDatabase(globalThis.indexedDB, userDatabaseNames(undefined).log)) storesCleared++;
+      if (unattributed && principal && globalThis.indexedDB && await removeDatabase(globalThis.indexedDB, userDatabaseNames(undefined).log, left)) storesCleared++;
     } finally {
       this.#storesFor = undefined; // new, empty stores (and a new key) at the next use
       this.#settleStores(principal);

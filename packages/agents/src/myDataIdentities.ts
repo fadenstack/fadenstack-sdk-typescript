@@ -8,7 +8,7 @@ import {
 import { IndexedDbApprovalStore } from "./approvalStore.js";
 import { IndexedDbReasoningStore } from "./reasoning.js";
 import { IndexedDbSessionStore } from "./indexedDbSessionStore.js";
-import { deleteDatabase } from "./storeSupport.js";
+import { removeDatabase, RemovalLeft } from "./storeSupport.js";
 import { STANDALONE_PRINCIPAL, userStoreName, type StorePrincipal } from "./userData.js";
 import { trimEndChars } from "./trimChars.js";
 
@@ -269,15 +269,15 @@ export async function confirmIdentities(context: IdentityContext, scope: DataSco
  * Removes a confirmed identity's data in `scope`, as for the identity in use: `allApps`, its databases (its key with them) and its
  * `localStorage` keys; `thisApp`, this app's part (its agents' chats, "Allow always" and thinking levels, its record and its log), and
  * everything when no other app uses its data. The stores are made for that identity without a protector: nothing is decrypted, and no
- * key is created for it. Returns how many things went.
+ * key is created for it. Returns how many things went. A database another tab keeps open is counted in `left`, and the rest still goes.
  */
-export async function removeIdentity(context: IdentityContext, scope: DataScope, entry: IdentityEntry): Promise<number> {
+export async function removeIdentity(context: IdentityContext, scope: DataScope, entry: IdentityEntry, left: RemovalLeft = new RemovalLeft()): Promise<number> {
   const factory = context.factory;
   if (!factory) return 0;
   const { principal, plan } = entry;
   if (keyOf(principal) === (context.current ? keyOf(context.current) : "")) return 0; // never the identity in use
   if (scope === "allApps" || plan.sharedGoes) {
-    return await deleteUserDatabases(principal, factory) + deleteUserLocalStorage(principal, context.storage);
+    return await deleteUserDatabases(principal, factory, left) + deleteUserLocalStorage(principal, context.storage);
   }
   const names = userDatabaseNames(principal);
   const base = userDatabaseNames(undefined);
@@ -324,6 +324,6 @@ export async function removeIdentity(context: IdentityContext, scope: DataScope,
       await records.closeAsync();
     }
   }
-  if (entry.bases.has(base.log) && await deleteDatabase(factory, names.log)) removed++;
+  if (entry.bases.has(base.log) && await removeDatabase(factory, names.log, left)) removed++;
   return removed;
 }

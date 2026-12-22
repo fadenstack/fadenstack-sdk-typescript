@@ -150,7 +150,9 @@ export function provenanceModule(options: ProvenanceOptions = {}): FadenstackMod
         .addChatStage(StageOrder.provenance, (inner) => receiptStage(inner, state.receipts))
         .addToolStage(StageOrder.provenance, checkingStage())
         .addToolService(Provenance, (call) => new CallProvenance(state, call))
-        .useAnswerCopyMarker((host) => new CopyMarker(state, host));
+        .useAnswerCopyMarker((host) => new CopyMarker(state, host))
+        // "Remove my data" deleted the device's signing key with the person's data: the copy kept in memory goes too.
+        .addMyDataRemoval(() => state.forget());
     },
   };
 }
@@ -186,6 +188,15 @@ class ModuleState {
       tokenizer: options.tokenizer,
       development: options.development ?? false,
     };
+  }
+
+  /**
+   * After "Remove my data": the device backend the module made is dropped with its signer and the key it holds, so nothing is signed
+   * with a removed key. The next record reads the device's key again, or makes a new one where the removal took it. A host's own
+   * backend (`options.backend`) stays the host's.
+   */
+  forget(): void {
+    if (!this.options.backend) this.#backend = undefined;
   }
 
   backend(call: ToolServiceCall): ProvenanceBackend {

@@ -34,7 +34,7 @@ import {
 import type { ApprovalStore } from "./approvalStore.js";
 import type { AuditLog } from "./audit.js";
 import type { HostData } from "./dataRights.js";
-import type { AppDisplayNames } from "./myData.js";
+import type { AppDisplayNames, DataScope } from "./myData.js";
 import type { SecretProtector } from "./secretProtection.js";
 import { BrowserLog, teeLoggers, type BrowserLogOptions } from "./browserLog.js";
 import type { StoreProblemHandler } from "./storeSupport.js";
@@ -75,6 +75,8 @@ export interface AgentSettings {
   readonly toolServices: ReadonlyMap<ToolServiceKey<unknown>, ToolServiceFactory<unknown>>;
   /** Who marks what the person copies out of a chat (`useAnswerCopyMarker`). */
   readonly copyMarker?: (host: AnswerCopyHost) => AnswerCopyMarker;
+  /** What modules forget when "Remove my data" ran (`addMyDataRemoval`), in the order they were added. */
+  readonly myDataRemovals?: readonly ((scope: DataScope) => void | Promise<void>)[];
   readonly modules: readonly string[];
   readonly approvals: ApprovalHandler;
   /** The host's own session store; undefined: the SDK keeps them in the signed-in user's own database (`FadenstackAgent.sessionStore`). */
@@ -154,6 +156,7 @@ export class AgentBuilder {
   #contentLoggingSchedule: ContentLoggingSchedule | undefined;
   readonly #toolServices = new Map<ToolServiceKey<unknown>, ToolServiceFactory<unknown>>();
   #copyMarker: ((host: AnswerCopyHost) => AnswerCopyMarker) | undefined;
+  readonly #myDataRemovals: ((scope: DataScope) => void | Promise<void>)[] = [];
   readonly #modules: string[] = [];
   #client: FadenstackClient | undefined;
   #options: FadenstackClientOptions | undefined;
@@ -521,6 +524,16 @@ export class AgentBuilder {
     return this;
   }
 
+  /**
+   * What a module forgets after "Remove my data" (`deleteMyData`) removed the person's data, such as a key it keeps in memory:
+   * `forget` runs once the stores are gone, for both scopes. One that throws stops nothing; the others still run.
+   * `@fadenstack/provenance` adds one for its device signer. .NET: `AddMyDataRemoval`.
+   */
+  addMyDataRemoval(forget: (scope: DataScope) => void | Promise<void>): this {
+    this.#myDataRemovals.push(forget);
+    return this;
+  }
+
   use(module: FadenstackModule): this {
     if (module.name) this.#modules.push(module.name);
     module.configure(this);
@@ -624,6 +637,7 @@ export class AgentBuilder {
       ...(this.#contentLoggingSchedule ? { contentLoggingSchedule: this.#contentLoggingSchedule } : {}),
       toolServices: new Map(this.#toolServices),
       ...(this.#copyMarker ? { copyMarker: this.#copyMarker } : {}),
+      ...(this.#myDataRemovals.length > 0 ? { myDataRemovals: [...this.#myDataRemovals] } : {}),
       modules: [...this.#modules],
       approvals: this.#approvals,
       ...(this.#sessions ? { sessions: this.#sessions } : {}),

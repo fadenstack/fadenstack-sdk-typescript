@@ -104,6 +104,8 @@ const str = (data: unknown, key: string): string | undefined => {
 interface SessionAccess {
   append(type: string, turnId: string | null, data: Data, status?: string | null): Promise<void>;
   readonly approved: Set<string>;
+  /** Whether the turn may still write to the person's stores: no "Remove my data" began since it started. */
+  current(): boolean;
 }
 
 /**
@@ -269,6 +271,8 @@ export class ChatSession {
   #trimmed = { dropped: 0, cut: 0, stubbed: 0, retried: false };
   #fixedPartsWarned = false;
   #running = false;
+  // The running turn's work, settled or failed, while one runs (what "Remove my data" waits for).
+  #run: Promise<unknown> | undefined;
   // The running turn's stop (the controller of its stream), while one runs.
   #stopper: AbortController | undefined;
   #stopRequested = false;
@@ -627,14 +631,12 @@ export class ChatSession {
     if (options.signal?.aborted) onAbort();
     options.signal?.addEventListener("abort", onAbort, { once: true });
     const queue = new EventQueue<AgentEvent>();
-    const access: SessionAccess = {
-      append: (type, turnId, data, status) => this.#append(type, turnId, data, status),
-      approved: this.#approvedForSession,
-    };
+    const access = this.#turnAccess();
     const turn = new Turn(this, newId(), (e) => queue.push(e), access);
     const run = turn.runCommand(name, copied, origin, stop.signal, label?.trim())
       .then(() => queue.end(), (error: unknown) => queue.end(error ?? new Error("The command failed.")))
       .finally(() => this.agent.reporter.flush());
+    this.#run = run.catch(() => undefined);
     let finished = false;
     try {
       for await (const event of queue) yield event;
@@ -644,6 +646,7 @@ export class ChatSession {
       await run;
       options.signal?.removeEventListener("abort", onAbort);
       this.#stopper = undefined;
+      this.#run = undefined;
       this.#running = false;
     }
   }
@@ -663,10 +666,7 @@ export class ChatSession {
     if (options.signal?.aborted) onAbort();
     options.signal?.addEventListener("abort", onAbort, { once: true });
     const queue = new EventQueue<AgentEvent>();
-    const access: SessionAccess = {
-      append: (type, turnId, data, status) => this.#append(type, turnId, data, status),
-      approved: this.#approvedForSession,
-    };
+    const access = this.#turnAccess();
     const turn = new Turn(this, newId(), (e) => queue.push(e), access);
     const run = turn
       .run(message, options.attachments ?? [], options.skills ?? [], stop.signal)
@@ -675,6 +675,7 @@ export class ChatSession {
         await this.reportBypass(turn.bypassGrant, turn.bypassRan);
         await this.agent.reporter.flush();
       });
+    this.#run = run.catch(() => undefined);
     let finished = false;
     try {
       for await (const event of queue) yield event;
@@ -684,8 +685,32 @@ export class ChatSession {
       await run;
       options.signal?.removeEventListener("abort", onAbort);
       this.#stopper = undefined;
+      this.#run = undefined;
       this.#running = false;
     }
+  }
+
+  /**
+   * What a turn writes through: the transcript, and whether it may still write to the person's stores. A turn begun before "Remove my
+   * data" (`FadenstackAgent.deleteMyData`) writes nothing to them after it began: its entries stay in this object only, so a late one
+   * does not make a removed store again.
+   */
+  #turnAccess(): SessionAccess {
+    const removals = this.agent.removals;
+    const current = () => this.agent.removals === removals;
+    return {
+      append: (type, turnId, data, status) => this.#append(type, turnId, data, status, current()),
+      approved: this.#approvedForSession,
+      current,
+    };
+  }
+
+  /**
+   * @internal For "Remove my data": stops the running turn as `stop()` does and resolves when it has ended (at once when none runs).
+   */
+  stopForRemoval(): Promise<unknown> {
+    this.stop();
+    return this.#run ?? Promise.resolve();
   }
 
   /** Reports the session's counts (never content) and sends what is left to report. */
@@ -732,8 +757,8 @@ export class ChatSession {
     await this.#append(type, turnId, data);
   }
 
-  /** Adds an entry to the transcript and the store. A stopped turn is still recorded. */
-  async #append(type: string, turnId: string | null, data: Data, status: string | null = null): Promise<void> {
+  /** Adds an entry to the transcript and the store (`store` false: to the transcript only). A stopped turn is still recorded. */
+  async #append(type: string, turnId: string | null, data: Data, status: string | null = null, store = true): Promise<void> {
     const entry: TranscriptEntry = {
       id: newId(),
       parentId: this.#entries.length ? this.#entries[this.#entries.length - 1]!.id : null,
@@ -743,7 +768,7 @@ export class ChatSession {
       status,
       data: JSON.parse(JSON.stringify(data)) as Data,
     };
-    await this.agent.sessionStore.append(this.agent.slug, this.id, entry);
+    if (store) await this.agent.sessionStore.append(this.agent.slug, this.id, entry);
     this.#entries.push(entry);
   }
 }
@@ -1407,6 +1432,7 @@ class Turn {
    */
   async #audit(tool: string, toolClass: ToolClass, source: string, server: string | undefined, hash: string | undefined, outcome: string, cancelled = false): Promise<void> {
     const note = this.#auditNote;
+    if (!this.#access.current()) return; // "Remove my data" began after this turn did: its record went, and stays gone
     try {
       await this.#agent.pruneAuditIfDue();
       await this.#agent.audit.append({

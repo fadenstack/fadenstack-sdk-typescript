@@ -209,6 +209,31 @@ describe("my data: the device's other identities", () => {
     picks.close();
   });
 
+  it("a ticked identity whose removal fails stops none of the others, and the result says it stayed (0.3.4)", async () => {
+    const a = await anna(gateway());
+    await a.start();
+    await seed(SERVER_USER, APP_A, AGENT_A, 2, { server: EARLIER });
+    await seed(SERVER_USER, APP_B, AGENT_B, 3, { server: EARLIER }); // another app's too: only this app's part goes, from its stores
+    await seed(OLD_USER, APP_A, AGENT_A, 1, { seen: LONG_AGO });
+    const ticked = await a.myDataIdentities("thisApp");
+    expect(ticked).toHaveLength(2);
+    // the server account's chats cannot be opened now
+    const factory = indexedDB;
+    const open = factory.open.bind(factory);
+    vi.spyOn(factory, "open").mockImplementation((n: string, v?: number) => {
+      if (n === name("fadenstack-sessions", SERVER_USER)) throw new Error("not now");
+      return open(n, v);
+    });
+
+    const deletion = await a.deleteMyData({ scope: "thisApp", alsoFor: ticked });
+
+    expect(deletion.left).toEqual({ databases: 0, identities: 1 });
+    expect(deletion.otherIdentitiesRemoved).toBe(1);
+    expect((await databases()).filter((n) => n.endsWith(":tenant-1:user-3"))).toEqual([]); // the other one went all the same
+    vi.restoreAllMocks();
+    expect(await chatsOf(SERVER_USER, AGENT_A)).toBe(2);
+  });
+
   it("removing everything takes the ticked identities' databases and localStorage keys, and only theirs", async () => {
     const a = await anna(gateway());
     await a.start();
