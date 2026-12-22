@@ -4,6 +4,14 @@ All notable changes to the Fadenstack TypeScript SDK (every `@fadenstack/*` pack
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the packages follow [Semantic Versioning](https://semver.org/):
 before 1.0, a minor version may break the API, and this file says where it does.
 
+## [Unreleased]
+
+### Security fixes
+
+- **Sending while a chat opens (affects `@fadenstack/ui` 0.2.0-rc.1 to 0.3.3).** A message sent while an earlier chat
+  was opening could go out in that chat. The host's checks had run for the chat on screen. Now nothing is sent until
+  the chat picked last is shown. Update; your app needs no change.
+
 ## [0.3.3] - 2026-12-18
 
 0.3.3 fixes thinking levels on Ollama models without them, such as qwen3, and updates dependencies. Code
