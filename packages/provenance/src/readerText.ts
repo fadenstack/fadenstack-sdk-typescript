@@ -1,6 +1,7 @@
 import { normalizeText, textSha256 } from "@fadenstack/client";
 
 import { bareType } from "./content.js";
+import { isDelimiterRow, stripHeadingClose, trimBlank } from "./linearScan.js";
 
 /**
  * The text a reader sees of HTML and Markdown -- what someone copies out of the editor, the mail or the rendered
@@ -273,11 +274,9 @@ const BLANK = /^[ \t]*$/;
 const QUOTE = /^ {0,3}> ?/;
 const FENCE = /^[ \t]*(`{3,}|~{3,})([\s\S]*)$/;
 const DEFINITION = /^ {0,3}\[([^\]^][^\]]*)\]:[ \t]*[^ \t]+(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^)]*\)))?[ \t]*$/;
-const DELIMITER_ROW = /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const SETEXT_UNDERLINE = /^ {0,3}=+[ \t]*$/;
 const HEADING = /^ {0,3}#{1,6}(?:[ \t]+|$)/;
-const HEADING_CLOSE = /(?:^|[ \t]+)#+[ \t]*$/;
 const BULLET = /^[ \t]*[-*+](?:[ \t]+|$)/;
 const ORDERED = /^[ \t]*([0-9]{1,9})[.)](?:[ \t]+|$)/;
 const TASK = /^\[[ xX]\](?:[ \t]+|$)/;
@@ -345,7 +344,7 @@ export function markdownText(markdown: string): string {
   // Tables: a header row, a delimiter row, and the rows after it.
   for (let k = 1; k < lines.length; k++) {
     if (kinds[k] !== "text" || kinds[k - 1] !== "text") continue;
-    if (!DELIMITER_ROW.test(bodies[k]!) || !bodies[k]!.includes("|") || !hasPipe(bodies[k - 1]!)) continue;
+    if (!isDelimiterRow(bodies[k]!) || !bodies[k]!.includes("|") || !hasPipe(bodies[k - 1]!)) continue;
     kinds[k - 1] = "row";
     kinds[k] = "drop";
     for (let r = k + 1; r < lines.length && kinds[r] === "text" && !BLANK.test(bodies[r]!) && hasPipe(bodies[r]!); r++) kinds[r] = "row";
@@ -384,7 +383,7 @@ export function markdownText(markdown: string): string {
     let now: LineState = previous === "list" && INDENTED.test(body) ? "list" : "paragraph";
     const heading = HEADING.exec(body);
     if (heading) {
-      body = body.slice(heading[0].length).replace(HEADING_CLOSE, "");
+      body = stripHeadingClose(body.slice(heading[0].length));
       now = "other";
     } else {
       const bullet = BULLET.exec(body);
@@ -431,7 +430,7 @@ function hasPipe(line: string): boolean {
  * (inside code too), and `\|` is a `|` in its cell.
  */
 function tableCells(row: string): string[] {
-  let s = row.replace(/^[ \t]+|[ \t]+$/g, "");
+  let s = trimBlank(row);
   if (s.startsWith("|")) s = s.slice(1);
   if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
   const cells: string[] = [];

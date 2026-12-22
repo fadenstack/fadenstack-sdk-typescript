@@ -1,4 +1,5 @@
 import { escapeHtml } from "./content.js";
+import { quotedValuesAndComments } from "./linearScan.js";
 import { MemoryBackend } from "./backend.js";
 import { findPersonalData } from "./personalData.js";
 import { placeContent } from "./pipeline.js";
@@ -182,7 +183,7 @@ function addedTexts(original: string | Uint8Array, written: WrittenMarks): [stri
 }
 
 function attributesAndComments(html: string): string {
-  return [...html.matchAll(/=\s*("[^"]*"|'[^']*')|<!--([\s\S]*?)-->/g)].map((m) => m[1] ?? m[2] ?? "").join(" ");
+  return quotedValuesAndComments(html).join(" ");
 }
 
 function mediaTypeOf(content: string | Uint8Array, fallback: string): string {

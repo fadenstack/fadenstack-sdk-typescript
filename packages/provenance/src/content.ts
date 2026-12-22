@@ -1,5 +1,7 @@
 import { normalizeText, type LengthClass, type ProvenancePolicy } from "@fadenstack/client";
 
+import { replaceTags } from "./linearScan.js";
+
 /** A record id as the server issues them and marks carry them: a UUID. */
 export const RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The same, inside other text. */
@@ -64,7 +66,7 @@ const SENTENCE_MARKS = /[.!?;。！？]/;
  */
 export function isLabel(text: string, mediaType = "text/plain"): boolean {
   const type = bareType(mediaType);
-  const normal = normalizeText(type === "text/html" || type === "application/xhtml+xml" ? text.replace(/<[^>]*>/g, " ") : text);
+  const normal = normalizeText(type === "text/html" || type === "application/xhtml+xml" ? replaceTags(text, " ") : text);
   if (normal.length === 0) return true;
   if (SENTENCE_MARKS.test(normal)) return false;
   for (let i = 0; i < normal.length; i++) if (isCjk(normal.charCodeAt(i))) return normal.length <= 8;

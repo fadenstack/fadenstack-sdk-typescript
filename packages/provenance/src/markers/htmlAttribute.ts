@@ -1,4 +1,5 @@
 import { RECORD_ID, bareType, decodeEntities, escapeAttribute } from "../content.js";
+import { startTags } from "../linearScan.js";
 import { recordIdInTitle, resolveStrings, titleTemplates, type MarkStringsOption, type TitleTemplate } from "../titles.js";
 import { Carriers, type ContentMarker, type MarkableContent, type MarkOutcome, type PlacedContent, type ProvenanceRecord, type SinkInfo } from "../types.js";
 
@@ -10,7 +11,6 @@ const BLOCK = /<(?:p|div|ul|ol|li|table|h[1-6]|blockquote|pre|section|article|he
 /** HTML that is one paragraph: `<p ...>`, its inline content, `</p>`, white space around it. */
 const ONE_PARAGRAPH = /^([ \t\r\n\f]*)<p((?:[ \t\r\n\f][^>]*)?)>([\s\S]*)<\/p>([ \t\r\n\f]*)$/i;
 const PARAGRAPH_END = /<\/p[ \t\r\n\f>]/i;
-const START_TAG = /<[a-zA-Z][^\s/>]*((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*\/?>/g;
 const ATTRIBUTE = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 /** The attribute a visible label names its record in (`VisibleLabelMarker`). */
 const LABEL_ATTRIBUTE = "data-ai-label";
@@ -54,8 +54,8 @@ export function htmlRecordIds(
   const attribute = new Set<string>();
   const title = new Set<string>();
   const label = new Set<string>();
-  for (const tag of html.matchAll(START_TAG)) {
-    for (const { name, value } of tagAttributes(tag[1] ?? "")) {
+  for (const tag of startTags(html)) {
+    for (const { name, value } of tagAttributes(tag.attributes)) {
       if (name === AI_GENERATED_ATTRIBUTE && RECORD_ID.test(value)) attribute.add(value);
       else if (name === LABEL_ATTRIBUTE && RECORD_ID.test(value)) label.add(value);
       else if (name === "title") {
