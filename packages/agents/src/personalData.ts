@@ -1,3 +1,4 @@
+import { cleanServerUrl } from "./myData.js";
 import { userStoreName, type StorePrincipal } from "./userData.js";
 
 /**
@@ -41,7 +42,7 @@ interface Allowed {
 
 const ALLOWED: readonly Allowed[] = [
   { base: "fadenstack-preferences", as: "preferences", stores: "*" },
-  { base: "fadenstack-apps", as: "apps", stores: "*" }, // which apps use the person's data: names, agent slugs and times
+  { base: "fadenstack-apps", as: "apps", stores: { apps: appRecord } }, // which apps use the person's data: names, agent slugs and times
   { base: "fadenstack-skills", as: "skills", stores: { skills: null } },
   { base: "fadenstack-skill-switches", as: "skill-switches", stores: "*" },
   { base: "fadenstack-provenance", as: "provenance", stores: { records: null, placements: null } }, // never `keys`
@@ -75,6 +76,22 @@ export function safeAddress(url: unknown): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * An app record as the export gets it: its address as `cleanServerUrl` keeps it, without a user and password, a query or a fragment
+ * (a 0.3.3 record can hold them); one that is not an http or https address is left out. .NET: `CopyRecord`.
+ */
+function appRecord(value: unknown): unknown | undefined {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const row: Record<string, unknown> = { ...(value as Record<string, unknown>) };
+  for (const field of ["server", "gateway"]) {
+    if (!(field in row)) continue;
+    const address = cleanServerUrl(row[field]);
+    if (address === undefined) delete row[field];
+    else row[field] = address;
+  }
+  return row;
 }
 
 /**

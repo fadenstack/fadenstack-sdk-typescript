@@ -66,12 +66,21 @@ export interface AppRecord {
   server?: string;
 }
 
-/** The address as the records keep it: an http or https URL, normalised; undefined for anything else. */
+/**
+ * The address as the records keep it: an http or https URL, normalised, without a user and password, a query or a fragment, where a
+ * secret can stand (the export holds the records, and it says no secret goes out: Compliance's blind review, 22 Dec); undefined for
+ * anything else. A record an earlier version wrote is read through this as well. .NET: `MyDataApps.StoredAddress`.
+ */
 export function cleanServerUrl(value: unknown): string | undefined {
   if (typeof value !== "string" || !value) return undefined;
   try {
     const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.href : undefined;
+    if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
+    url.username = "";
+    url.password = "";
+    url.search = "";
+    url.hash = "";
+    return url.href;
   } catch {
     return undefined;
   }

@@ -8,6 +8,8 @@ import {
 } from "@fadenstack/agents";
 import { FakeGateway, OpenAiFake, keptUserId } from "@fadenstack/testing";
 
+import { cleanServerUrl } from "../src/myData.js";
+
 /**
  * "Remove my data…" takes only the calling app's data; the shared data goes only when no other Fadenstack app in this browser uses
  * the person's data; "Remove all" takes everything; the export follows the same scope (owner, 16 Nov; GDPR Art. 15, 17, 20).
@@ -309,6 +311,36 @@ describe("my data per app", () => {
     expect(JSON.stringify(data)).not.toContain("B's chat");
     expect(JSON.stringify(data)).not.toContain("Short sentences");
     expect(data.notIncluded.join(" ")).toContain(APP_B);
+  });
+
+  // Compliance's blind review (22 Dec): a record kept the address as given, with a user and password, a query and a fragment, and
+  // the export held it while it says no secret goes out.
+  it("a record keeps its address without a user, a query or a fragment", async () => {
+    const records = new IndexedDbAppRecords({ name: db("fadenstack-apps") });
+    await records.record(APP_A, AGENT_A, "2026-12-22T10:00:00.000Z", undefined, "https://anna:s3cret-pw@API.faden.test/?token=s3cret-query#s3cret-frag");
+    const kept = await records.list();
+    await records.closeAsync();
+
+    expect(kept.map((r) => r.server)).toEqual(["https://api.faden.test/"]);
+    expect(JSON.stringify(kept)).not.toMatch(/s3cret|anna/u);
+    expect(cleanServerUrl("https://Faden.TEST:8443/a/b/")).toBe("https://faden.test:8443/a/b/");
+    expect(cleanServerUrl("ftp://faden.test/")).toBeUndefined();
+  });
+
+  it("an earlier record goes out without a user, a query or a fragment", async () => {
+    const gw = gateway();
+    const a = await app(gw, AGENT_A, APP_A);
+    await seedOwn(a, "A's chat");
+    await put(db("fadenstack-apps"), "apps", [{ // as 0.3.3 wrote it
+      app: APP_B, agents: [AGENT_B], firstSeen: "2026-12-01T10:00:00.000Z", lastSeen: "2026-12-01T10:00:00.000Z",
+      server: "https://anna:s3cret-pw@API.faden.test/?token=s3cret-query#s3cret-frag", gateway2: "kept",
+    }], { keyPath: "app" });
+
+    const data = await a.exportMyData({ scope: "allApps" });
+
+    expect(JSON.stringify(data)).not.toMatch(/s3cret|anna/u);
+    const b = (data.databases!["apps"]!["apps"] as { app: string; server?: string; gateway2?: string }[]).find((r) => r.app === APP_B);
+    expect([b?.server, b?.gateway2]).toEqual(["https://api.faden.test/", "kept"]);
   });
 
   it("the export of all apps holds every app's data and the shared data", async () => {
