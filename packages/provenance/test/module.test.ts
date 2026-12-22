@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { FadenstackApiError, textSha256 } from "@fadenstack/client";
-import { defineTool, type AgentTool } from "@fadenstack/agents";
+import { FadenstackApiError, FadenstackClient, DEFAULT_PROVENANCE_POLICY, loginWithPassword, textSha256, toProvenancePolicy } from "@fadenstack/client";
+import { FadenstackAgent, MemorySessionStore, defineTool, type AgentTool } from "@fadenstack/agents";
+import { FakeGateway, lastToolResults } from "@fadenstack/testing";
 import {
   HtmlAttributeMarker,
   MemoryBackend,
   MemoryKeptPolicies,
+  provenanceModule,
   type KeptPolicies,
   markStringsFor,
   ProvenanceEntryTypes,
@@ -446,6 +448,45 @@ describe("the policy", () => {
       missing: [{ layer: "watermark", method: "model", reason: "runtime-without-watermark" }],
     });
     expect(result.notices.some((n) => n.outcome === "provenance_policy_unread")).toBe(false);
+  });
+
+  it("uses a rule kept for one server or agent never for another (056)", async () => {
+    const kept = new MemoryKeptPolicies();
+    const refuse = toProvenancePolicy({ ...DEFAULT_PROVENANCE_POLICY, on_missing: "refuse" });
+    await kept.keep("https://other.test|writer", refuse); // another server, the same agent
+    await kept.keep("https://faden.test|other", refuse); // the same server, another agent
+    const editor = new Editor();
+    const r = await run([fillField(editor)], { tool: "fill_field", args: { text: LONG } }, { module: { keptPolicies: kept } });
+    r.gateway.setProvenancePolicyDown(true);
+    const result = await r.session.send("Write it.");
+    expect(editor.html).toContain("data-ai-generated"); // the defaults: placed with its record, the watermark only recorded
+    expect(result.notices.map((n) => n.outcome)).toContain("provenance_policy_unread");
+  });
+
+  it("drops the last person's rule when another person signs in (056)", async () => {
+    const gateway = new FakeGateway({
+      principal: true,
+      users: [{ email: "a@example.com", password: "secret-a" }, { email: "b@example.com", password: "secret-b" }],
+      agents: [{ slug: "writer", contract: [{ name: "fill_field", risk: "write" as const }], provenancePolicy: { on_missing: "refuse" } }],
+      provenance: { receipts: true },
+      model: (request) => (lastToolResults(request).size ? { text: "Done." } : { text: "", toolCalls: [{ name: "fill_field", arguments: { text: LONG } }] }),
+    });
+    const { client, tokens } = FadenstackClient.forAgent({ serverUrl: gateway.serverUrl, agent: "writer", fetch: gateway.fetch });
+    await tokens.signIn(await loginWithPassword({ apiUrl: gateway.serverUrl, email: "a@example.com", password: "secret-a", fetch: gateway.fetch }));
+    const editor = new Editor();
+    const agent = FadenstackAgent.createBuilder().useClient(client).addTools(fillField(editor)).useSessionStore(new MemorySessionStore())
+      .useApprovals(async () => ({ approved: true })).use(provenanceModule()).build();
+    // Person A: the server's rule is "refuse", and there is no watermark here: refused.
+    await (await agent.startSession("auto")).send("Write it.");
+    expect(editor.html).not.toContain(LONG);
+
+    // Person B signs in; the rule cannot be read now. A's rule, still in memory, is not B's: the defaults, and the app is told.
+    await tokens.signIn(await loginWithPassword({ apiUrl: gateway.serverUrl, email: "b@example.com", password: "secret-b", fetch: gateway.fetch }));
+    await agent.restart();
+    gateway.setProvenancePolicyDown(true);
+    const result = await (await agent.startSession("auto")).send("Write it.");
+    expect(editor.html).toContain(LONG);
+    expect(result.notices.map((n) => n.outcome)).toContain("provenance_policy_unread");
   });
 
   it("with no rule kept, uses the defaults and tells the app, the signed record still required (056)", async () => {

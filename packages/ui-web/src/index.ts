@@ -2,6 +2,7 @@ export { iconPaths, type IconName } from "./icons.js";
 export { agentAvatar, type AgentAvatarOptions, type SvgNode } from "./avatar.js";
 export {
   COPIED_MS,
+  UNMARKED_NOTE_MS,
   composerKey,
   dismissOnOutside,
   fitToContent,

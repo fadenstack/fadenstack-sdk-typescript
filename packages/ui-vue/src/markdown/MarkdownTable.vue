@@ -2,7 +2,7 @@
 import { onBeforeUnmount, ref } from "vue";
 
 import type { MarkdownBlock, UiStrings } from "@fadenstack/ui";
-import { COPIED_MS } from "@fadenstack/ui-web";
+import { COPIED_MS, UNMARKED_NOTE_MS } from "@fadenstack/ui-web";
 
 import Icon from "../Icon.vue";
 import CopyButton from "./CopyButton.vue";
@@ -20,14 +20,15 @@ const props = defineProps<{
 }>();
 const align = (i: number) => (props.block.align[i] ? { textAlign: props.block.align[i]! } : undefined);
 const copyThis = () => props.copy?.(props.block);
-// A download refused for want of its signed record says why for a moment; nothing was saved.
-const refused = ref(false);
+// A download refused for want of its signed record says why for a moment (nothing was saved); one saved without the mark, because
+// the server adds none, shows the note.
+const outcome = ref<"refused" | "unmarked" | undefined>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 const downloadThis = () => {
   void Promise.resolve(props.download?.(props.block)).then((result) => {
-    refused.value = result === "refused";
+    outcome.value = result === "refused" || result === "unmarked" ? result : undefined;
     clearTimeout(timer);
-    if (refused.value) timer = setTimeout(() => (refused.value = false), COPIED_MS);
+    if (outcome.value) timer = setTimeout(() => (outcome.value = undefined), outcome.value === "unmarked" ? UNMARKED_NOTE_MS : COPIED_MS);
   }, () => undefined);
 };
 onBeforeUnmount(() => clearTimeout(timer));
@@ -54,7 +55,8 @@ onBeforeUnmount(() => clearTimeout(timer));
       <button v-if="download" type="button" class="fdn-icon-button fdn-small" :aria-label="strings.downloadCsv" :title="strings.downloadCsv" @click="downloadThis">
         <Icon name="download" :size="14" />
       </button>
-      <span v-if="refused" class="fdn-copy-status fdn-refused" role="alert">{{ strings.downloadRefused }}</span>
+      <span v-if="outcome === 'refused'" class="fdn-copy-status fdn-refused" role="alert">{{ strings.downloadRefused }}</span>
+      <span v-else-if="outcome === 'unmarked'" class="fdn-copy-status" role="status">{{ strings.unmarkedNote }}</span>
     </div>
   </div>
 </template>

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { FadenstackClient, loginWithPassword } from "@fadenstack/client";
 import { FadenstackAgent, MemorySessionStore, defineTool, type AnswerCopy, type AnswerCopyMarker, type MarkedCopy } from "@fadenstack/agents";
@@ -18,11 +18,14 @@ class FakeMarker implements AnswerCopyMarker {
   refuse = false;
   /** The marking fails on its own (not a refusal): the provenance service threw. */
   fail = false;
+  /** The organisation's server adds no AI marks (`provenance_off`): copied as it is. */
+  off = false;
 
   async mark(copy: AnswerCopy): Promise<MarkedCopy> {
     this.seen.push(copy);
     if (this.fail) throw new Error("the marking failed");
     if (this.refuse) return { text: copy.text, marked: false, refused: true };
+    if (this.off) return { text: copy.text, ...(copy.html && !copy.file ? { html: copy.html } : {}), marked: false, markingOff: true };
     if (copy.file && copy.mediaType === "text/csv") return { text: copy.text, marked: false, recordId: "r-1" };
     if (copy.file) return { text: `---\nai-generated: true\n---\n${copy.text}`, marked: true, recordId: "r-1" };
     if (copy.code) return { text: copy.text, ...(copy.html ? { html: copy.html } : {}), marked: false, exemptBecause: "code" };
@@ -80,8 +83,31 @@ describe("copying an answer", () => {
     await turn.copy();
 
     expect(clipboard.lastText).toBeUndefined();
-    expect(turn.copyStatus).toBe("Not copied: this answer could not be marked as AI-generated.");
+    expect(turn.copyStatus).toBe("Not copied: it could not be marked as AI-generated. Try again later.");
     expect(turn.copyRefused).toBe(true);
+  });
+
+  it("copies without the mark when the server adds none, and shows the note for longer (0.3.4)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const marker = new FakeMarker();
+      marker.off = true;
+      const { vm, clipboard } = await chat(() => ({ text: "Hello" }), marker);
+      await vm.send("x");
+      const turn = vm.turns[0]!;
+
+      await turn.copy();
+
+      expect(clipboard.lastText).toBe("Hello");
+      expect(turn.copyStatus).toBe("No AI mark: your organisation's server adds no AI marks. Where you use the text, say that it is AI-generated.");
+      expect(turn.copyRefused).toBe(false);
+      vi.advanceTimersByTime(5000);
+      expect(turn.copyStatus).not.toBe(""); // a sentence to read: longer than "Copied"
+      vi.advanceTimersByTime(10_000);
+      expect(turn.copyStatus).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("copies nothing when the marking fails on its own, and says why (0.3.4)", async () => {
@@ -147,7 +173,20 @@ describe("saving a chat as Markdown", () => {
     await vm.saveChatMarkdown();
 
     expect(saved).toEqual([]);
-    expect(vm.error).toBe("Not saved: this chat could not be marked as AI-generated.");
+    expect(vm.error).toBe("Not saved: it could not be marked as AI-generated. Try again later.");
+  });
+
+  it("saves without the mark when the server adds none, and says so (0.3.4)", async () => {
+    const marker = new FakeMarker();
+    marker.off = true;
+    const { vm, saved } = await chat(() => ({ text: "Hello" }), marker);
+    await vm.send("Hi");
+
+    await vm.saveChatMarkdown();
+
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.content).toMatch(/^# Hi/);
+    expect(vm.error).toBe("No AI mark: your organisation's server adds no AI marks. Where you use the text, say that it is AI-generated.");
   });
 
   it("saves nothing when the marking fails on its own, and says so (0.3.4)", async () => {
@@ -159,7 +198,7 @@ describe("saving a chat as Markdown", () => {
     await vm.saveChatMarkdown();
 
     expect(saved).toEqual([]);
-    expect(vm.error).toBe("Not saved: this chat could not be marked as AI-generated.");
+    expect(vm.error).toBe("Not saved: it could not be marked as AI-generated. Try again later.");
   });
 });
 
@@ -176,6 +215,16 @@ describe("downloading a table as CSV (0.3.4)", () => {
 
     expect(saved).toEqual([{ name: "table.csv", type: "text/csv", content: "\uFEFFA,B\r\n1,2\r\n" }]);
     expect(marker.seen.at(-1)).toEqual({ text: "\uFEFFA,B\r\n1,2\r\n", file: true, mediaType: "text/csv", chat: vm.currentSessionId, turn: vm.turns[0]!.id });
+  });
+
+  it("saves the CSV without its record when the server adds no marks, and says unmarked", async () => {
+    const marker = new FakeMarker();
+    marker.off = true;
+    const { vm, saved } = await chat(() => ({ text: table }), marker);
+    await vm.send("x");
+    const part = vm.turns[0]!.parts.find((p): p is MarkdownPart => p.kind === "markdown")!;
+    expect(await part.downloadTableCsv(part.blocks.find((b) => b.kind === "table") as Parameters<MarkdownPart["downloadTableCsv"]>[0])).toBe("unmarked");
+    expect(saved.map((f) => f.content)).toEqual(["\uFEFFA,B\r\n1,2\r\n"]);
   });
 
   for (const how of ["refuse", "fail"] as const) {
@@ -197,17 +246,30 @@ describe("the notice for marking switched off on the server (0.3.4)", () => {
     const notice = NoticePart.from({ outcome: "provenance_off", stage: "tool", category: "provenance", message: "the server's words" }, context);
     expect(notice).toMatchObject({
       severity: "info", title: "Placed without an AI mark",
-      message: "Your organisation's server adds no AI marks. This was placed without the mark.",
+      message: "Your organisation's server adds no AI marks. Where you use the text, say that it is AI-generated.",
     });
+  });
+
+  it("does not show provenance_policy_unread: the app gets it, the panel does not (0.3.4)", async () => {
+    const { vm } = await chat(() => ({ text: "Hello" }), new FakeMarker());
+    await vm.send("x");
+    const turn = vm.turns[0]!;
+    const before = turn.parts.length;
+    turn.addNotice({ outcome: "provenance_policy_unread", stage: "tool", category: "provenance", message: "the rule could not be read" });
+    expect(turn.parts.length).toBe(before);
+    turn.addNotice({ outcome: "provenance_off", stage: "tool", category: "provenance", message: "x" });
+    expect(turn.parts.length).toBe(before + 1);
   });
 
   it("is in every language, with the refusal texts", () => {
     for (const strings of [englishStrings, germanStrings, frenchStrings, spanishStrings, chineseSimplifiedStrings]) {
       expect(strings.noticeTitles["provenance_off"]).toBeTruthy();
       expect(strings.markingSwitchedOff).toBeTruthy();
+      expect(strings.unmarkedNote).toBeTruthy();
+      expect(strings.noticeTitles["provenance_policy_unread"]).toBeUndefined();
       expect(strings.downloadRefused).toBeTruthy();
       expect(new Set([strings.copyRefused, strings.exportRefused, strings.downloadRefused]).size).toBe(3);
     }
-    expect(germanStrings.noticeTitles["provenance_off"]).toBe("Ohne KI-Kennzeichnung eingefügt");
+    expect(germanStrings.noticeTitles["provenance_off"]).toBe("Ohne KI-Kennzeichen eingefügt");
   });
 });

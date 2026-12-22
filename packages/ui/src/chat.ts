@@ -719,6 +719,11 @@ export class AgentChatViewModel extends Observable implements TurnHost {
       }
       content = marked.text;
       await this.#saveFile({ name: this.exportFileName, type: "text/markdown", content });
+      if (marked.markingOff) {
+        // saved without the mark: the organisation's server adds none, and the person is told
+        this.#error = this.strings.unmarkedNote;
+        this.notify();
+      }
     } catch {
       // the host could not save: the person sees what the host shows
     }
@@ -740,7 +745,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     if (marked.refused) return "refused";
     try {
       await this.#saveFile(file);
-      return "saved";
+      return marked.markingOff ? "unmarked" : "saved";
     } catch {
       return "failed";
     }
@@ -1737,7 +1742,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     if (marked.refused) return "refused";
     try {
       await writeClipboard(this.#context.clipboard, marked.html ? { text: marked.text, html: marked.html } : { text: marked.text });
-      return "copied";
+      return marked.markingOff ? "unmarked" : "copied";
     } catch {
       return "failed";
     }

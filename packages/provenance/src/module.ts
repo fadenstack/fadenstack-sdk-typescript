@@ -108,6 +108,7 @@ export interface ProvenanceOptions {
   /**
    * Where the last marking rule each server gave is kept, for when it cannot be read: by default the person's own IndexedDB
    * database (`fadenstack-provenance-policy`), or memory where there is none. 0.3.4. .NET: `UseKeptPolicies`.
+   * A store given here is the host's: "Remove my data" calls its `clear()` where it has one, and leaves it alone otherwise.
    */
   keptPolicies?: KeptPolicies;
   /**
@@ -181,6 +182,8 @@ class ModuleState {
   /** The rule could not be read and none was kept for this server: placements say so (`provenance_policy_unread`). */
   #policyUnread = false;
   #kept: { policies: KeptPolicies; person: string } | undefined;
+  /** The person the state is for (tenant and user); undefined before the first call. */
+  #person: string | undefined;
 
   constructor(options: ProvenanceOptions) {
     this.options = options;
@@ -202,15 +205,29 @@ class ModuleState {
   /**
    * After "Remove my data": the device backend the module made is dropped with its signer and the key it holds, so nothing is signed
    * with a removed key. The next record reads the device's key again, or makes a new one where the removal took it. A host's own
-   * backend (`options.backend`) stays the host's.
+   * backend (`options.backend`) stays the host's. The rule in use goes too, and the kept rules: the module's went with the person's
+   * databases; a host's own store is cleared where it can be (`KeptPolicies.clear`), else it stays the host's.
    */
-  forget(): void {
+  async forget(): Promise<void> {
+    this.#dropPerson();
+    if (this.options.keptPolicies) await this.options.keptPolicies.clear?.();
+  }
+
+  /** What belongs to the person signed in: the rule in use, the backend the module made, the kept rules' store. */
+  #dropPerson(): void {
     if (!this.options.backend) this.#backend = undefined;
-    // the kept rules went with the person's databases
-    if (!this.options.keptPolicies) {
-      this.#kept?.policies.close?.();
-      this.#kept = undefined;
-    }
+    this.#policy = undefined;
+    this.#policyUnread = false;
+    this.#kept?.policies.close?.();
+    this.#kept = undefined;
+  }
+
+  /** Another person signed in (the profile's principal changed): nothing of the last one's is used for them. */
+  #settlePerson(call: ToolServiceCall): void {
+    const principal = call.agent.profile.principal;
+    const person = principal ? `${principal.tenantId}\n${principal.userId}` : "";
+    if (this.#person !== undefined && this.#person !== person) this.#dropPerson();
+    this.#person = person;
   }
 
   /** The rule could not be read, and none was kept for this server: the contract's defaults apply, with the signed record required. */
@@ -232,6 +249,7 @@ class ModuleState {
   }
 
   backend(call: ToolServiceCall): ProvenanceBackend {
+    this.#settlePerson(call);
     return (this.#backend ??= this.options.backend ?? (call.agent.connection === "standalone" ? this.#local(call) : new ServerBackend(call.agent.client, (run) => call.agent.route?.(run) ?? run())));
   }
 
@@ -245,6 +263,7 @@ class ModuleState {
   }
 
   policy(call: ToolServiceCall): Promise<Required<ProvenancePolicy>> {
+    this.#settlePerson(call);
     if (this.#policy && Date.now() < this.#policy.until) return Promise.resolve(this.#policy.value);
     this.#loading ??= this.#load(call).finally(() => {
       this.#loading = undefined;

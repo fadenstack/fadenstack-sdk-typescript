@@ -16,6 +16,8 @@ export interface KeptPolicies {
   /** The rule kept for this server; undefined when there is none. */
   read(server: string): Promise<Required<ProvenancePolicy> | undefined>;
   keep(server: string, policy: Required<ProvenancePolicy>): Promise<void>;
+  /** Forgets every kept rule: "Remove my data" calls it on a host's own store. Without it the store stays the host's to clear. */
+  clear?(): Promise<void>;
   close?(): void;
 }
 
@@ -30,6 +32,10 @@ export class MemoryKeptPolicies implements KeptPolicies {
 
   async keep(server: string, policy: Required<ProvenancePolicy>): Promise<void> {
     this.#kept.set(server, structuredClone(policy));
+  }
+
+  async clear(): Promise<void> {
+    this.#kept.clear();
   }
 }
 
@@ -98,14 +104,14 @@ export class IndexedDbKeptPolicies implements KeptPolicies {
 }
 
 /**
- * The server a rule is kept for: the address the agent's provenance routes go to, normalised (scheme and host in lower case,
- * punycode, no default port, no trailing slash), and the agent. Undefined for an agent without a server.
+ * The server a rule is kept for: the address its sign-in is kept under (the API's address, else the server's), normalised (scheme
+ * and host in lower case, punycode, no default port, no trailing slash), and the agent. Undefined for an agent without a server.
  */
 export function policyServerKey(client: FadenstackClient | undefined): string | undefined {
   if (!client) return undefined;
   let url: URL;
   try {
-    url = new URL(String(client.options.serverUrl));
+    url = new URL(String(client.options.apiUrl ?? client.options.serverUrl));
   } catch {
     return undefined;
   }

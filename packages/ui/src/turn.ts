@@ -20,6 +20,8 @@ import {
 
 /** How long "Copied" (or why nothing was copied) stays under the answer. */
 const COPY_STATUS_MS = 3000;
+/** How long the note after a copy without its AI mark stays: a sentence to read, not a tick. */
+const UNMARKED_NOTE_MS = 12_000;
 
 export type TurnState = "running" | "waiting_for_approval" | "completed" | "blocked" | "stopped" | "failed";
 
@@ -43,6 +45,12 @@ type ToolCompleted = Extract<AgentEvent, { type: "tool_completed" }>;
  * One exchange: the user's message and the answer's parts in the order they happened. The chat is a list of
  * turns, so a skin virtualizes whole exchanges.
  */
+/**
+ * Notices the app gets (the agent's event, the transcript) that the panel does not show: `provenance_policy_unread`, the
+ * organisation's marking rule could not be read and none was kept. Content still goes only with its signed record. 0.3.4.
+ */
+const HIDDEN_NOTICES: ReadonlySet<string> = new Set(["provenance_policy_unread"]);
+
 export class TurnViewModel extends Observable {
   readonly key = `t${++counter}`;
   readonly userText: string;
@@ -187,7 +195,7 @@ export class TurnViewModel extends Observable {
     const result = await this.#host.copy(this.answerText, this.#id);
     if (result === "failed") return;
     const strings = this.#context.strings;
-    this.#copyStatus = result === "copied" ? strings.copied : strings.copyRefused;
+    this.#copyStatus = result === "copied" ? strings.copied : result === "unmarked" ? strings.unmarkedNote : strings.copyRefused;
     this.#copyRefused = result === "refused";
     const count = ++this.#copyCount;
     this.notify();
@@ -196,7 +204,7 @@ export class TurnViewModel extends Observable {
       this.#copyStatus = "";
       this.#copyRefused = false;
       this.notify();
-    }, COPY_STATUS_MS);
+    }, result === "unmarked" ? UNMARKED_NOTE_MS : COPY_STATUS_MS);
   }
 
   /** What the last copy said, for a few seconds: "Copied", or why nothing was copied; empty otherwise. */
@@ -322,6 +330,7 @@ export class TurnViewModel extends Observable {
   addNotice(notice: GovernanceNotice): void {
     if (notice.outcome === "prompt_blocked") this.#setState("blocked");
     if (notice.outcome === "empty_answer") this.#unanswered = true;
+    if (HIDDEN_NOTICES.has(notice.outcome)) return;
     this.addPart(NoticePart.from(notice, this.#context));
   }
 
@@ -385,6 +394,7 @@ export class TurnViewModel extends Observable {
   /** @internal */
   addRestoredNotice(notice: GovernanceNotice): void {
     if (notice.outcome === "empty_answer") this.#unanswered = true;
+    if (HIDDEN_NOTICES.has(notice.outcome)) return;
     this.addRestoredPart(NoticePart.from(notice, this.#context));
   }
 

@@ -2,7 +2,7 @@ import { memo, useMemo, useState, type ReactElement, type ReactNode } from "reac
 
 import type { Inline, MarkdownBlock, UiStrings } from "@fadenstack/ui";
 
-import { COPIED_MS, headingTag } from "@fadenstack/ui-web";
+import { COPIED_MS, UNMARKED_NOTE_MS, headingTag } from "@fadenstack/ui-web";
 
 import { Icon } from "./icons.js";
 
@@ -87,44 +87,50 @@ function renderBlock(block: MarkdownBlock, strings: UiStrings, actions: BlockAct
  * why instead, and a copy the clipboard did not take shows nothing.
  */
 function CopyButton({ label, strings, onCopy }: { label: string; strings: UiStrings; onCopy: () => unknown }): ReactElement {
-  const [state, setState] = useState<"copied" | "refused" | undefined>();
+  const [state, setState] = useState<"copied" | "unmarked" | "refused" | undefined>();
   return (
     <>
       <button
         type="button"
         className="fdn-icon-button fdn-small"
         aria-label={label}
-        title={state === "copied" ? strings.copied : state === "refused" ? strings.copyRefused : label}
+        title={state === "copied" || state === "unmarked" ? strings.copied : state === "refused" ? strings.copyRefused : label}
         onClick={() => {
           void Promise.resolve(onCopy()).then((result) => {
             if (result === "failed") return;
-            setState(result === "refused" ? "refused" : "copied");
-            setTimeout(() => setState(undefined), COPIED_MS);
+            setState(result === "refused" ? "refused" : result === "unmarked" ? "unmarked" : "copied");
+            setTimeout(() => setState(undefined), result === "unmarked" ? UNMARKED_NOTE_MS : COPIED_MS);
           }, () => undefined);
         }}
       >
-        <Icon name={state === "copied" ? "check" : "copy"} size={14} />
+        <Icon name={state === "copied" || state === "unmarked" ? "check" : "copy"} size={14} />
       </button>
       {state === "refused" && <span className="fdn-copy-status fdn-refused" role="alert">{strings.copyRefused}</span>}
+      {state === "unmarked" && <span className="fdn-copy-status" role="status">{strings.unmarkedNote}</span>}
     </>
   );
 }
 
-/** "Download CSV": a download refused for want of its signed record says why for a moment; nothing was saved. */
+/**
+ * "Download CSV": a download refused for want of its signed record says why for a moment (nothing was saved); one saved without the
+ * mark, because the server adds none, shows the note.
+ */
 function DownloadButton({ strings, onDownload }: { strings: UiStrings; onDownload: () => unknown }): ReactElement {
-  const [refused, setRefused] = useState(false);
+  const [outcome, setOutcome] = useState<"refused" | "unmarked" | undefined>();
   return (
     <>
       <button type="button" className="fdn-icon-button fdn-small" aria-label={strings.downloadCsv} title={strings.downloadCsv}
         onClick={() => {
           void Promise.resolve(onDownload()).then((result) => {
-            setRefused(result === "refused");
-            if (result === "refused") setTimeout(() => setRefused(false), COPIED_MS);
+            const shown = result === "refused" || result === "unmarked" ? result : undefined;
+            setOutcome(shown);
+            if (shown) setTimeout(() => setOutcome(undefined), shown === "unmarked" ? UNMARKED_NOTE_MS : COPIED_MS);
           }, () => undefined);
         }}>
         <Icon name="download" size={14} />
       </button>
-      {refused && <span className="fdn-copy-status fdn-refused" role="alert">{strings.downloadRefused}</span>}
+      {outcome === "refused" && <span className="fdn-copy-status fdn-refused" role="alert">{strings.downloadRefused}</span>}
+      {outcome === "unmarked" && <span className="fdn-copy-status" role="status">{strings.unmarkedNote}</span>}
     </>
   );
 }

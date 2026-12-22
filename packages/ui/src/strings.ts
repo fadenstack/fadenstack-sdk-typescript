@@ -109,10 +109,10 @@ export interface UiStrings {
   imagesDisabled: string;
   /** When the organisation turned the agent off (`agent_disabled`): the server console's own words, in the panel's language. */
   agentTurnedOff: string;
-  /** When content went without its AI mark because the organisation's server adds none: marking is not switched on there (`provenance_off`). */
+  /** The notice when a tool wrote content without its AI mark because the organisation's server adds none (`provenance_off`). */
   markingSwitchedOff: string;
-  /** When the organisation's marking rule could not be read and none was kept: content goes only with its signed record (`provenance_policy_unread`). */
-  markingRuleUnread: string;
+  /** After a copy, a saved chat or a CSV that went without its AI mark because the organisation's server adds none (`provenance_off`). */
+  unmarkedNote: string;
   /** The button under that notice: reads the agent's profile again. */
   agentTurnedOffCheckAgain: string;
   /** The emergency stop's accessible name, its tooltip's text and its busy line. */
@@ -1102,7 +1102,6 @@ export const englishStrings: UiStrings = {
     round_limit: "Stopped",
     provenance_refused: "Not written: it could not be marked as AI-generated",
     provenance_off: "Placed without an AI mark",
-    provenance_policy_unread: "Marking rule not read",
     empty_answer: "No answer came back",
     images_disabled: "Image generation is off",
     agent_disabled: "Agent turned off",
@@ -1166,8 +1165,8 @@ export const englishStrings: UiStrings = {
   imagesDisabled:
     "Image generation is turned off in this version. From 2 December 2026 the EU AI Act (Article 5) requires safeguards against generating harmful images, and this version does not have them yet. Image generation will return in a later version, with those safeguards.",
   agentTurnedOff: "Your organisation turned this agent off.",
-  markingSwitchedOff: "Your organisation's server adds no AI marks. This was placed without the mark.",
-  markingRuleUnread: "Your organisation's marking rule could not be read. This is placed only with its signed record.",
+  markingSwitchedOff: "Your organisation's server adds no AI marks. Where you use the text, say that it is AI-generated.",
+  unmarkedNote: "No AI mark: your organisation's server adds no AI marks. Where you use the text, say that it is AI-generated.",
   agentTurnedOffCheckAgain: "Check again",
   stopEverything: "Stop everything",
   stopEverythingTip: "Stops every running chat and ends every grant. What you allowed always stays.",
@@ -1264,9 +1263,9 @@ export const englishStrings: UiStrings = {
   copyCode: "Copy code",
   copyTable: "Copy table",
   copied: "Copied",
-  copyRefused: "Not copied: this answer could not be marked as AI-generated.",
-  exportRefused: "Not saved: this chat could not be marked as AI-generated.",
-  downloadRefused: "Not saved: this table could not be marked as AI-generated.",
+  copyRefused: "Not copied: it could not be marked as AI-generated. Try again later.",
+  exportRefused: "Not saved: it could not be marked as AI-generated. Try again later.",
+  downloadRefused: "Not downloaded: the AI record for this table could not be made. Try again later.",
   edit: "Edit",
   editAndResend: "Edit and resend",
   retry: "Retry",
