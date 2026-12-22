@@ -1,0 +1,5 @@
+[[allow]]
+rule = "absolute-words"
+path = "CHANGELOG.md"
+text = "never in a public issue"
+reason = "Where to report a vulnerability (SECURITY.md), not a claim about what the software does. Checked 22 Dec 2026."
