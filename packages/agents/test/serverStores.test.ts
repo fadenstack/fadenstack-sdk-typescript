@@ -175,6 +175,26 @@ describe("a server's person on this device (051)", () => {
     expect(await onA.listSessions()).toEqual([]);
   });
 
+  it("\"Remove my data\" lists the data it did not open under its address, and takes it only when ticked", async () => {
+    await earlier(2, [B]); // another server's, under the ids alone
+    const onB = await anna(gateway(B));
+    await onB.start(); // keeps the earlier stores in place for B
+    const onOther = await anna(gateway("https://third.test"));
+    await onOther.start();
+    await (await onOther.startSession("ask")).send("on the third address"); // under that address's key
+
+    const onA = await anna(gateway(A));
+    await onA.start();
+    const listed = await onA.myDataIdentities("allApps");
+
+    expect(listed.map((i) => i.server && new URL(i.server).host).sort()).toEqual(["other.test", "third.test"]);
+    expect(listed.find((i) => i.server?.includes("other.test"))!.chats).toBe(2);
+    await onA.deleteMyData({ scope: "allApps" });
+    expect(await databases()).toContain(name("fadenstack-sessions", EARLIER)); // not ticked: it stays
+    await onA.deleteMyData({ scope: "allApps", alsoFor: listed.filter((i) => i.server?.includes("other.test")) });
+    expect(await databases()).not.toContain(name("fadenstack-sessions", EARLIER));
+  });
+
   it("an earlier id that starts with s. is never kept in place, even when its records name this server", async () => {
     // A server could pick the id another server's person gets on this device; the earlier stores under it are never taken over.
     const tricky = `s.${(await serverKey(B))!}.user-1`;
