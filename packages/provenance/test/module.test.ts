@@ -22,6 +22,7 @@ import {
   type SinkInfo,
 } from "@fadenstack/provenance";
 
+import { MAX_READER_TEXT_LENGTH } from "../src/readerText.js";
 import { contractSchema, validate } from "../../client/test/jsonSchema.js";
 import { Editor, LONG, run } from "./helpers.js";
 
@@ -145,6 +146,23 @@ describe("placing content", () => {
     const receipts = r.gateway.provenanceRecords.map((s) => s.request["receipt_id"]);
     expect(receipts).toEqual([r.gateway.receipts[0]!.id, undefined]);
     expect(seen[1]!.layers).toContainEqual({ layer: "watermark", method: "model", applied: false });
+  });
+
+  // Compliance's blind review (22 Dec): markup longer than the reader reads has no text hash; it is still recorded by its content,
+  // signed, and placed with its record.
+  it("records HTML longer than the reader reads by its content and places it with its record", async () => {
+    const html = `<p>${LONG}</p><!--${"x".repeat(MAX_READER_TEXT_LENGTH)}-->`;
+    const editor = new Editor();
+    const r = await run([fillField(editor)], { tool: "fill_field", args: { text: html } });
+    await r.session.send("Write it.");
+    const { request } = r.gateway.provenanceRecords[0]!;
+    expect([request["content_sha256"], request["media_type"], request["edit_kind"]]).toEqual([await textSha256(html), "text/html", "generated"]);
+    expect(request).not.toHaveProperty("text_sha256");
+    const id = r.gateway.provenanceRecords[0]!.signed.record.id;
+    const report = r.gateway.placements[0]!.report;
+    expect(report.record_id).toBe(id);
+    expect(report.layers).toContainEqual({ layer: "metadata", method: "signed-record", applied: true });
+    expect(editor.html).toContain(`data-ai-generated="${id}"`);
   });
 
   it("finds a record of HTML or Markdown by the words a reader copies; plain text sends no text hash", async () => {

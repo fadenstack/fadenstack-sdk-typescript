@@ -30,18 +30,29 @@ export function hasReaderText(mediaType: string): boolean {
   return HTML_TYPES.has(type) || MARKDOWN_TYPES.has(type);
 }
 
-/** The text a reader sees of `text`: of HTML and Markdown as `htmlText` and `markdownText` read it, anything else as it is. */
+/**
+ * The longest markup read for its reader's text, in UTF-16 code units (`length`): a longer text is not read, so a text's size bounds
+ * the time it takes (Compliance's blind review, 22 Dec). Every SDK uses the same number.
+ */
+export const MAX_READER_TEXT_LENGTH = 1_000_000;
+
+/**
+ * The text a reader sees of `text`: of HTML and Markdown as `htmlText` and `markdownText` read it, anything else as it is. Markup
+ * longer than a million UTF-16 code units is not read: it comes back as it is.
+ */
 export function readerText(text: string, mediaType: string): string {
+  if (text.length > MAX_READER_TEXT_LENGTH) return text;
   const type = bareType(mediaType);
   return HTML_TYPES.has(type) ? htmlText(text) : MARKDOWN_TYPES.has(type) ? markdownText(text) : text;
 }
 
 /**
  * For HTML and Markdown: SHA-256 of the text a reader sees, normalised as content is hashed (`textSha256`), hex --
- * the record request's `text_sha256`. Undefined for any other media type, and for markup with no text to read.
+ * the record request's `text_sha256`. Undefined for any other media type, and for markup with no text to read or longer than a
+ * million UTF-16 code units (it is not read).
  */
 export async function readerTextSha256(text: string, mediaType: string): Promise<string | undefined> {
-  if (!hasReaderText(mediaType)) return undefined;
+  if (!hasReaderText(mediaType) || text.length > MAX_READER_TEXT_LENGTH) return undefined;
   const plain = normalizeText(readerText(text, mediaType));
   return plain ? textSha256(plain) : undefined;
 }
@@ -562,6 +573,9 @@ interface Definitions {
   longest: number;
 }
 
+/** How deep link text is read for links inside it; deeper link text is read as text. */
+export const MAX_LINK_DEPTH = 32;
+
 /**
  * A line's inline Markdown as tokens. A link's text is read in place, as a part of the line of its own (`from` to `to`, then the
  * line goes on at `resume`), so nested links read no text twice and need no recursion; brackets are paired once for the whole
@@ -629,6 +643,13 @@ function tokenize(s: string, definitions: Definitions): Token[] {
     if (c === "[" || image) {
       const open = image ? i + 1 : i;
       const link = linkAt(s, open, to, pairs, definitions, solid);
+      if (link && parts.length >= MAX_LINK_DEPTH) {
+        // Deeper link text is read as text, as the .NET and Python SDKs read it: they read link text by recursion.
+        push();
+        tokens.push({ kind: "text", text: s.slice(open + 1, link.close) });
+        i = link.end;
+        continue;
+      }
       if (link) {
         push();
         parts.push({ from: open + 1, to: link.close, resume: link.end });
