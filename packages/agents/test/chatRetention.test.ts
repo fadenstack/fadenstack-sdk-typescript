@@ -6,7 +6,7 @@ import {
   AgentDefinition, EntryTypes, FadenstackAgent, IndexedDbChatRetentionStore, IndexedDbSessionStore, MachinePolicy,
   STANDALONE_PRINCIPAL, chatRetentionChoice, userStoreName,
 } from "@fadenstack/agents";
-import { FakeGateway, OpenAiFake } from "@fadenstack/testing";
+import { FakeGateway, OpenAiFake, keptUserId } from "@fadenstack/testing";
 
 // How long old chats are kept (.NET ChatRetentionTests): the person's choice in standalone, the server's in governed mode, the machine
 // policy over both. The stores are the SDK's own, in the (fake) IndexedDB of the browser profile.
@@ -18,7 +18,7 @@ const DEFINITION = {
 const SLUG = "docs-assistant";
 const DAY = 86_400_000;
 
-const GOVERNED = { tenantId: "tenant-1", userId: "user-1" };
+const GOVERNED = { tenantId: "tenant-1", userId: keptUserId("user-1") };
 
 describe("chat retention", () => {
   beforeEach(() => {

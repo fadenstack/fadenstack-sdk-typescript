@@ -3,11 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FadenstackClient, loginWithPassword, type LogEvent } from "@fadenstack/client";
 import { ApprovalDecision, BROWSER_LOG_DATABASE, BrowserLog, FadenstackAgent, userStoreName, type StoredLogEntry } from "@fadenstack/agents";
-import { FakeGateway } from "@fadenstack/testing";
+import { FakeGateway, keptUserId } from "@fadenstack/testing";
 
 // The small, content-free log in the browser (0.3.1): bounded, batched, never failing the caller, per person, removed with the person's data.
 
-const PERSON = { tenantId: "tenant-1", userId: "user-1" };
+const PERSON = { tenantId: "tenant-1", userId: keptUserId("user-1") };
 
 function event(n: number, level: LogEvent["level"] = "information"): LogEvent {
   return { category: "Fadenstack.Agents", eventId: 2000 + (n % 30), eventName: "Probe", level, message: `Probe ${n}`, fields: { N: n, Name: "x" } };
@@ -119,7 +119,7 @@ describe("the browser log", () => {
     expect((await log.entries()).map((e) => e.fields["N"])).toEqual([2]);
     const names = (await indexedDB.databases()).map((d) => d.name).sort();
     expect(names).toEqual([BROWSER_LOG_DATABASE, userStoreName(BROWSER_LOG_DATABASE, PERSON)].sort());
-    expect(userStoreName(BROWSER_LOG_DATABASE, PERSON)).toBe("fadenstack-log:tenant-1:user-1");
+    expect(userStoreName(BROWSER_LOG_DATABASE, PERSON)).toBe(`fadenstack-log:tenant-1:${keptUserId("user-1")}`);
     log.usePrincipal(undefined);
     expect((await log.entries()).map((e) => e.fields["N"])).toEqual([1]); // not moved
   });

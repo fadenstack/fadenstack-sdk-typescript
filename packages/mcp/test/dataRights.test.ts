@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FadenstackClient, loginWithPassword } from "@fadenstack/client";
 import { ApprovalDecision, FadenstackAgent, MemoryApprovalStore, MemorySessionStore } from "@fadenstack/agents";
-import { FakeGateway } from "@fadenstack/testing";
+import { FakeGateway, keptUserId } from "@fadenstack/testing";
 import { mcpModule, type McpModule } from "@fadenstack/mcp";
 
 import { FakeMcpServer } from "./fakeServer.js";
@@ -52,8 +52,8 @@ describe("the person's MCP servers and their data", () => {
     const result = await anna.deleteMyData();
 
     expect(result.storesCleared).toBe(2); // her key and her servers (the sessions and approvals here are the host's own, in memory)
-    expect(await mcpNames()).toEqual(["fadenstack-mcp:tenant-1:user-2"]); // Ben's is left
-    expect((await names()).filter((n) => n?.startsWith("fadenstack-keys:"))).toEqual(["fadenstack-keys:tenant-1:user-2"]);
+    expect(await mcpNames()).toEqual([`fadenstack-mcp:tenant-1:${keptUserId("user-2")}`]); // Ben's is left
+    expect((await names()).filter((n) => n?.startsWith("fadenstack-keys:"))).toEqual([`fadenstack-keys:tenant-1:${keptUserId("user-2")}`]);
     expect(await annas.servers()).toEqual([]); // and goes on: a new, empty list
     await anna.dispose();
 

@@ -14,7 +14,7 @@ import {
   type StoreProblem,
   type TranscriptEntry,
 } from "@fadenstack/agents";
-import { FakeGateway, lastToolResults, type FakeGatewayOptions, type FakeModel } from "@fadenstack/testing";
+import { FakeGateway, lastToolResults, type FakeGatewayOptions, type FakeModel, keptUserId } from "@fadenstack/testing";
 
 import { PAGE_CONTRACT, Pages } from "./helpers.js";
 
@@ -99,7 +99,7 @@ describe("my data on this device", () => {
     }
   }
 
-  const USER_ONE = ["fadenstack-approvals:tenant-1:user-1", "fadenstack-keys:tenant-1:user-1", "fadenstack-sessions:tenant-1:user-1"];
+  const USER_ONE = [`fadenstack-approvals:tenant-1:${keptUserId("user-1")}`, `fadenstack-keys:tenant-1:${keptUserId("user-1")}`, `fadenstack-sessions:tenant-1:${keptUserId("user-1")}`];
 
   describe("the stores the SDK keeps", () => {
     it("are encrypted under a key of the user's own that the page cannot read", async () => {
@@ -243,7 +243,7 @@ describe("my data on this device", () => {
         storesCleared: 5, hostSessionStoreLeft: false, hostApprovalStoreLeft: false, hostStoresLeft: false,
         scope: "thisApp", otherApps: [], sharedDataKept: false, agentsKept: [], otherIdentitiesRemoved: 0, // the only app: it takes the shared data too
       });
-      expect(await names()).toEqual(["fadenstack-approvals:tenant-1:user-2", "fadenstack-keys:tenant-1:user-2", "fadenstack-sessions:tenant-1:user-2"]);
+      expect(await names()).toEqual([`fadenstack-approvals:tenant-1:${keptUserId("user-2")}`, `fadenstack-keys:tenant-1:${keptUserId("user-2")}`, `fadenstack-sessions:tenant-1:${keptUserId("user-2")}`]);
       expect(await anna.listSessions()).toEqual([]);
       expect(await anna.listApprovals()).toEqual([]);
       expect((await anna.exportMyData()).counts).toMatchObject({ sessions: 0, approvals: 0 });
@@ -263,7 +263,7 @@ describe("my data on this device", () => {
       await chat(anna);
       // The skills package keeps the person's skills in this database; the agents package does not import it.
       await new Promise<void>((resolve, reject) => {
-        const open = globalThis.indexedDB.open("fadenstack-skills:tenant-1:user-1", 1); // Anna, the only user here
+        const open = globalThis.indexedDB.open(`fadenstack-skills:tenant-1:${keptUserId("user-1")}`, 1); // Anna, the only user here
         open.onupgradeneeded = () => open.result.createObjectStore("skills");
         open.onsuccess = () => { open.result.close(); resolve(); };
         open.onerror = () => reject(open.error);
@@ -414,7 +414,7 @@ describe("my data on this device", () => {
       await chat(anna);
       // another tab of an older app: it holds the sessions database open and does not let go when asked
       const other = await new Promise<IDBDatabase>((resolve, reject) => {
-        const open = indexedDB.open("fadenstack-sessions:tenant-1:user-1");
+        const open = indexedDB.open(`fadenstack-sessions:tenant-1:${keptUserId("user-1")}`);
         open.onsuccess = () => resolve(open.result);
         open.onerror = () => reject(open.error);
       });
@@ -424,7 +424,7 @@ describe("my data on this device", () => {
 
       expect(result.left).toEqual({ databases: 1, identities: 0 });
       expect(result.storesCleared).toBe(4); // the other four went
-      expect(await names()).toEqual(["fadenstack-sessions:tenant-1:user-1"]);
+      expect(await names()).toEqual([`fadenstack-sessions:tenant-1:${keptUserId("user-1")}`]);
       // the deletion waited, and finishes once the other tab lets go
       other.close();
       await vi.waitFor(async () => expect(await names()).toEqual([]));

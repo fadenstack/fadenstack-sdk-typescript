@@ -19,12 +19,18 @@ import {
   type SkillOption,
   type ToolDefinition,
   type ToolMode,
+  SERVER_KEY_LENGTH,
+  SERVER_USER_PREFIX,
+  isServerUserId,
+  serverKey,
+  serverUserId,
 } from "@fadenstack/client";
 
 import type { PermissionMode } from "./approvals.js";
 import { type ApprovalStore, type StoredApproval } from "./approvalStore.js";
 import { ARGUMENTS_SHA256_FEATURE, AuditRetention, MemoryAuditLog, type AuditExportFormat, type AuditLog, type AuditVerification } from "./audit.js";
-import { pageLocalStorage, type StorePrincipal } from "./userData.js";
+import { pageLocalStorage, userLocalKey, type StorePrincipal } from "./userData.js";
+import { earlierStores, otherAddressStores } from "./earlierStores.js";
 import { confirmIdentities, listIdentityEntries, removeIdentity, type IdentityContext, type MyDataIdentity } from "./myDataIdentities.js";
 import { DefaultStores, buildExport, deleteHostData, deleteHostIdentityData, deleteUserDatabases, hostDataKept, deleteUserLocalStorage, userDatabaseNames, type DataDeletion, type MyDataExport } from "./dataRights.js";
 import {
@@ -67,6 +73,31 @@ import { addStopResults, emptyStopResult, type StopAllResult, type StopPlan } fr
 /** How old the profile may be when a session starts or opens before it is read again (39 F8). */
 export const PROFILE_MAX_AGE_MS = 60_000;
 
+/** The earlier stores the person was told about, kept under `key`; a store that refuses tells again at the next start. */
+function readTold(key: string): { items: string[]; save(items: string[]): void } {
+  const storage = pageLocalStorage();
+  let items: string[] = [];
+  try {
+    const parsed: unknown = JSON.parse(storage?.getItem(key) ?? "[]");
+    if (Array.isArray(parsed)) items = parsed.filter((item): item is string => typeof item === "string").slice(0, 64);
+  } catch {
+    // unreadable: as if none was told
+  }
+  return {
+    items,
+    save(next) {
+      try {
+        storage?.setItem(key, JSON.stringify([...new Set(next)].slice(-64)));
+      } catch {
+        // not kept: told again at the next start
+      }
+    },
+  };
+}
+
+/** The `localStorage` name (`userLocalKey`) of the earlier stores the person was told about: each is told once (Compliance, 22 Dec 2026). */
+const EARLIER_TOLD = "earlierTold";
+
 /**
  * An agent served by a Fadenstack server and run on this device: its profile, its tools, and its sessions.
  * The loop runs here; every model call goes through the gateway. .NET: `Fadenstack.Agents.FadenstackAgent`.
@@ -98,6 +129,10 @@ export class FadenstackAgent implements AgentSwitch {
   #sessions: SessionStore | undefined;
   #approvalStore: ApprovalStore | undefined;
   #storesFor: string | undefined;
+  // The id this agent keeps for each server person it resolved (server key, tenant, user), so a refresh keeps the same one.
+  readonly #keptIds = new Map<string, string>();
+  #earlierAside = false;
+  #earlierElsewhere = false;
   #reasoningStore: ReasoningStore | undefined;
   #reasoningChoices: ReasoningChoices = ReasoningChoices.everything;
   #reasoningPick: ReasoningLevel | undefined;
@@ -430,6 +465,78 @@ export class FadenstackAgent implements AgentSwitch {
    * The profile under the machine policy: what it forbids is off whatever the server or the person says (R3-8); it never
    * turns on what they left off.
    */
+  /**
+   * The profile with the id the SDK keeps for a server's person: `s.<server key>.<user id>`, so two servers that give the same
+   * tenant and user id never share the person's stores on this device. The stores an earlier SDK kept under the ids alone stay
+   * in place when every app record there names this server; otherwise they are left unopened, and when they may be this
+   * person's, `earlierDataSetAside` says so (`earlierStores`). The server still gets its own ids: requests never carry this one.
+   * OWASP ASVS 5.0 V8.2.2. .NET: `AgentPrincipal.UserId`; Python: `principal.user_id`.
+   */
+  async #keyed(profile: AgentProfile): Promise<AgentProfile> {
+    const principal = profile.principal;
+    const options = this.serverClient?.options;
+    if (!principal || options === undefined) return profile;
+    // The gateway names the person (the profile comes from `serverUrl`), so its address keys the data: two apps of one server,
+    // one with a separate `apiUrl`, share the person's stores. An earlier record names this server by either address.
+    const key = await serverKey(options.serverUrl.toString());
+    if (key === undefined) throw new FadenstackError("The server's address cannot key the person's data on this device.");
+    const apiKey = options.apiUrl === undefined ? undefined : await serverKey(options.apiUrl.toString());
+    const resolved = `${key}\n${principal.tenantId}\n${principal.userId}`;
+    let kept = this.#keptIds.get(resolved);
+    if (kept === undefined) {
+      const earlier = await earlierStores(globalThis.indexedDB, { tenantId: principal.tenantId, userId: principal.userId }, key, apiKey);
+      kept = earlier === "keep" ? principal.userId : serverUserId(key, principal.userId);
+      const others = earlier === "keep" ? [] : await otherAddressStores(globalThis.indexedDB, { tenantId: principal.tenantId, userId: principal.userId }, key);
+      const found = [...(earlier === "aside" ? ["aside"] : []), ...(earlier === "theirs" ? ["elsewhere"] : []), ...others.map((k) => `elsewhere:${k}`)];
+      const told = readTold(userLocalKey(EARLIER_TOLD, { tenantId: principal.tenantId, userId: kept }));
+      const fresh = found.filter((item) => !told.items.includes(item));
+      if (fresh.includes("aside")) this.#earlierAside = true;
+      if (fresh.some((item) => item.startsWith("elsewhere"))) this.#earlierElsewhere = true;
+      if (fresh.length > 0) told.save([...told.items, ...fresh]);
+      this.#keptIds.set(resolved, kept);
+    }
+    return kept === principal.userId ? profile : { ...profile, principal: { ...principal, userId: kept } };
+  }
+
+  /**
+   * The principal as the server named it: the profile's, with the user id the server gave rather than the one the SDK keeps
+   * (`s.<key>.<id>`). What the server answers (a host tool check, a command) is compared with this one. Exact, because an
+   * earlier id that starts with `s.` is never kept in place (`earlierStores`).
+   * @internal
+   */
+  get serverPrincipal(): AgentPrincipal | undefined {
+    const principal = this.profile.principal;
+    if (!principal || !isServerUserId(principal.userId)) return principal;
+    return { ...principal, userId: principal.userId.slice(SERVER_USER_PREFIX.length + SERVER_KEY_LENGTH + 1) };
+  }
+
+  /**
+   * Data an earlier SDK kept on this device under the signed-in ids may belong to more than one server, so it was not opened:
+   * the person starts fresh and "Remove my data" offers it as an earlier connection. True from the start until the person
+   * acknowledges it (`acknowledgeEarlierDataSetAside`). .NET: `FadenstackAgent.EarlierDataSetAside`.
+   */
+  get earlierDataSetAside(): boolean {
+    return this.#earlierAside;
+  }
+
+  /**
+   * This device keeps data of the same tenant and user under another server address, not opened: the same server at an earlier
+   * address, or another server with the same ids. "Remove my data" names it by its address. True from the start until the person
+   * acknowledges it. .NET: `FadenstackAgent.EarlierDataOtherAddress`.
+   */
+  get earlierDataOtherAddress(): boolean {
+    return this.#earlierElsewhere;
+  }
+
+  /**
+   * The person has read the notices: they go for this run. Each earlier store is told once anyway: the next start shows a notice
+   * only for one found since (kept in `localStorage`; where that refuses, it shows again at the next start).
+   */
+  acknowledgeEarlierDataSetAside(): void {
+    this.#earlierAside = false;
+    this.#earlierElsewhere = false;
+  }
+
   #narrowed(profile: AgentProfile): AgentProfile {
     const policy = this.machinePolicy;
     const off = { mode: "disable", developerMode: false };
@@ -498,7 +605,7 @@ export class FadenstackAgent implements AgentSwitch {
   /** Refresh mutable approval controls; an identity/contract change requires a new reviewed agent context. */
   async refreshPolicy(signal?: AbortSignal): Promise<void> {
     const before = this.profile;
-    const fresh = this.#narrowed(await this.backend.getProfile(signal));
+    const fresh = await this.#keyed(this.#narrowed(await this.backend.getProfile(signal)));
     this.#assertHostPolicySupport(fresh);
     const binding = (p: AgentProfile) => JSON.stringify({ id: p.id, slug: p.slug, version: p.version, draft: p.draft,
       principal: p.principal, contract: p.hostToolContract, instructions: p.instructionsSha256,
@@ -543,7 +650,7 @@ export class FadenstackAgent implements AgentSwitch {
     if (!before || (!force && this.clock() - this.#profileRead < PROFILE_MAX_AGE_MS)) return;
     let fresh: AgentProfile;
     try {
-      fresh = this.#narrowed(await this.backend.getProfile(signal));
+      fresh = await this.#keyed(this.#narrowed(await this.backend.getProfile(signal)));
       this.#checkModules(fresh);
     } catch (error) {
       if (signal?.aborted) throw signal.reason ?? error;
@@ -753,7 +860,7 @@ export class FadenstackAgent implements AgentSwitch {
   }
 
   async #start(signal?: AbortSignal): Promise<void> {
-    const profile = this.#narrowed(await this.backend.getProfile(signal));
+    const profile = await this.#keyed(this.#narrowed(await this.backend.getProfile(signal)));
     this.#assertHostPolicySupport(profile);
     this.#checkModules(profile);
     const hosts = settleHostTools(this.settings.tools, profile);

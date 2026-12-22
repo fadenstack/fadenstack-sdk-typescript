@@ -29,7 +29,7 @@ import {
   type LocalLanguageStore,
   type ToolSource,
 } from "@fadenstack/agents";
-import { FakeGateway, OpenAiFake } from "@fadenstack/testing";
+import { FakeGateway, OpenAiFake, keptUserId } from "@fadenstack/testing";
 
 import { PAGE_CONTRACT, Pages, setup } from "./helpers.js";
 
@@ -412,7 +412,7 @@ describe("the data guard (I02 commit 13)", () => {
     await anna.start();
     expect(await anna.listSessions()).toEqual([]);
     await anna.dispose();
-    expect(await names()).toContain("fadenstack-sessions:tenant-1:user-1");
+    expect(await names()).toContain(`fadenstack-sessions:tenant-1:${keptUserId("user-1")}`);
 
     // The older chat is still in the shared database, where it was; the standalone one is still in its own.
     const again = FadenstackAgent.createBuilder().useClient(client).addTools(new Pages().read).build();

@@ -7,7 +7,7 @@ import {
   ApprovalDecision, FadenstackAgent, IndexedDbApprovalStore, IndexedDbAppRecords, IndexedDbReasoningStore, IndexedDbSessionStore,
   STANDALONE_PRINCIPAL, hostKeyPrefix, userStoreName, type HostDataRemoval, type MyDataIdentity, type StorePrincipal,
 } from "@fadenstack/agents";
-import { FakeGateway } from "@fadenstack/testing";
+import { FakeGateway, keptUserId } from "@fadenstack/testing";
 
 import { parseStoreName, principalOf } from "../src/myDataIdentities.js";
 
@@ -44,7 +44,7 @@ describe("my data: the device's other identities", () => {
   const EARLIER = "https://ai.example.test/";
   const LONG_AGO = "2026-10-01T09:00:00.000Z";
   const RECENT = "2026-11-12T09:00:00.000Z";
-  const IN_USE: StorePrincipal = { tenantId: "tenant-1", userId: "user-1" };
+  const IN_USE: StorePrincipal = { tenantId: "tenant-1", userId: keptUserId("user-1") };
   const SERVER_USER: StorePrincipal = { tenantId: "tenant-1", userId: "user-2" };
   const OLD_USER: StorePrincipal = { tenantId: "tenant-1", userId: "user-3" };
   const OTHER_APP_USER: StorePrincipal = { tenantId: "tenant-1", userId: "user-4" };
@@ -269,7 +269,8 @@ describe("my data: the device's other identities", () => {
     await a.start();
     await seedAll();
     await seedShared(OLD_USER);
-    for (const user of ["user-1", "user-2", "user-3"]) localStorage.setItem(`nc.${user}.panel`, "wide");
+    // The host keys its data by the id the SDK gives it: for Anna, who had nothing here before, the kept id (051).
+    for (const user of [keptUserId("user-1"), "user-2", "user-3"]) localStorage.setItem(`nc.${user}.panel`, "wide");
     localStorage.setItem("fadenstack.language:tenant-1:user-3", "de");
     await new Promise<void>((resolve) => { const open = indexedDB.open("nc-files-user-2"); open.onsuccess = () => { open.result.close(); resolve(); }; });
     const ticked = (await a.myDataIdentities("thisApp")).find((i) => i.server === EARLIER)!;
@@ -277,13 +278,13 @@ describe("my data: the device's other identities", () => {
     await a.deleteMyData({ scope: "thisApp", alsoFor: [ticked] });
 
     expect(asked.filter((i) => (i as { removing: boolean }).removing)).toEqual([
-      { tenantId: "tenant-1", userId: "user-1", inUse: true, removing: true, isOwnAi: false },
+      { tenantId: "tenant-1", userId: keptUserId("user-1"), inUse: true, removing: true, isOwnAi: false },
       { tenantId: "tenant-1", userId: "user-2", inUse: false, removing: true, isOwnAi: false },
     ]);
     // The device's other identities are asked too, only so that their keys stay (0.3.4).
     expect(asked.filter((i) => !(i as { removing: boolean }).removing).map((i) => (i as { userId: string }).userId).sort())
       .toEqual(["standalone", "user-3", "user-4"]);
-    expect(localStorage.getItem("nc.user-1.panel")).toBeNull();
+    expect(localStorage.getItem(`nc.${keptUserId("user-1")}.panel`)).toBeNull();
     expect(localStorage.getItem("nc.user-2.panel")).toBeNull();
     expect(localStorage.getItem("nc.user-3.panel")).toBe("wide"); // not ticked
     expect(localStorage.getItem("fadenstack.language:tenant-1:user-3")).toBe("de"); // the SDK's namespace: never through the host
@@ -343,18 +344,18 @@ describe("my data: the device's other identities", () => {
 
     it("a host that moves to hostKeyPrefix and still lists its older prefix loses no one's old or new keys but the person's", async () => {
       const a = await annaWith((identity) => ({ localStoragePrefixes: [hostKeyPrefix("nc", identity), `nc.${identity.userId}.`] }));
-      for (const p of [{ tenantId: "tenant-1", userId: "user-1" }, SMITH]) {
+      for (const p of [{ tenantId: "tenant-1", userId: keptUserId("user-1") }, SMITH]) {
         localStorage.setItem(`${hostKeyPrefix("nc", p)}panel`, "new");
         localStorage.setItem(`nc.${p.userId}.panel`, "old");
       }
 
       await a.deleteMyData({ scope: "thisApp" });
 
-      expect(localStorage.getItem(`${hostKeyPrefix("nc", { tenantId: "tenant-1", userId: "user-1" })}panel`)).toBeNull();
+      expect(localStorage.getItem(`${hostKeyPrefix("nc", { tenantId: "tenant-1", userId: keptUserId("user-1") })}panel`)).toBeNull();
       expect(localStorage.getItem("nc.user-1.panel")).toBeNull();
       expect(localStorage.getItem(`${hostKeyPrefix("nc", SMITH)}panel`)).toBe("new");
       expect(localStorage.getItem("nc.user-1.smith.panel")).toBe("old");
-    });
+    }, 30_000); // slow only on a loaded machine: it passes alone in under 5 s
   });
 
   it("hostKeyPrefix gives each identity a prefix that starts no other identity's", () => {
@@ -389,7 +390,8 @@ describe("my data: the device's other identities", () => {
     const deletion = await a.deleteMyData({ scope: "allApps" });
 
     expect(deletion.otherIdentitiesRemoved).toBe(0);
-    expect((await databases()).filter((n) => !n.endsWith(":tenant-1:user-1"))).toEqual(before.filter((n) => !n.endsWith(":tenant-1:user-1")));
+    const annas = `:tenant-1:${keptUserId("user-1")}`;
+    expect((await databases()).filter((n) => !n.endsWith(annas))).toEqual(before.filter((n) => !n.endsWith(annas)));
   });
 
   it("an identity a fresh listing does not hold is refused and nothing is removed", async () => {

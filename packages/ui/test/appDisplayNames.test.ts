@@ -3,13 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FadenstackClient, loginWithPassword } from "@fadenstack/client";
 import { ApprovalDecision, FadenstackAgent, IndexedDbAppRecords, appDisplayName, cleanDisplayNames, userStoreName, type AppDisplayNames } from "@fadenstack/agents";
-import { FakeGateway } from "@fadenstack/testing";
+import { FakeGateway, keptUserId } from "@fadenstack/testing";
 import { MyDataSettingsViewModel, aboutView, builtInStrings } from "@fadenstack/ui";
 
 // An app's name in the panel's texts (0.3.1): the name stays English (manifest, records, record of tool calls), the texts quote it after
 // a noun, and an optional display name per language replaces it in the texts only, through the shared app list.
 
-const PERSON = { tenantId: "tenant-1", userId: "user-1" };
+const PERSON = { tenantId: "tenant-1", userId: keptUserId("user-1") };
 const CHROME = "Chrome extension";
 const WORD = "Word add-in";
 const CHROME_NAMES: AppDisplayNames = { de: "Chrome-Erweiterung", "zh-Hans": "Chrome 扩展" };

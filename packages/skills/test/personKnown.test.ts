@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { FadenstackClient, loginWithPassword } from "@fadenstack/client";
 import { FadenstackAgent, MemoryApprovalStore, MemorySessionStore, ApprovalDecision } from "@fadenstack/agents";
-import { FakeGateway } from "@fadenstack/testing";
+import { FakeGateway, keptUserId } from "@fadenstack/testing";
 import { MemorySkillStore, SkillsPersonUnknownError, skillsModule, type SkillsModule } from "@fadenstack/skills";
 
 import { BUNDLED_SLIDE_DESIGN, doc } from "./workshopRig.js";
@@ -50,7 +50,7 @@ describe("whose skills these are", () => {
     await (await agent.startSession()).send("Hi");
 
     expect((await module.store!.list()).map((s) => s.name)).toEqual(["annas"]);
-    expect(await names(factory)).toEqual(["fadenstack-skills:tenant-1:user-1"]);
+    expect(await names(factory)).toEqual([`fadenstack-skills:tenant-1:${keptUserId("user-1")}`]);
     expect(module.skillNames).toEqual(expect.arrayContaining(["annas"]));
     await agent.dispose();
   });
@@ -62,7 +62,7 @@ describe("whose skills these are", () => {
     await agent.start();
 
     await module.store!.add(standard("annas")); // an editor can work on the person's skills
-    expect(await names(factory)).toEqual(["fadenstack-skills:tenant-1:user-1"]);
+    expect(await names(factory)).toEqual([`fadenstack-skills:tenant-1:${keptUserId("user-1")}`]);
     await (await agent.startSession()).send("Hi");
 
     expect(module.instructions).toBeUndefined();

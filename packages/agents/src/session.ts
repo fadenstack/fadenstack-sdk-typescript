@@ -1559,7 +1559,7 @@ class Turn {
         const decision = await this.#agent.backend.checkHostTool({ name: tool.name, arguments: JSON.parse(inputJson) as Record<string, unknown>,
           origin: "model_tool", callId: call.id, phase: "prepare", toolMode: narrowestMode(this.#mode, this.#session.effectiveToolMode),
           schemaSha256: await commandSchemaHash(tool.parameters), conversationId: this.#session.id, turnId: this.#id }, signal);
-        if (!this.#agent.profile.principal || commandJson(decision.principal) !== commandJson(this.#agent.profile.principal))
+        if (!this.#agent.serverPrincipal || commandJson(decision.principal) !== commandJson(this.#agent.serverPrincipal))
           throw new Error("The host call's authenticated identity changed.");
         if (decision.decision === "deny") {
           this.#toolDenied = true;
@@ -1765,7 +1765,7 @@ class Turn {
     const before = policy.decision;
     if (checked.decision === "deny" || checked.profileStamp !== before.profileStamp || checked.argumentsStamp !== before.argumentsStamp
       || checked.decisionStamp !== before.decisionStamp || commandJson(checked.principal) !== commandJson(before.principal)
-      || commandJson(checked.principal) !== commandJson(this.#agent.profile.principal))
+      || commandJson(checked.principal) !== commandJson(this.#agent.serverPrincipal))
       throw new Error("The host call's identity or central policy changed. Review it again.");
     signal.throwIfAborted();
     if (commandJson(invocation.arguments) !== policy.inputJson) throw new Error("Host arguments changed after approval.");
@@ -1788,7 +1788,7 @@ class Turn {
       conversationId: this.#session.id, turnId: this.#id };
     const resource = this.#agent.backend;
     const prepared = await resource.checkHostTool({ ...base, phase: "prepare" }, signal);
-    if (!this.#agent.profile.principal || commandJson(prepared.principal) !== commandJson(this.#agent.profile.principal)) {
+    if (!this.#agent.serverPrincipal || commandJson(prepared.principal) !== commandJson(this.#agent.serverPrincipal)) {
       throw new Error("The command's authenticated identity does not match the active agent profile.");
     }
     const toolClass = stricterClass(invocation.toolClass, prepared.toolClass);

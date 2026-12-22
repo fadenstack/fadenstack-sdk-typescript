@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FadenstackClient, loginWithPassword } from "@fadenstack/client";
 import { ApprovalDecision, FadenstackAgent, MemoryApprovalStore, MemorySessionStore, userStoreName } from "@fadenstack/agents";
-import { FakeGateway, lastToolResults, type FakeModel } from "@fadenstack/testing";
+import { FakeGateway, lastToolResults, type FakeModel, keptUserId } from "@fadenstack/testing";
 
 import { PAGE_CONTRACT, Pages } from "./helpers.js";
 
@@ -42,7 +42,7 @@ describe("stores per signed-in user", () => {
     await (await anna.startSession("ask")).send("write");
     await anna.dispose();
 
-    expect(await names()).toEqual(["fadenstack-approvals:tenant-1:user-1", "fadenstack-keys:tenant-1:user-1", "fadenstack-sessions:tenant-1:user-1"]);
+    expect(await names()).toEqual([`fadenstack-approvals:tenant-1:${keptUserId("user-1")}`, `fadenstack-keys:tenant-1:${keptUserId("user-1")}`, `fadenstack-sessions:tenant-1:${keptUserId("user-1")}`]);
   });
 
   it("never lets two people in one browser profile see each other's chats or what they allowed always", async () => {
@@ -98,7 +98,7 @@ describe("stores per signed-in user", () => {
     expect(agent.sessionStore).toBe(sessions);
     expect(agent.approvalStore).toBe(approvals);
     // The stores are the host's; the record of tool calls is the SDK's own and durable, so the person's key (for sealing it) exists now.
-    expect(await names()).toEqual(["fadenstack-keys:tenant-1:user-1"]);
+    expect(await names()).toEqual([`fadenstack-keys:tenant-1:${keptUserId("user-1")}`]);
     expect(await agent.listApprovals()).toHaveLength(1);
   });
 

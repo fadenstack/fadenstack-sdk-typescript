@@ -6,7 +6,7 @@ import {
   AgentDefinition, ApprovalDecision, BROWSER_LOG_DATABASE, FadenstackAgent, IndexedDbAppRecords, STANDALONE_PRINCIPAL, userStoreName,
   type DataDeletion,
 } from "@fadenstack/agents";
-import { FakeGateway, OpenAiFake } from "@fadenstack/testing";
+import { FakeGateway, OpenAiFake, keptUserId } from "@fadenstack/testing";
 
 /**
  * "Remove my data…" takes only the calling app's data; the shared data goes only when no other Fadenstack app in this browser uses
@@ -23,7 +23,7 @@ describe("my data per app", () => {
     vi.unstubAllGlobals();
   });
 
-  const PERSON = { tenantId: "tenant-1", userId: "user-1" };
+  const PERSON = { tenantId: "tenant-1", userId: keptUserId("user-1") };
   const APP_A = "Word add-in";
   const APP_B = "Desktop agent";
   const AGENT_A = "docs";

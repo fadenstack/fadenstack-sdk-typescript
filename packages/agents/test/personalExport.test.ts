@@ -3,14 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FadenstackClient, loginWithPassword } from "@fadenstack/client";
 import { ApprovalDecision, FadenstackAgent, MemoryApprovalStore, MemorySessionStore, userLocalKey } from "@fadenstack/agents";
-import { FakeGateway } from "@fadenstack/testing";
+import { FakeGateway, keptUserId } from "@fadenstack/testing";
 
 /** The export holds all the deletion removes, without secrets (GDPR Art. 15 and 20; as .NET's `DataExport`). */
 describe("exportMyData beyond sessions and approvals", () => {
   const SECRETS = ["s3cret-header", "s3cret-query", "s3cret-password", "s3cret-unknown", "s3cret-user"];
   const users = [{ email: "anna@example.com", password: "secret" }, { email: "ben@example.com", password: "secret" }];
-  const ANNA = ":tenant-1:user-1";
-  const BEN = ":tenant-1:user-2";
+  const ANNA = `:tenant-1:${keptUserId("user-1")}`;
+  const BEN = `:tenant-1:${keptUserId("user-2")}`;
 
   class FakeStorage {
     readonly #map = new Map<string, string>();
@@ -88,8 +88,8 @@ describe("exportMyData beyond sessions and approvals", () => {
   it("hands over every database of the person, without a secret and without key material", async () => {
     await seedPerson(ANNA, "anna");
     await seedPerson(BEN, "ben");
-    localStorage.setItem(userLocalKey("prompts", { tenantId: "tenant-1", userId: "user-1" }), JSON.stringify([{ id: "1", text: "my prompt anna" }]));
-    localStorage.setItem(userLocalKey("language", { tenantId: "tenant-1", userId: "user-1" }), "de");
+    localStorage.setItem(userLocalKey("prompts", { tenantId: "tenant-1", userId: keptUserId("user-1") }), JSON.stringify([{ id: "1", text: "my prompt anna" }]));
+    localStorage.setItem(userLocalKey("language", { tenantId: "tenant-1", userId: keptUserId("user-1") }), "de");
     localStorage.setItem(userLocalKey("language", { tenantId: "tenant-1", userId: "user-2" }), "fr");
     const agent = await agentFor(gateway(), "anna@example.com");
 
@@ -173,7 +173,7 @@ describe("exportMyData beyond sessions and approvals", () => {
   });
 
   it("deleteMyData removes the person's localStorage keys and counts them, and leaves another person's", async () => {
-    const anna = { tenantId: "tenant-1", userId: "user-1" };
+    const anna = { tenantId: "tenant-1", userId: keptUserId("user-1") };
     localStorage.setItem(userLocalKey("prompts", anna), "[]");
     localStorage.setItem(userLocalKey("language", anna), "de");
     localStorage.setItem(userLocalKey("language", { tenantId: "tenant-1", userId: "user-2" }), "fr");

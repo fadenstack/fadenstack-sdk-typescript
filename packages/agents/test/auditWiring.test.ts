@@ -20,7 +20,7 @@ import {
   type AuditLog,
   type AuditRecord,
 } from "@fadenstack/agents";
-import { FakeGateway, lastToolResults, type FakeModel, type FakeReply } from "@fadenstack/testing";
+import { FakeGateway, lastToolResults, type FakeModel, type FakeReply, keptUserId } from "@fadenstack/testing";
 
 import { PAGE_CONTRACT, Pages, setup } from "./helpers.js";
 
@@ -211,7 +211,7 @@ describe("the agent's record of tool calls", () => {
 
   // ---- in the browser: the person's database, "Your data in this browser" ----
 
-  const PERSON = { tenantId: "tenant-1", userId: "user-1" };
+  const PERSON = { tenantId: "tenant-1", userId: keptUserId("user-1") };
   const users = [{ email: "anna@example.com", password: "secret" }];
   const gatewayFor = (model: FakeModel) => new FakeGateway({ users, principal: true, model, agents: [{ slug: "docs", contract: [...PAGE_CONTRACT] }, { slug: "desktop-assistant" }] });
 

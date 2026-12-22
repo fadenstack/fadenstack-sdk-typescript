@@ -1,5 +1,7 @@
 export {
+  FAKE_GATEWAY_KEY,
   FakeGateway,
+  keptUserId,
   lastToolResults,
   lastUserText,
   type CapturedRequest,

@@ -347,6 +347,14 @@ const EVENT_COMMON = ["type", "occurred_at", "conversation_id"];
 const ARGUMENTS_SHA256_FEATURE = "client_events.arguments_sha256";
 const ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 
+/** The server key of the fake gateway's default address, https://faden.test (`serverKey` in @fadenstack/client). */
+export const FAKE_GATEWAY_KEY = "7bb80ba80d36625e5c61c105";
+
+/** The id the SDK keeps on the device for `userId` of the default fake gateway: `s.<key>.<userId>` (`serverUserId`). */
+export function keptUserId(userId: string): string {
+  return `s.${FAKE_GATEWAY_KEY}.${userId}`;
+}
+
 /**
  * A Fadenstack server in a box, for tests and demos: the backend's sign-in and agent tokens, and the gateway's
  * agent routes (profile, chat completions with events, events, approvals), with a scripted model. It checks

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { FadenstackClient, loginWithPassword } from "@fadenstack/client";
 import { FadenstackAgent, MemorySessionStore } from "@fadenstack/agents";
 import { AgentChatViewModel, ApprovalBroker, MemoryPreferenceStore, MemoryPromptStore, UNMARKED_PREFERENCE, immediateScheduler, type FollowsPerson, type PersonSource, type PreferenceStore, type PromptStore } from "@fadenstack/ui";
-import { FakeGateway } from "@fadenstack/testing";
+import { FakeGateway, keptUserId } from "@fadenstack/testing";
 import { testServices } from "./services.js";
 
 /** A store that keeps one value per person, as `browserPreferences()` does, and knows no one until told. */
@@ -33,7 +33,7 @@ describe("a store kept per person", () => {
     const approvals = new ApprovalBroker();
     const agent = FadenstackAgent.createBuilder().useClient(client).useSessionStore(new MemorySessionStore()).useApprovals(approvals).build();
     const preferences = new PerPerson();
-    preferences.values.set("user-1/" + UNMARKED_PREFERENCE, "1");
+    preferences.values.set(keptUserId("user-1") + "/" + UNMARKED_PREFERENCE, "1"); // the id the SDK keeps for a server's person (051)
     preferences.values.set("someone-else/" + UNMARKED_PREFERENCE, "0");
     const followed: PersonSource[] = [];
     const prompts: PromptStore & FollowsPerson = Object.assign(new MemoryPromptStore(), { followPerson: (s: PersonSource) => void followed.push(s) });
@@ -46,8 +46,8 @@ describe("a store kept per person", () => {
 
     await vm.initialize();
 
-    expect(followed[0]!()).toEqual({ principal: expect.objectContaining({ userId: "user-1" }) });
-    expect(preferences.reads.every((r) => r === "user-1")).toBe(true);
+    expect(followed[0]!()).toEqual({ principal: expect.objectContaining({ userId: keptUserId("user-1") }) });
+    expect(preferences.reads.every((r) => r === keptUserId("user-1"))).toBe(true);
     expect(vm.showUnmarkedNotice).toBe(true);
   });
 

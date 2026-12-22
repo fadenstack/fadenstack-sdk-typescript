@@ -6,7 +6,7 @@ import {
   FadenstackAgent, MemoryReasoningStore, MemorySessionStore, REASONING_LEVELS, ReasoningChoices, EntryTypes,
   parseReasoningLevel, reasoningEffort, reasoningWire, type ReasoningLevel,
 } from "@fadenstack/agents";
-import { FakeGateway, type FakeGatewayOptions } from "@fadenstack/testing";
+import { FakeGateway, type FakeGatewayOptions, keptUserId } from "@fadenstack/testing";
 
 // The thinking ladder (.NET ReasoningTests): the levels, the server's cap, the person's pick per person and agent.
 
@@ -216,7 +216,7 @@ describe("the agent's level", () => {
     const first = await agentFor(gateway);
     await first.setReasoning("high");
     await first.dispose();
-    expect((await indexedDB.databases()).map((d) => d.name)).toContain("fadenstack-preferences:tenant-1:user-1");
+    expect((await indexedDB.databases()).map((d) => d.name)).toContain(`fadenstack-preferences:tenant-1:${keptUserId("user-1")}`);
     const second = await agentFor(gateway);
     await second.start();
     expect(second.reasoningChoice).toBe("high");
@@ -255,7 +255,7 @@ describe("the agent's level", () => {
     await first.setReasoning("high");
     await first.dispose();
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const open = indexedDB.open("fadenstack-preferences:tenant-1:user-1"); // as it is: the store adds a `retention` store (version 2)
+      const open = indexedDB.open(`fadenstack-preferences:tenant-1:${keptUserId("user-1")}`); // as it is: the store adds a `retention` store (version 2)
       open.onsuccess = () => resolve(open.result);
       open.onerror = () => reject(open.error);
     });
@@ -280,6 +280,6 @@ describe("the agent's level", () => {
     const other = await agentFor(gateway, "anna@example.com", (b) => b.useSessionStore(new MemorySessionStore())
       .useApprovalStore({ list: async () => [], add: async () => undefined, remove: async () => undefined }));
     await other.setReasoning("low");
-    expect((await indexedDB.databases()).map((d) => d.name)).not.toContain("fadenstack-preferences:tenant-1:user-1");
+    expect((await indexedDB.databases()).map((d) => d.name)).not.toContain(`fadenstack-preferences:tenant-1:${keptUserId("user-1")}`);
   });
 });
