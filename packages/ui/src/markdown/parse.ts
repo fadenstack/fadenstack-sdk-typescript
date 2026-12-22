@@ -1,6 +1,7 @@
 import { Lexer, type Token, type Tokens, type TokensList } from "marked";
 
 import { MAX_NESTING_DEPTH, type CodeBlock, type Inline, type ListItem, type MarkdownBlock } from "./model.js";
+import { trimChars } from "../trimChars.js";
 
 /** A parsed block and where it starts in the source. */
 export interface PlacedBlock {
@@ -48,7 +49,7 @@ class CappedLexer extends Lexer {
   override blockTokens(src: string, tokens?: TokensList, lastParagraphClipped?: boolean): TokensList;
   override blockTokens(src: string, tokens: Token[] | TokensList = [], lastParagraphClipped = false): Token[] | TokensList {
     if (this.#depth >= MAX_NESTING_DEPTH) {
-      const text = src.split("\n").map((line) => line.trimEnd()).join("\n").replace(/^\n+|\n+$/g, "");
+      const text = trimChars(src.split("\n").map((line) => line.trimEnd()).join("\n"), "\n");
       if (text) tokens.push({ type: "paragraph", raw: src, text, tokens: [{ type: "text", raw: text, text }] } as Tokens.Paragraph);
       this.state.top = true;
       return tokens;

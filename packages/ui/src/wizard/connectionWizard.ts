@@ -52,6 +52,7 @@ import {
   type WizardStepHandler,
 } from "./contracts.js";
 import { createEndpointChecker, createSystemClock } from "./services.js";
+import { trimEndChars } from "../trimChars.js";
 
 // The connection wizard (sdk/51 F15, I15): one state machine for "Connect to my organisation" (pairing, the password
 // fallback) and "Use my own AI" (acceptance, the key, the check, the model), and for Settings > Connection. .NET:
@@ -143,7 +144,7 @@ type Steps = "done" | "stopped" | "stale";
 
 const sameText = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 /** An address without its query, fragment or closing slash, for comparing a typed address with the policy's. */
-const placeOfUrl = (url: URL): string => `${url.origin}${url.pathname}`.replace(/\/+$/, "").toLowerCase();
+const placeOfUrl = (url: URL): string => trimEndChars(`${url.origin}${url.pathname}`, "/").toLowerCase();
 const DIGICERT_DOMAIN = "digicert.com";
 
 const isThenable = <T>(value: T | Promise<T>): value is Promise<T> => typeof (value as { then?: unknown } | null)?.then === "function";

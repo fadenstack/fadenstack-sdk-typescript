@@ -8,6 +8,7 @@ import type { AgentContext, ChangingToolSource, FadenstackModule } from "./stage
 import { CORE_TOOL_SOURCE, defineTool, type AgentTool } from "./tools.js";
 import { fenceText } from "./untrustedContent.js";
 import { userStoreName, type StorePrincipal } from "./userData.js";
+import { trimEndChars } from "./trimChars.js";
 
 /** Where `web_search` asks (sdk/51 F06): none until the person picks one. .NET: `WebSearchProvider`. */
 export type WebSearchProvider = "none" | "brave" | "searxng";
@@ -384,7 +385,7 @@ export class WebSearchModule implements FadenstackModule, ChangingToolSource {
       url = `${BRAVE}?q=${encodeURIComponent(wanted)}&count=${count}`;
       headers["X-Subscription-Token"] = key;
     } else if (settings.provider === "searxng" && settings.searxngUrl) {
-      url = `${settings.searxngUrl.replace(/\/+$/, "")}/search?q=${encodeURIComponent(wanted)}&format=json`;
+      url = `${trimEndChars(settings.searxngUrl, "/")}/search?q=${encodeURIComponent(wanted)}&format=json`;
     } else {
       writeLog(logger, AgentLog.webSearchFailed, { Provider: provider, Kind: "not_configured" });
       return "Web search is not set up: no provider is chosen, or its key is missing.";

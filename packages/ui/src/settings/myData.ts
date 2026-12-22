@@ -4,6 +4,7 @@ import { formatNumber } from "../format.js";
 import { Observable } from "../observable.js";
 import { englishStrings, type UiStrings } from "../strings.js";
 import type { StringsSource } from "../skills/contracts.js";
+import { trimChars } from "../trimChars.js";
 
 /**
  * What a source adds when it keeps the person's record of tool calls (sdk/51 8.10): the check of the record and its export as a web
@@ -516,7 +517,7 @@ export class MyDataSettingsViewModel extends Observable {
   #fileName(scope: DataScope): string {
     const day = new Date().toISOString().slice(0, 10);
     if (scope === "allApps") return `fadenstack-all-my-data-${day}.json`;
-    const slug = this.appName.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "app";
+    const slug = trimChars(this.appName.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-"), "-") || "app";
     return `fadenstack-my-data-${slug}-${day}.json`;
   }
 

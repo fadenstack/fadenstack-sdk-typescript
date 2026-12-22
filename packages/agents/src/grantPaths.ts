@@ -1,4 +1,5 @@
 import type { GrantTarget } from "@fadenstack/client";
+import { trimEndChars } from "./trimChars.js";
 
 /**
  * Where a stretch of work's places lead, as far as an SDK in a browser or a sandbox can tell (sdk/38 §6; ASVS 5.0 5.3.2,
@@ -45,7 +46,7 @@ export function lies(type: GrantTarget["type"], target: string, place: string): 
   return named.startsWith(under);
 }
 
-const slashed = (value: string) => value.replace(/\\/g, "/").replace(/\/+$/, "");
+const slashed = (value: string) => trimEndChars(value.replace(/\\/g, "/"), "/");
 
 function origin(value: string): string | undefined {
   try {

@@ -1,3 +1,5 @@
+import { trimEndChars } from "../trimChars.js";
+
 /**
  * The routes of an OpenAI-compatible endpoint, relative to its base (which includes `/v1`, the OpenAI convention):
  * `{base}/chat/completions` and `{base}/models`, with or without a trailing slash on the base. Azure OpenAI's v1 API is the
@@ -22,7 +24,7 @@ export function endpointBase(baseUrl: string | URL): URL {
     // A key in the address would be written wherever the address is (settings, logs): it goes into the key provider.
     throw new TypeError("An endpoint's address carries no user name or password: give the key separately.");
   }
-  return new URL(`${url.pathname.replace(/\/+$/, "")}/`, url.origin);
+  return new URL(`${trimEndChars(url.pathname, "/")}/`, url.origin);
 }
 
 /** `{base}/chat/completions`. */

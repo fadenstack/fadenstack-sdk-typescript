@@ -1,5 +1,6 @@
 import type { AgentProfile } from "@fadenstack/client";
 import type { MachinePolicy } from "@fadenstack/agents";
+import { trimEndChars } from "./trimChars.js";
 
 /** Whether a local server may be attached, and why not (shown to the person). .NET: `LocalMcpDecision`. */
 export interface LocalMcpDecision {
@@ -34,7 +35,7 @@ export function mcpSourceNames(url: string): string[] {
   } catch {
     return [];
   }
-  return [...new Set([parsed.href, parsed.origin, parsed.href.replace(/\/+$/, "")])];
+  return [...new Set([parsed.href, parsed.origin, trimEndChars(parsed.href, "/")])];
 }
 
 export const coreLocalMcpPolicy: LocalMcpPolicy = Object.freeze({

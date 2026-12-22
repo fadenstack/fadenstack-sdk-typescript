@@ -27,6 +27,7 @@ import {
   type ServerSignIn,
   type WizardClock,
 } from "./contracts.js";
+import { trimEndChars } from "../trimChars.js";
 
 // The wizard's default services (sdk/51 F15; I15 §2, §3). .NET: WizardServices.cs (`ServerSignIn`, `EndpointChecker`,
 // `SystemWizardClock`).
@@ -69,7 +70,7 @@ class ServerPairing {
 }
 
 const sameText = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
-const place = (url: URL): string => `${url.origin}${url.pathname}`.replace(/\/+$/, "").toLowerCase();
+const place = (url: URL): string => trimEndChars(`${url.origin}${url.pathname}`, "/").toLowerCase();
 
 /**
  * The server side of the wizard over the SDK (`ServerSignIn`): `checkServer`, one `AgentPairing` for all of the app's agents

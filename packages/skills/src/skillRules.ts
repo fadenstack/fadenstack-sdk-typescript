@@ -1,3 +1,5 @@
+import { trimChars } from "./trimChars.js";
+
 /**
  * A skill as the module reads it: the standard fields of a SKILL.md frontmatter, the body (the text after the frontmatter) and
  * the resource files by their listed name. Bundled skills (`SkillsOptions.bundled`) and the person's own (`SkillStore`) have this
@@ -121,7 +123,7 @@ export function extraFrontmatterKey(skillMd: string): string | undefined {
     if (line.length === 0 || /\s/.test(line[0]!) || line[0] === "-" || line[0] === "#") continue;
     const colon = line.indexOf(":");
     if (colon <= 0) continue;
-    const key = line.slice(0, colon).trim().replace(/^["']+|["']+$/g, "");
+    const key = trimChars(line.slice(0, colon).trim(), "\"'");
     if (!STANDARD_FIELDS.includes(key)) return cut(key, 40);
   }
   return undefined;

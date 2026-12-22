@@ -33,6 +33,7 @@ import { checkSkill, type SkillDefinition } from "./skillRules.js";
 import { MemorySkillSwitches, type SkillSwitches } from "./skillSwitches.js";
 import { checkSkillDocument, validName } from "./skillValidator.js";
 import type { SkillStore } from "./store.js";
+import { trimChars } from "./trimChars.js";
 
 /** What the workshop works over. `SkillsModule.workshop()` fills it from the module's own options, so the two agree. */
 export interface SkillWorkshopOptions {
@@ -385,7 +386,7 @@ export function toDefinition(document: SkillDocument): SkillDefinition {
   const definition: SkillDefinition = {
     name: document.name,
     description: document.description,
-    body: document.instructions.replaceAll("\r\n", "\n").replaceAll("\r", "\n").replace(/^\n+|\n+$/g, ""),
+    body: trimChars(document.instructions.replaceAll("\r\n", "\n").replaceAll("\r", "\n"), "\n"),
   };
   if (document.resources.length > 0) definition.resources = Object.fromEntries(document.resources.map((f) => [f.path, skillFileText(f) ?? ""]));
   const yaml = writeExtensionYaml(document.extension);

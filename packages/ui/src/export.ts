@@ -1,6 +1,7 @@
 import { MarkdownPart, ToolCallPart } from "./parts.js";
 import type { UiStrings } from "./strings.js";
 import type { TurnViewModel } from "./turn.js";
+import { trimEndChars } from "./trimChars.js";
 
 /** What a chat's Markdown export is made of. */
 export interface ChatExportInput {
@@ -76,13 +77,15 @@ const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
  * `chat.md` when nothing is left (or the name is one Windows keeps for devices).
  */
 export function chatFileName(title: string): string {
-  const base = title
-    .normalize("NFC")
-    .replace(/\s+/g, "-")
-    .replace(/[^\p{L}\p{N}-]+/gu, "")
-    .replace(/-{2,}/g, "-")
-    .replace(/^-+/, "")
-    .slice(0, 60)
-    .replace(/-+$/, "");
+  const base = trimEndChars(
+    title
+      .normalize("NFC")
+      .replace(/\s+/g, "-")
+      .replace(/[^\p{L}\p{N}-]+/gu, "")
+      .replace(/-{2,}/g, "-")
+      .replace(/^-+/, "")
+      .slice(0, 60),
+    "-",
+  );
   return base && !RESERVED.test(base) ? `${base}.md` : "chat.md";
 }

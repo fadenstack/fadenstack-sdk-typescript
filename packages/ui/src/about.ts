@@ -2,6 +2,7 @@ import { SDK_VERSION } from "@fadenstack/client";
 import { appDisplayName, type AppDisplayNames } from "@fadenstack/agents";
 
 import type { UiStrings } from "./strings.js";
+import { trimEndChars } from "./trimChars.js";
 
 /**
  * The panel's links back to Fadenstack, and what About shows. A link to fadenstack.com carries two things only:
@@ -76,7 +77,7 @@ export function helpLink(server: string | URL): string {
 /** A server's address as About shows it: no sign-in, query or fragment, and no slash at the end. */
 export function serverAddress(server: string | URL): string {
   const url = new URL(server);
-  return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+  return `${url.origin}${trimEndChars(url.pathname, "/")}`;
 }
 
 /** The SDK as About names it. */

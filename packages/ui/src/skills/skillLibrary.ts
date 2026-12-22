@@ -28,6 +28,7 @@ import {
 } from "./contracts.js";
 import { SkillDraftViewModel, type SkillDraftMessage } from "./skillDraft.js";
 import { SkillEditorMode, SkillEditorViewModel, type SkillEditorClosed } from "./skillEditor.js";
+import { trimEndChars } from "../trimChars.js";
 
 /** A skill in the library list: where it comes from, what the person may do with it, and its switch. */
 export class SkillRowViewModel extends Observable {
@@ -606,7 +607,7 @@ export class SkillLibraryViewModel extends Observable {
 type SkillIssueList = NonNullable<ConstructorParameters<typeof SkillEditorViewModel>[0]["readIssues"]>;
 
 function copyName(name: string, taken: ReadonlySet<string>): string {
-  const stem = name.length > SkillLimits.nameMax - 9 ? name.slice(0, SkillLimits.nameMax - 9).replace(/-+$/, "") : name;
+  const stem = name.length > SkillLimits.nameMax - 9 ? trimEndChars(name.slice(0, SkillLimits.nameMax - 9), "-") : name;
   let candidate = `${stem}-copy`;
   for (let n = 2; taken.has(candidate); n++) candidate = `${stem}-copy-${n}`;
   return candidate;

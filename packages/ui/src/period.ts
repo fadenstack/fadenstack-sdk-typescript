@@ -1,4 +1,5 @@
 import type { UiStrings } from "./strings.js";
+import { trimEndChars } from "./trimChars.js";
 
 /**
  * A time a person allows, or the time left, in the panel's words: "15 min", "2 h", "1 h 30 min" -- never "120 min". A
@@ -24,6 +25,6 @@ export function evidenceLevel(evidence: string | null | undefined): "decisions" 
 
 /** A place as Settings and a summary list it: a file's name, else as given. */
 export function shortPlace(identifier: string): string {
-  const name = identifier.replace(/[/\\]+$/, "").split(/[/\\]/).pop();
+  const name = trimEndChars(identifier, "/\\").split(/[/\\]/).pop();
   return name ? name : identifier;
 }

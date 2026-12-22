@@ -1635,7 +1635,11 @@ export class AgentChatViewModel extends Observable implements TurnHost {
   /** The picker's choice: the `$...` the user typed goes, the skill goes with the next message. */
   #pickSkill(skill: SkillOption): void {
     const token = skillToken(this.#input);
-    if (token) this.#input = this.#input.slice(0, token.start).replace(/\s+$/, (space) => (token.start > 0 ? space.slice(0, 1) : ""));
+    if (token) {
+      const before = this.#input.slice(0, token.start);
+      const kept = before.trimEnd();
+      this.#input = kept + (token.start > 0 ? before.slice(kept.length, kept.length + 1) : "");
+    }
     if (!this.#skills.some((s) => s.slug === skill.slug)) this.#skills = [...this.#skills, skill];
     this.notify();
     this.requestComposerFocus();

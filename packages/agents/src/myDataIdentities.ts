@@ -10,6 +10,7 @@ import { IndexedDbReasoningStore } from "./reasoning.js";
 import { IndexedDbSessionStore } from "./indexedDbSessionStore.js";
 import { deleteDatabase } from "./storeSupport.js";
 import { STANDALONE_PRINCIPAL, userStoreName, type StorePrincipal } from "./userData.js";
+import { trimEndChars } from "./trimChars.js";
 
 /**
  * Another identity of this browser profile that keeps Fadenstack data: the person's own AI (standalone), or an account on a server
@@ -243,7 +244,7 @@ async function entryFor(context: IdentityContext, scope: DataScope, factory: IDB
 
 /** The same server as a sign-in's key sees it (`AgentTokenProvider.storeKey`: the address with one trailing slash). */
 function sameSignInServer(a: string, b: string): boolean {
-  return a.replace(/\/+$/, "").toLowerCase() === b.replace(/\/+$/, "").toLowerCase();
+  return trimEndChars(a, "/").toLowerCase() === trimEndChars(b, "/").toLowerCase();
 }
 
 /**

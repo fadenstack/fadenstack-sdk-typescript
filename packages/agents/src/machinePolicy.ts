@@ -3,6 +3,7 @@ import { FadenstackError } from "@fadenstack/client";
 import { AuditRetention } from "./audit.js";
 import { DEFAULT_CHAT_RETENTION, chatRetentionChoice, isValidRetentionChats, isValidRetentionDays, type ChatRetentionChoice } from "./chatRetention.js";
 import { isSupportEmail } from "./supportEmail.js";
+import { trimEndChars } from "./trimChars.js";
 
 /** A machine policy's word on a feature: allowed, forbidden, or allowed only for the listed items. The strings are .NET's `PolicyAccess` names. */
 export const PolicyAccess = Object.freeze({
@@ -178,7 +179,7 @@ export class MachinePolicy {
     if (this.endpoints === null) return true;
     const url = baseUrl instanceof URL ? baseUrl : new URL(baseUrl);
     const origin = url.origin.toLowerCase();
-    const base = url.href.replace(/\/+$/, "").toLowerCase();
+    const base = trimEndChars(url.href, "/").toLowerCase();
     return this.endpoints.some((entry) => {
       let allowed: URL;
       try {
@@ -186,7 +187,7 @@ export class MachinePolicy {
       } catch {
         return false;
       }
-      return allowed.href.replace(/\/+$/, "").toLowerCase() === base || (allowed.pathname === "/" && allowed.origin.toLowerCase() === origin);
+      return trimEndChars(allowed.href, "/").toLowerCase() === base || (allowed.pathname === "/" && allowed.origin.toLowerCase() === origin);
     });
   }
 

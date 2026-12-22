@@ -23,6 +23,7 @@ import { PersonGuardedSkillStore, PersonGuardedSkillSwitches } from "./personGua
 import { openSkillStore, type SkillStore, type StorePrincipal } from "./store.js";
 import { openSkillSwitches, type SkillSwitches } from "./skillSwitches.js";
 import { StoreSkillWorkshop, type SkillWorkshopOptions } from "./skillWorkshop.js";
+import { trimEndChars } from "./trimChars.js";
 
 /** The module's name, as an agent profile's `required_client_modules` would name it. */
 export const SKILLS_MODULE = "skills";
@@ -420,7 +421,7 @@ export function render(selection: SkillSelection, blocks: readonly string[]): st
     if (preferred !== undefined) list += `    <preferred_tools>${xmlEscape(preferred)}</preferred_tools>\n`;
     list += "  </skill>\n";
   }
-  const text = SKILLS_PROMPT.replace("{skills}", () => list.replace(/\n+$/, ""));
+  const text = SKILLS_PROMPT.replace("{skills}", () => trimEndChars(list, "\n"));
   return blocks.length > 0 ? `${text}\n\n${blocks.join("\n\n")}` : text;
 }
 

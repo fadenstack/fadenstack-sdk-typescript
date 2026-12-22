@@ -6,6 +6,7 @@ import {
   type SkillDocument,
   type SkillExtensionFields,
 } from "./skillAuthoring.js";
+import { trimChars, trimEndChars } from "./trimChars.js";
 
 // SKILL.md as text (sdk/51 F04). .NET: SkillMarkdown.cs. Reads the frontmatter and the body, and writes them back with the six
 // standard fields only. The frontmatter is untrusted input, so the reader is small and strict: top-level `key: value` lines,
@@ -30,8 +31,8 @@ export function slugifySkillName(text: string | undefined | null): string {
       hyphen = true;
     }
   }
-  slug = slug.replace(/^-+|-+$/g, "");
-  if (slug.length > SkillLimits.nameMax) slug = slug.slice(0, SkillLimits.nameMax).replace(/-+$/, "");
+  slug = trimChars(slug, "-");
+  if (slug.length > SkillLimits.nameMax) slug = trimEndChars(slug.slice(0, SkillLimits.nameMax), "-");
   return NAME_FORM.test(slug) ? slug : "new-skill";
 }
 
@@ -123,7 +124,7 @@ export function parseSkillMarkdown(input: string | undefined | null): SkillMarkd
     compatibility: compatibility.trim(),
     metadata: { ...metadata },
     allowedTools: allowed.trim(),
-    instructions: body.replace(/^[\n \t]+|[\n \t]+$/g, "").length === 0 ? "" : body.replace(/^\n+/, "").trimEnd(),
+    instructions: trimChars(body, "\n \t").length === 0 ? "" : body.replace(/^\n+/, "").trimEnd(),
     unknownKeys: unknown,
   });
   return { ok: true, document };
@@ -131,7 +132,7 @@ export function parseSkillMarkdown(input: string | undefined | null): SkillMarkd
 
 /** The value of a key: an inline scalar (with continuation lines for a plain one), a block scalar, or a list (joined with spaces). */
 function readValue(inline: string, children: readonly string[]): string | { error: string } {
-  if (inline.length > 0 && (inline[0] === "|" || inline[0] === ">") && inline.slice(1).replace(/^[-+ ]+|[-+ ]+$/g, "").length === 0) {
+  if (inline.length > 0 && (inline[0] === "|" || inline[0] === ">") && trimChars(inline.slice(1), "-+ ").length === 0) {
     const literal = inline[0] === "|";
     const paragraphs: string[] = [];
     let current: string[] = [];
@@ -238,7 +239,7 @@ export function writeSkillMarkdown(document: SkillDocument): string {
   }
   if (document.allowedTools.length > 0) out += `allowed-tools: ${yamlScalar(document.allowedTools)}\n`;
   out += "---\n";
-  const body = (document.instructions ?? "").replaceAll("\r\n", "\n").replaceAll("\r", "\n").replace(/^\n+|\n+$/g, "");
+  const body = trimChars((document.instructions ?? "").replaceAll("\r\n", "\n").replaceAll("\r", "\n"), "\n");
   if (body.length > 0) out += `\n${body}\n`;
   return out;
 }

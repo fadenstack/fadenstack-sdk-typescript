@@ -17,6 +17,7 @@ import {
 
 import { checkSkillDocument, pathProblem, validName } from "./skillValidator.js";
 import { inflateEntry, readZip, writeZip, type ZipEntry } from "./zip.js";
+import { trimEndChars } from "./trimChars.js";
 
 // Import of a zip, and export of a skill as a zip (sdk/51 F04). What comes in is untrusted: a zip is checked entry by entry before
 // any byte is expanded (path traversal and zip-slip, absolute and drive paths, backslashes, links, the number of files, each file's
@@ -65,7 +66,7 @@ export async function analyzeZip(zip: Uint8Array, source: string, services: Impo
       issues.push(skillIssue(SkillIssueCode.UnsafePath, SkillSeverity.Error, "", { detail: "a name that is not text" }));
       continue;
     }
-    const trimmed = entry.isDirectory ? name.replace(/\/+$/, "") : name;
+    const trimmed = entry.isDirectory ? trimEndChars(name, "/") : name;
     if (trimmed.length === 0) continue;
     if (isJunk(trimmed)) continue;
     const problem = pathProblem(trimmed);
