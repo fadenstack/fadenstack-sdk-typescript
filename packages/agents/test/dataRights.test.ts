@@ -383,6 +383,18 @@ describe("my data on this device", () => {
       expect(localStorage.getItem("host-key:x")).toBeNull();
     });
 
+    it("leaves the SDK's own names alone when the host lists them as its own (useHostData)", async () => {
+      const gateway = gatewayFor();
+      localStorage.setItem("host-key:x", "sealed");
+      localStorage.setItem("fadenstack.other-person", "kept");
+      const anna = await agentFor(gateway, "anna@example.com", (b) => b.useHostData({
+        indexedDb: ["fadenstack-skills", "Fadenstack-apps"], localStoragePrefixes: ["host-key:", "fadenstack.", "FADENSTACK", "fade"],
+      }));
+      await anna.deleteMyData({ scope: "thisApp" });
+      expect(localStorage.getItem("host-key:x")).toBeNull();
+      expect(localStorage.getItem("fadenstack.other-person")).toBe("kept");
+    });
+
     it("removes the SDK's data before the host's, so a host removal that fails never keeps it (GDPR Art. 17)", async () => {
       const gateway = gatewayFor();
       const anna = await agentFor(gateway, "anna@example.com", (b) => b.useHostData({ remove: () => Promise.reject(new Error("the host's store is locked")) }));

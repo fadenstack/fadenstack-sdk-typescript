@@ -210,9 +210,9 @@ export async function deleteHostData(
 ): Promise<number> {
   if (!host) return 0;
   let removed = 0;
-  if (factory) for (const name of host.indexedDb ?? []) if (!kept.indexedDb.has(name) && await deleteDatabase(factory, name)) removed++;
-  // an empty prefix would take every key of the page
-  if (storage) removed += removeLocalStorage(storage, (host.localStoragePrefixes ?? []).filter((prefix) => prefix !== ""), kept.localStoragePrefixes);
+  // only the host's own names: an empty prefix would take every key of the page, and an SDK name every identity's data
+  if (factory) for (const name of (host.indexedDb ?? []).filter(hostsOwn)) if (!kept.indexedDb.has(name) && await deleteDatabase(factory, name)) removed++;
+  if (storage) removed += removeLocalStorage(storage, (host.localStoragePrefixes ?? []).filter(hostsOwn), kept.localStoragePrefixes);
   if (host.remove) removed += await host.remove(scope, signal, { scope, otherIdentities: [...otherIdentities] });
   return removed;
 }
