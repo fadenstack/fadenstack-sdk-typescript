@@ -197,7 +197,7 @@ identity is the same person, and nothing of it goes without its tick.
 - **A host app** may keep its own settings, in `chrome.storage` or elsewhere. The app's own documentation describes
   them.
 
-### One prefix per identity ([[version]])
+### One prefix per identity (0.3.4)
 
 Build your key prefixes and database names with `hostKeyPrefix(base, identity)` from `@fadenstack/agents`. It gives
 `<base>:<tenant>:<user>:`, both parts URL-encoded, so no identity's prefix is the start of another's. An empty base
