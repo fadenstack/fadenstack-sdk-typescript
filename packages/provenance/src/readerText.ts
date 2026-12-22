@@ -720,11 +720,18 @@ function linkAt(
 }
 
 /**
+ * The longest text that names a definition, in UTF-16 code units, as CommonMark's 999 characters of a link label: a longer one names
+ * none, so no label is read longer than that, however long a defined label is. Every SDK uses the same number.
+ */
+export const MAX_LABEL_LENGTH = 999;
+
+/**
  * Whether `s` from `from` to `to` is a defined reference label. A label is never shorter than its characters other than spaces and
- * tabs (`solid`), so a longer text is not compared (nested brackets would otherwise make each label read the text again).
+ * tabs (`solid`), so a longer text is not compared (nested brackets would otherwise make each label read the text again), nor is
+ * one longer than `MAX_LABEL_LENGTH`.
  */
 function isDefined(s: string, from: number, to: number, definitions: Definitions, solid: Int32Array | undefined): boolean {
-  if (!solid || solid[to]! - solid[from]! > definitions.longest) return false;
+  if (!solid || to - from > MAX_LABEL_LENGTH || solid[to]! - solid[from]! > definitions.longest) return false;
   return definitions.labels.has(labelOf(s.slice(from, to)));
 }
 

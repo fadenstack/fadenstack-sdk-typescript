@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MAX_LINK_DEPTH, MAX_READER_TEXT_LENGTH, htmlText, markdownText, readerText, readerTextSha256 } from "../src/readerText.js";
+import { MAX_LABEL_LENGTH, MAX_LINK_DEPTH, MAX_READER_TEXT_LENGTH, htmlText, markdownText, readerText, readerTextSha256 } from "../src/readerText.js";
 
 // Compliance's blind review (22 Dec): unclosed tags, quote markers, brackets and links took time growing with the square of their
 // number in the .NET and Python SDKs. The same patterns as the .NET SDK's ReaderTextLinearTests; this reader read them in one pass
@@ -22,6 +22,7 @@ const SLOW: [string, string][] = [
   ["text/markdown", repeat("<a")],
   ["text/markdown", "[x]: /u\n" + "[".repeat(200_000) + "x" + "]".repeat(200_000)],
   ["text/markdown", "[" + "x".repeat(1_000) + "]: /u\n" + "[".repeat(200_000) + "x".repeat(1_000) + "]".repeat(200_000)],
+  ["text/markdown", "[" + "x".repeat(200_000) + "]: /u\n" + "[".repeat(100_000) + "]".repeat(100_000)],
 ];
 
 describe("the reader text of long markup", () => {
@@ -52,8 +53,12 @@ describe("the reader text of long markup", () => {
     expect(markdownText(nested(100_000)).startsWith(`${"[".repeat(100_000 - MAX_LINK_DEPTH - 1)}Wort](u)`)).toBe(true);
   });
 
-  it("names a definition by a long label, and no definition by a text with more characters than any label", () => {
-    const label = "x".repeat(5_000);
-    expect(markdownText(`[${label}]: /u\nWort [${label}] [ ${label}  ] [${label}x]`)).toBe(`Wort ${label}  ${label}   [${label}x]\n`);
+  it("names a definition by a label of 999 characters at most, and none by a text with more characters than any label", () => {
+    const label = "x".repeat(MAX_LABEL_LENGTH);
+    expect(markdownText(`[${label}]: /u\nWort [${label}] [ ${label.slice(2)} ] [${label}x]`)).toBe(`Wort ${label} [ ${label.slice(2)} ] [${label}x]\n`);
+    const short = "x".repeat(MAX_LABEL_LENGTH - 2);
+    expect(markdownText(`[${short}]: /u\nWort [${short}] [ ${short} ]`)).toBe(`Wort ${short}  ${short} \n`);
+    const longer = `${label}x`;
+    expect(markdownText(`[${longer}]: /u\nWort [${longer}]`)).toBe(`Wort [${longer}]\n`);
   });
 });
