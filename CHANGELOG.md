@@ -26,7 +26,8 @@ before 1.0, a minor version may break the API, and this file says where it does.
 ### New
 
 - Each server's data now has its own databases: `<base>:<tenant>:s.<server key>.<user>`, keyed by the client's
-  `serverUrl`, not `apiUrl`.
+  `serverUrl`, not `apiUrl`. The new database `fadenstack-provenance-policy:<tenant>:<user>` keeps the last marking rule
+  each server gave; "Remove my data" deletes it.
 - Earlier databases stay in use when all their app records name this server. If they name only other servers, they are
   left untouched, and `earlierDataOtherAddress` is true. Otherwise they stay unopened, and `earlierDataSetAside` is true.
 - `earlierDataShown()` records in `localStorage` that the notices were shown, for this origin. The SDK's chat panels call
