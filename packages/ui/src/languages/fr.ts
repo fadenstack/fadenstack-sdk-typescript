@@ -137,7 +137,7 @@ export const frenchStrings: UiStrings = {
   unsignedNote: "Aucune marque d'IA : le contenu n'a pas pu être signé. Là où vous utilisez le texte, indiquez qu'il est généré par IA.",
   csvUnsignedNote: "Aucun justificatif d'IA : il n'a pas pu être signé. Là où vous utilisez le tableau, indiquez qu'il est généré par IA.",
   agentTurnedOffCheckAgain: "Vérifier à nouveau",
-  earlierDataSetAside: "Des données antérieures sur cet appareil appartiennent peut-être à plus d'une connexion. Elles ont été mises de côté, sans être ouvertes ni supprimées. Ici, vous repartez de zéro. L'Aide indique où elles se trouvent.",
+  earlierDataSetAside: "Des données antérieures sur cet appareil appartiennent peut-être à plus d'une connexion. Elles ont été mises de côté, sans être ouvertes ni supprimées. Pour les retrouver ou les supprimer, consultez l'Aide.",
   earlierDataOtherAddress: "Cet appareil contient des données antérieures liées à une autre adresse de serveur. Elles n'ont été ni ouvertes ni supprimées. Pour les ouvrir ou les supprimer, consultez l'Aide.",
   earlierDataDismiss: "OK",
   stopEverything: "Tout arrêter",

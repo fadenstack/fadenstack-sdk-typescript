@@ -1184,7 +1184,7 @@ export const englishStrings: UiStrings = {
   unsignedNote: "No AI mark: it could not be signed. Where you use the text, say that it is AI-generated.",
   csvUnsignedNote: "No AI record: it could not be signed. Where you use the table, say that it is AI-generated.",
   agentTurnedOffCheckAgain: "Check again",
-  earlierDataSetAside: "Earlier data on this device may belong to more than one sign-in. It was set aside, not opened or deleted. You start fresh here. The Help says where it is.",
+  earlierDataSetAside: "Earlier data on this device may belong to more than one sign-in. It was set aside, not opened or deleted. To find or delete it, see the Help.",
   earlierDataOtherAddress: "This device has earlier data for another server address. It was not opened or deleted. To open or delete it, see the Help.",
   earlierDataDismiss: "OK",
   stopEverything: "Stop everything",

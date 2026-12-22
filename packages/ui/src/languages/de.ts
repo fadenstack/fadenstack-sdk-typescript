@@ -136,7 +136,7 @@ export const germanStrings: UiStrings = {
   unsignedNote: "Kein KI-Kennzeichen: Der Inhalt konnte nicht signiert werden. Wo Sie den Text verwenden, geben Sie an, dass er KI-generiert ist.",
   csvUnsignedNote: "Kein KI-Nachweis: Er konnte nicht signiert werden. Wo Sie die Tabelle verwenden, geben Sie an, dass sie KI-generiert ist.",
   agentTurnedOffCheckAgain: "Erneut prüfen",
-  earlierDataSetAside: "Frühere Daten auf diesem Gerät gehören möglicherweise zu mehr als einer Anmeldung. Diese Daten wurden beiseitegelegt, nicht geöffnet und nicht gelöscht. Hier beginnen Sie neu. Wo die Daten liegen, steht in der Hilfe.",
+  earlierDataSetAside: "Frühere Daten auf diesem Gerät gehören möglicherweise zu mehr als einer Anmeldung. Diese Daten wurden beiseitegelegt, nicht geöffnet und nicht gelöscht. Wo die Daten liegen und wie Sie sie löschen, steht in der Hilfe.",
   earlierDataOtherAddress: "Auf diesem Gerät liegen frühere Daten zu einer anderen Serveradresse. Sie wurden nicht geöffnet und nicht gelöscht. Wie Sie die Daten öffnen oder löschen, steht in der Hilfe.",
   earlierDataDismiss: "OK",
   stopEverything: "Alles stoppen",

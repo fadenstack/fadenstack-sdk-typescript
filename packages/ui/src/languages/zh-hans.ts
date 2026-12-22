@@ -135,7 +135,7 @@ export const chineseSimplifiedStrings: UiStrings = {
   unsignedNote: "无 AI 标记：无法对其签名。使用此文本时，请注明它是人工智能生成的。",
   csvUnsignedNote: "无 AI 记录：无法对其签名。使用此表格时，请注明它是人工智能生成的。",
   agentTurnedOffCheckAgain: "重新检查",
-  earlierDataSetAside: "此设备上的早期数据可能属于多个登录账户。这些数据已被搁置，未被打开或删除。您将在此重新开始。数据所在位置请参见帮助。",
+  earlierDataSetAside: "此设备上的早期数据可能属于多个登录账户。这些数据已被搁置，未被打开或删除。如需查找或删除，请参见帮助。",
   earlierDataOtherAddress: "此设备上有另一个服务器地址的早期数据。这些数据未被打开或删除。如需打开或删除，请参见帮助。",
   earlierDataDismiss: "确定",
   stopEverything: "全部停止",
