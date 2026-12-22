@@ -672,7 +672,7 @@ export function withAttachments(data: Data, options: { pictures?: boolean } = {}
       const value = str(a, name);
       if (value) out += ` ${name}="${attr(value)}"`;
     }
-    const content = picture ? "[A picture the user attached earlier; it is not sent again.]" : str(a, "content") ?? "";
+    const content = picture ? "[A picture the user attached earlier; it is not sent again.]" : cleanUntrusted(str(a, "content") ?? "");
     out += `>\n${contained(content)}\n</attachment>\n\n`;
   }
   return out + text;
