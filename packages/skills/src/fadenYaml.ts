@@ -184,20 +184,30 @@ class Reader {
   #inline(text: string, depth: number): YamlValue {
     if (depth > MAX_YAML_DEPTH) throw deep();
     if (text[0] === "[" || text[0] === "{") {
-      let source = text;
-      for (;;) {
-        try {
-          const flow = new Flow(source);
-          const value = flow.value(depth);
-          flow.end();
-          return value;
-        } catch (error) {
-          if (!(error instanceof EndOfFlow)) throw error;
-          if (this.#pos >= this.#lines.length) throw new FadenYamlError("A bracket in the YAML is not closed.");
-          source += " " + this.#lines[this.#pos]!.text;
-          this.#pos++;
-        }
+      // A flow value may go on over the next lines; it takes them as it needs them, each after a space, and reads nothing twice.
+      // (Starting over with each added line took quadratic time.) `ends`: where the line text and each added line end.
+      const ends = [text.length];
+      let next = this.#pos;
+      const flow = new Flow(text, () => {
+        if (next >= this.#lines.length) return null;
+        const line = this.#lines[next++]!.text;
+        ends.push(ends[ends.length - 1]! + 1 + line.length);
+        return line;
+      });
+      let value: YamlValue;
+      try {
+        value = flow.value(depth);
+      } catch (error) {
+        if (error instanceof EndOfFlow) throw new FadenYamlError("A bracket in the YAML is not closed.");
+        throw error;
       }
+      // The value ends on the line where its bracket closes: that line takes nothing after it, and the lines read past it are not
+      // used.
+      let line = 0;
+      while (ends[line]! < flow.position) line++;
+      flow.end(ends[line]!);
+      this.#pos += line;
+      return value;
     }
     if (text[0] === '"' || text[0] === "'") {
       const end = quoteEnd(text, 0);
@@ -263,8 +273,17 @@ function indicator(text: string): void {
 
 /** The index of the quote that closes the one at `start`; -1 when there is none. */
 function quoteEnd(text: string, start: number): number {
+  return quoteScan(text, start, start + 1).end;
+}
+
+/**
+ * Looks for the end of the quoted scalar that starts at `start`, from `from` on: `end` is its closing quote, or -1 when the text
+ * ends first; `next` is where to go on once more text is added (past an escaped character, so nothing is read twice).
+ */
+function quoteScan(text: string, start: number, from: number): { end: number; next: number } {
   const quote = text[start];
-  for (let i = start + 1; i < text.length; i++) {
+  let i = from;
+  for (; i < text.length; i++) {
     if (quote === '"' && text[i] === "\\") {
       i++;
     } else if (text[i] === quote) {
@@ -272,10 +291,10 @@ function quoteEnd(text: string, start: number): number {
         i++; // '' is a quote in a single-quoted scalar
         continue;
       }
-      return i;
+      return { end: i, next: i + 1 };
     }
   }
-  return -1;
+  return { end: -1, next: i };
 }
 
 function quoted(token: string): string {
@@ -364,18 +383,56 @@ function integer(text: string): bigint | null {
 /** A flow value ran into the end of its text: it may go on in the next line. */
 class EndOfFlow extends Error {}
 
-/** A flow collection (`[a, b]`, `{k: v}`) in one string. */
+/**
+ * A flow collection (`[a, b]`, `{k: v}`). Where its text ends inside it, `more` gives the next line, which comes after a space;
+ * null: there is none. The text read so far is never read again.
+ */
 class Flow {
-  readonly #text: string;
+  #text: string;
   #at = 0;
+  readonly #more: () => string | null;
 
-  constructor(text: string) {
+  constructor(text: string, more: () => string | null = () => null) {
     this.#text = text;
+    this.#more = more;
   }
 
-  end(): void {
+  /** Where the value read so far ends. */
+  get position(): number {
+    return this.#at;
+  }
+
+  /** Nothing but spaces and tabs may follow the value up to `limit` (the end of its line; default: of the text). */
+  end(limit = this.#text.length): void {
     this.#space();
-    if (this.#at < this.#text.length) throw new FadenYamlError("A flow value in the YAML is followed by more text.");
+    if (this.#at < limit) throw new FadenYamlError("A flow value in the YAML is followed by more text.");
+  }
+
+  /**
+   * Adds the next lines, at least as much text as there is already (so the text is copied a bounded number of times), or all that
+   * are left; false when none is left.
+   */
+  #grow(): boolean {
+    let added = "";
+    const want = Math.max(this.#text.length, 64);
+    while (added.length < want) {
+      const line = this.#more();
+      if (line === null) break;
+      added += " " + line;
+    }
+    if (added.length === 0) return false;
+    this.#text += added;
+    return true;
+  }
+
+  /** Skips spaces and tabs; at the end of the text it adds lines first. Then false when the text has ended. */
+  #spaceOrMore(): boolean {
+    this.#space();
+    while (this.#at >= this.#text.length) {
+      if (!this.#grow()) return false;
+      this.#space();
+    }
+    return true;
   }
 
   #space(): void {
@@ -384,15 +441,13 @@ class Flow {
 
   value(depth: number): YamlValue {
     if (depth > MAX_YAML_DEPTH) throw deep();
-    this.#space();
-    if (this.#at >= this.#text.length) throw new EndOfFlow();
+    if (!this.#spaceOrMore()) throw new EndOfFlow();
     const c = this.#text[this.#at]!;
     if (c === "[") {
       this.#at++;
       const list: YamlValue[] = [];
       for (;;) {
-        this.#space();
-        if (this.#at >= this.#text.length) throw new EndOfFlow();
+        if (!this.#spaceOrMore()) throw new EndOfFlow();
         if (this.#text[this.#at] === "]") {
           this.#at++;
           return list;
@@ -405,16 +460,14 @@ class Flow {
       this.#at++;
       const map = new Map<string, YamlValue>();
       for (;;) {
-        this.#space();
-        if (this.#at >= this.#text.length) throw new EndOfFlow();
+        if (!this.#spaceOrMore()) throw new EndOfFlow();
         if (this.#text[this.#at] === "}") {
           this.#at++;
           return map;
         }
         const key = this.value(depth + 1);
         if (typeof key !== "string") throw new FadenYamlError("A key in a flow map of the YAML is not text.");
-        this.#space();
-        if (this.#at < this.#text.length && this.#text[this.#at] === ":") {
+        if (this.#spaceOrMore() && this.#text[this.#at] === ":") {
           this.#at++;
           map.set(key, this.value(depth + 1));
         } else {
@@ -424,17 +477,24 @@ class Flow {
       }
     }
     if (c === '"' || c === "'") {
-      const end = quoteEnd(this.#text, this.#at);
-      if (end < 0) throw new EndOfFlow();
-      const token = this.#text.slice(this.#at, end + 1);
-      this.#at = end + 1;
+      let scan = quoteScan(this.#text, this.#at, this.#at + 1);
+      while (scan.end < 0) {
+        if (!this.#grow()) throw new EndOfFlow();
+        scan = quoteScan(this.#text, this.#at, scan.next);
+      }
+      const token = this.#text.slice(this.#at, scan.end + 1);
+      this.#at = scan.end + 1;
       return quoted(token);
     }
     const start = this.#at;
-    while (this.#at < this.#text.length && this.#text[this.#at] !== "," && this.#text[this.#at] !== "]" && this.#text[this.#at] !== "}"
-      && !(this.#text[this.#at] === ":" && (this.#at + 1 === this.#text.length || this.#text[this.#at + 1] === " " || this.#text[this.#at + 1] === ","
-        || this.#text[this.#at + 1] === "]" || this.#text[this.#at + 1] === "}"))) {
-      this.#at++;
+    for (;;) {
+      while (this.#at < this.#text.length && this.#text[this.#at] !== "," && this.#text[this.#at] !== "]" && this.#text[this.#at] !== "}"
+        && !(this.#text[this.#at] === ":" && (this.#at + 1 === this.#text.length || this.#text[this.#at + 1] === " " || this.#text[this.#at + 1] === ","
+          || this.#text[this.#at + 1] === "]" || this.#text[this.#at + 1] === "}"))) {
+        this.#at++;
+      }
+      // a scalar at the end of the text goes on in the next line (a ":" there ends it: the next line comes after a space)
+      if (this.#at < this.#text.length || !this.#grow()) break;
     }
     const scalar = this.#text.slice(start, this.#at).trim();
     if (scalar.length === 0) return null;
@@ -443,8 +503,7 @@ class Flow {
   }
 
   #separator(close: string): void {
-    this.#space();
-    if (this.#at >= this.#text.length) throw new EndOfFlow();
+    if (!this.#spaceOrMore()) throw new EndOfFlow();
     if (this.#text[this.#at] === ",") this.#at++;
     else if (this.#text[this.#at] !== close) throw new FadenYamlError("A flow value in the YAML is not laid out as a list or a map.");
   }

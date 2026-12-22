@@ -108,6 +108,21 @@ describe("faden.yaml, read", () => {
     expect((map.get("a") as YamlValue[]).length).toBe(10000);
   });
 
+  it("reads a flow value over many lines once, not once per line", () => {
+    const lines = Math.floor((MAX_YAML_BYTES - 16) / 3);
+    const open = `k: [\n${"a,\n".repeat(lines)}`;
+    const started = performance.now();
+    expect(() => parseFadenYaml(open)).toThrow("A bracket in the YAML is not closed.");
+    expect((parseFadenYaml(`${open}]\nnext: 1\n`) as Map<string, YamlValue>).get("k")).toHaveLength(lines);
+    expect(performance.now() - started).toBeLessThan(2000); // quadratic before: about 20 s
+  });
+
+  it("joins the lines of a flow value with a space, and goes on after its closing line", () => {
+    const map = parseFadenYaml("k: [a\n  b, 'c\n  d', {x:\n  1}]\nnext: [1,\n 2]\nlast: 3\n") as Map<string, YamlValue>;
+    expect(show(map)).toBe('{k:["a b","c d",{x:1}],next:[1,2],last:3}');
+    expect(() => parseFadenYaml("k: [a,\n  b] c\n")).toThrow("A flow value in the YAML is followed by more text.");
+  });
+
   it("holds a key such as __proto__ as a key and nothing else", () => {
     const map = parseFadenYaml("__proto__: 1\nconstructor: 2\n") as Map<string, YamlValue>;
     expect([...map.keys()]).toEqual(["__proto__", "constructor"]);
