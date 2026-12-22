@@ -46,7 +46,8 @@ export interface DataDeletion {
 /**
  * The host's own data that "Remove my data" takes with the SDK's (`AgentBuilder.useHostData`): what the page keeps beside the SDK's
  * stores, such as the sample's key store. The SDK removes it for both scopes (it is the host's own data, one app's), and the removal's
- * `storesCleared` counts it like the SDK's own. A name that does not exist counts nothing. .NET: `AgentBuilder.UseHostData`
+ * `storesCleared` counts it like the SDK's own. A name that does not exist counts nothing. Names in the SDK's own namespaces
+ * (`fadenstack-…`, `fadenstack.…`) and empty prefixes are left alone, in these lists as in `perIdentity`'s. .NET: `AgentBuilder.UseHostData`
  * (a callback only; the .NET SDK has no IndexedDB or `localStorage`).
  */
 export interface HostData {
