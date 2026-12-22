@@ -32,9 +32,13 @@ export interface McpImportResult {
 export const MAX_IMPORT_CHARS = 256 * 1024;
 export const MAX_IMPORT_SERVERS = 100;
 
-/** JSON with comments and trailing commas, as VS Code writes it, made plain JSON. Strings are left alone. */
+/**
+ * JSON with comments and trailing commas, as VS Code writes it, made plain JSON. Strings are left alone: a comma is dropped only
+ * where it stands outside a string and only white space or comments follow it before a closing bracket.
+ */
 function stripJsonc(text: string): string {
   let out = "";
+  let comma = -1; // where in `out` the last comma outside a string is, while only white space has come after it
   let i = 0;
   while (i < text.length) {
     const c = text[i]!;
@@ -42,6 +46,7 @@ function stripJsonc(text: string): string {
       let j = i + 1;
       while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
       out += text.slice(i, j + 1);
+      comma = -1;
       i = j + 1;
     } else if (c === "/" && text[i + 1] === "/") {
       while (i < text.length && text[i] !== "\n") i++;
@@ -49,11 +54,14 @@ function stripJsonc(text: string): string {
       const end = text.indexOf("*/", i + 2);
       i = end < 0 ? text.length : end + 2;
     } else {
+      if ((c === "}" || c === "]") && comma >= 0) out = out.slice(0, comma) + out.slice(comma + 1);
+      if (c === ",") comma = out.length;
+      else if (c !== " " && c !== "\t" && c !== "\n" && c !== "\r") comma = -1;
       out += c;
       i++;
     }
   }
-  return out.replace(/,(\s*[}\]])/g, "$1");
+  return out;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -90,7 +98,8 @@ export function parseMcpConfig(text: string): McpImportResult {
   const servers: McpServerRecord[] = [];
   const skipped: McpImportSkipped[] = [];
   const notes: string[] = [];
-  const leftOut: Record<string, string[]> = {};
+  // No prototype: a label such as "__proto__" or "constructor" is a key like any other.
+  const leftOut: Record<string, string[]> = Object.create(null) as Record<string, string[]>;
   const seen = new Set<string>();
   for (const [name, definition] of Object.entries(table).slice(0, MAX_IMPORT_SERVERS)) {
     const label = name.trim().slice(0, 200);

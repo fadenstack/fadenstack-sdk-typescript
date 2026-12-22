@@ -100,6 +100,21 @@ describe("importing a pasted configuration", () => {
     expect(result.skipped).toEqual([{ label: "notes", kind: "invalid", reason: "Another entry has the same label." }]);
   });
 
+  it("leaves a comma inside a string as it is, and drops one before a closing bracket after a comment", () => {
+    const result = parseMcpConfig(`{ "servers": { "a": { "url": "https://a.example.com/mcp", "headers": { "X-Team": "v1, }", "X-Ids": "[1, ]" }, /* c */ }, // c
+      } }`);
+    expect(result.servers.map((s) => s.headers)).toEqual([{ "X-Team": "v1, }", "X-Ids": "[1, ]" }]);
+  });
+
+  it("takes labels such as __proto__ and constructor as labels, with a header left out (before: a TypeError)", () => {
+    const result = parseMcpConfig(`{ "mcpServers": {
+      "__proto__": { "url": "https://a.example.com/mcp", "headers": { "X-Key": "\${env:KEY}" } },
+      "constructor": { "url": "https://b.example.com/mcp", "headers": { "X-Key": 1 } } } }`);
+    expect(result.servers.map((s) => s.label)).toEqual(["constructor"]);
+    expect(result.skipped).toEqual([expect.objectContaining({ label: "__proto__", why: "labelInvalid" })]); // a label starts with a letter or digit
+    expect(Object.entries(result.leftOut)).toEqual([["__proto__", ["X-Key"]], ["constructor", ["X-Key"]]]);
+  });
+
   it("reads at most 100 servers", () => {
     const many = Object.fromEntries(Array.from({ length: 120 }, (_, i) => [`s${i}`, { url: "https://a.example.com/" }]));
     const result = parseMcpConfig(JSON.stringify({ mcpServers: many }));
