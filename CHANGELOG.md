@@ -11,6 +11,27 @@ before 1.0, a minor version may break the API, and this file says where it does.
 - **Sending while a chat opens (affects `@fadenstack/ui` 0.2.0-rc.1 to 0.3.3).** A message sent while an earlier chat
   was opening could go out in that chat. The host's checks had run for the chat on screen. Now nothing is sent until
   the chat picked last is shown. Update; your app needs no change.
+- **"Remove my data" could remove another identity's data (affects `@fadenstack/agents` 0.3.0-rc.4 to 0.3.3).** The prefix
+  `app:tenant:user` also matched `app:tenant:user2`. Now a key or database stays if another known identity matches it as
+  well or better. Identities the device no longer knows are not protected. Use `hostKeyPrefix`, and list the old prefix
+  while old keys exist.
+- **Slow text handling on crafted input (affects `@fadenstack/provenance` and `@fadenstack/ui` from 0.3.0-rc.1, and
+  `@fadenstack/agents`, `@fadenstack/client`, `@fadenstack/mcp` and `@fadenstack/skills` from 0.3.0-rc.4, to 0.3.3).**
+  Some patterns took up to 6.2 seconds on 50 KB. This hit reading marked HTML and Markdown, removing tags and trimming
+  text. They now run in one pass, with the same results. Update.
+
+### New
+
+- `hostKeyPrefix(base, identity)` in `@fadenstack/agents` gives `<base>:<tenant>:<user>:`, both parts URL-encoded. No
+  identity's prefix is the start of another's. An empty base throws a `TypeError`.
+- `perIdentity` is now also called for the other identities on the device, with the new field `removing: false`. Their
+  lists are only read.
+
+### Fixed
+
+- Answers the SDK reads whole are now limited to 32 MiB. A larger one throws `BodyTooLargeError`, a `FadenstackError`:
+  "The server's answer was larger than the SDK accepts." MCP connections over HTTP are not covered.
+- A time-stamp authority's answer over 1 MiB now counts as no answer. The record then keeps the labelled device clock.
 
 ## [0.3.3] - 2026-12-18
 
