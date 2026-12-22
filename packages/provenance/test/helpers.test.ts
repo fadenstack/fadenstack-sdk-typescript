@@ -27,6 +27,14 @@ describe("the edit-kind helper", () => {
     expect(editSimilarity("会议在周五", "会议在周一")).toBe(0.8); // each CJK character a word
   });
 
+  it("does not compare words character by character beyond a bound: two long words are too long to compare", () => {
+    const started = performance.now();
+    expect(editSimilarity("a".repeat(20_000), "b".repeat(20_000))).toBe(0);
+    expect(suggestEditKind("a".repeat(20_000), "a".repeat(19_999) + "b")).toBe("rewritten");
+    expect(performance.now() - started).toBeLessThan(1000); // quadratic in the word's length before: 15 s
+    expect(suggestEditKind(`${"x".repeat(300)} end`, `${"x".repeat(299)}y end`)).toBe("corrected");
+  });
+
   it("gives the reason the .NET SDK gives", () => {
     const classify = similarityClassifier().classify;
     const corrected = "Thank you for your message. The delivery arrives on Friday.";
@@ -118,5 +126,22 @@ describe("findPersonalData", () => {
     expect(kinds).toEqual(["email", "iban", "ip-address", "known", "phone"]);
     const record = JSON.stringify({ id: "3f2c8a8e-1234-4567-8901-234567890123", created_at: "2026-10-18T09:30:00.123Z", v: 1 });
     expect(findPersonalData(record)).toEqual([]);
+  });
+
+  it("reads long runs without a match in linear time", () => {
+    // The patterns read such a run again from each of its characters before: seconds for 50 KB.
+    const half = 500_000;
+    for (const text of ["a".repeat(half), "1.".repeat(half / 2), `x@${"a-".repeat(half / 2)}`, `x@${"a.".repeat(half / 2)}`, " 1-".repeat(half / 3)]) {
+      const started = performance.now();
+      findPersonalData(text);
+      expect(performance.now() - started, text.slice(0, 6)).toBeLessThan(3000);
+    }
+  });
+
+  it("finds what the patterns found: the run before an @, the domain up to its last part of two letters or more, whole numbers", () => {
+    const found = (text: string) => findPersonalData(text).map((f) => `${f.kind}:${f.value}`);
+    expect(found("a@b@c.de x.y@mail.example.co1 z@q.r")).toEqual(["email:b@c.de", "email:x.y@mail.example.co"]);
+    expect(found("+49 (30) 123-4567-x and 1-2-3-4-5-6-7")).toEqual(["phone:1-2-3-4-5-6-7"]); // no number ends before a "-"
+    expect(found("tel 030 1234567. or 030/123 45")).toEqual(["phone:030 1234567", "phone:030/123 45"]);
   });
 });

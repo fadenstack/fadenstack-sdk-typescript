@@ -16,6 +16,12 @@ export interface EditSimilarityOptions {
 
 /** Above this many word pairs (or sentence pairs) the texts are not compared: `rewritten`. */
 const MAX_CELLS = 4_000_000;
+/**
+ * Above this many character pairs in the words that are compared character by character (words of lengths at most three apart),
+ * the texts are not compared either: `rewritten`. Word pairs alone do not bound the work, since one long word compares every
+ * character with every character of another. Prose within `MAX_CELLS` stays well below it.
+ */
+const MAX_CHARACTER_CELLS = 256_000_000;
 const DEFAULT_MIN = 0.85;
 const LETTER = /[\p{L}\p{N}]/u;
 const JOINER = /['’-]/;
@@ -90,32 +96,88 @@ function sentenceCount(normal: string): number {
   return sentenceEnds(text).length + (SENTENCE_MARK.test(text[text.length - 1]!) ? 0 : 1);
 }
 
-/** Edit distance between two sequences; `cost` prices a substitution (0 to 1). */
-function distance<T>(a: readonly T[], b: readonly T[], cost: (x: T, y: T) => number): number {
-  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+/**
+ * The word-level edit distance. Replacing one word by another costs how far apart they are in characters, so a typo fixed costs a
+ * fraction: 0 for the same word, 1 for words more than three characters apart in length, else their edit distance by code point
+ * (a character outside the BMP is one) over the longer word's length. Each word's code points are read once, and the rows are
+ * reused.
+ */
+function wordDistance(a: readonly string[], b: readonly string[]): number {
+  const pa = a.map(codePoints);
+  const pb = b.map(codePoints);
+  const characters = new CharacterRows();
+  let previous = new Float64Array(b.length + 1);
+  let current = new Float64Array(b.length + 1);
+  for (let j = 0; j <= b.length; j++) previous[j] = j;
   for (let i = 1; i <= a.length; i++) {
-    const current = [i];
+    current[0] = i;
+    const x = a[i - 1]!;
+    const px = pa[i - 1]!;
     for (let j = 1; j <= b.length; j++) {
-      current[j] = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + cost(a[i - 1]!, b[j - 1]!));
+      const y = b[j - 1]!;
+      const cost = x === y ? 0
+        : Math.abs(x.length - y.length) > 3 ? 1
+        : Math.min(1, characters.distance(px, pb[j - 1]!) / Math.max(x.length, y.length));
+      current[j] = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + cost);
     }
-    previous = current;
+    [previous, current] = [current, previous];
   }
   return previous[b.length]!;
 }
 
-/** What replacing one word by another costs: how far apart they are in characters, so a typo fixed costs a fraction. */
-function wordCost(x: string, y: string): number {
-  if (x === y) return 0;
-  if (Math.abs(x.length - y.length) > 3) return 1;
-  return Math.min(1, distance([...x], [...y], (p, q) => (p === q ? 0 : 1)) / Math.max(x.length, y.length));
+function codePoints(word: string): Uint32Array {
+  const points = new Uint32Array(word.length);
+  let n = 0;
+  for (const c of word) points[n++] = c.codePointAt(0)!;
+  return points.subarray(0, n);
+}
+
+/** The edit distance of two words' code points, in two rows kept for the next pair. */
+class CharacterRows {
+  #previous = new Uint32Array(64);
+  #current = new Uint32Array(64);
+
+  distance(a: Uint32Array, b: Uint32Array): number {
+    if (this.#previous.length <= b.length) {
+      this.#previous = new Uint32Array(b.length + 1);
+      this.#current = new Uint32Array(b.length + 1);
+    }
+    let previous = this.#previous;
+    let current = this.#current;
+    for (let j = 0; j <= b.length; j++) previous[j] = j;
+    for (let i = 1; i <= a.length; i++) {
+      current[0] = i;
+      const ai = a[i - 1]!;
+      for (let j = 1; j <= b.length; j++) {
+        current[j] = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + (ai === b[j - 1] ? 0 : 1));
+      }
+      [previous, current] = [current, previous];
+    }
+    return previous[b.length]!;
+  }
+}
+
+/**
+ * At most how many character pairs `wordCost` compares for every word of `a` against every word of `b`: the products of the
+ * lengths of the words at most three characters apart in length.
+ */
+function characterCells(a: readonly string[], b: readonly string[]): number {
+  const byLength = new Map<number, number>(); // length: the sum of the lengths of b's words of that length
+  for (const w of b) byLength.set(w.length, (byLength.get(w.length) ?? 0) + w.length);
+  let cells = 0;
+  for (const w of a) {
+    for (let d = -3; d <= 3; d++) cells += w.length * (byLength.get(w.length + d) ?? 0);
+    if (cells > MAX_CHARACTER_CELLS) break;
+  }
+  return cells;
 }
 
 /** The word-level edit distance and the longer side's word count; undefined for texts too long to compare. */
 function measure(a: readonly string[], b: readonly string[]): { distance: number; longest: number } | undefined {
   const longest = Math.max(a.length, b.length);
   if (longest === 0) return { distance: 0, longest };
-  if (a.length * b.length > MAX_CELLS) return undefined;
-  return { distance: distance(a, b, wordCost), longest };
+  if (a.length * b.length > MAX_CELLS || characterCells(a, b) > MAX_CHARACTER_CELLS) return undefined;
+  return { distance: wordDistance(a, b), longest };
 }
 
 function similarity(a: readonly string[], b: readonly string[]): number | undefined {
@@ -236,12 +298,17 @@ function placesIn(a: Prose, b: Prose, region: Span): Span[] | undefined {
   const sa = sentencesIn(a, region.a0, region.a1);
   const sb = sentencesIn(b, region.b0, region.b1);
   if (sa.length * sb.length > MAX_CELLS) return undefined;
+  // Each sentence's words as a number, so the table compares numbers, not the words of two sentences again for each pair.
+  const ids = new Map<string, number>();
+  const idOf = (key: string) => ids.get(key) ?? (ids.set(key, ids.size), ids.size - 1);
+  const ka = sa.map((x) => idOf(x.key));
+  const kb = sb.map((x) => idOf(x.key));
   const width = sb.length + 1;
   // common[i * width + j]: the most sentences sa[i..] and sb[j..] have in common, in order.
   const common = new Uint32Array((sa.length + 1) * width);
   for (let i = sa.length - 1; i >= 0; i--) {
     for (let j = sb.length - 1; j >= 0; j--) {
-      common[i * width + j] = sa[i]!.key === sb[j]!.key
+      common[i * width + j] = ka[i] === kb[j]
         ? common[(i + 1) * width + j + 1]! + 1
         : Math.max(common[(i + 1) * width + j]!, common[i * width + j + 1]!);
     }
@@ -254,7 +321,7 @@ function placesIn(a: Prose, b: Prose, region: Span): Span[] | undefined {
     if (i > gi || j > gj) places.push({ a0: at(sa, gi, region.a1), a1: at(sa, i, region.a1), b0: at(sb, gj, region.b1), b1: at(sb, j, region.b1) });
   };
   for (let i = 0, j = 0; i < sa.length && j < sb.length;) {
-    if (sa[i]!.key === sb[j]!.key) {
+    if (ka[i] === kb[j]) {
       close(i, j);
       gi = ++i;
       gj = ++j;
