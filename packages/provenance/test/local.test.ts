@@ -690,8 +690,8 @@ describe("which backend", () => {
     if (options.policy) builder = builder.useMachinePolicy(options.policy);
     const agent = builder.build();
     const session = await agent.startSession("auto");
-    await session.send("Tell the customer.");
-    return { agent, fake, editor, seen, session };
+    const result = await session.send("Tell the customer.");
+    return { agent, fake, editor, seen, session, result };
   }
 
   it("a standalone placement is signed on the device and never server-unavailable", async () => {
@@ -729,6 +729,54 @@ describe("which backend", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("content the device cannot sign goes as it is with a notice, and the next placement tries the key again (0.3.4)", async () => {
+    const spy = vi.spyOn(DeviceSigner, "forInstallation").mockRejectedValueOnce(new Error("the key store is locked"));
+    try {
+      const run = await standaloneRun();
+
+      const first = run.seen[0]!;
+      expect(first).toMatchObject({ signed: false, unsigned: true });
+      expect(first.recordId).toBeUndefined();
+      expect(run.editor.html).toContain("The delivery for order 4711");
+      expect(run.editor.html).not.toContain("data-ai-generated");
+      expect(run.result.notices.map((n) => n.outcome)).toContain("provenance_unsigned");
+      expect(run.result.notices.map((n) => n.outcome)).not.toContain("provenance_refused");
+
+      // The failed key is not kept: the next placement makes or reads it again, and is signed.
+      run.fake.answers.push(OpenAiFake.calls(["call-2", "fill_field", JSON.stringify({ text: `<p>${LONG}</p>` })]), OpenAiFake.text("Done."));
+      await run.session.send("Tell the customer again.");
+      expect(run.seen[1]).toMatchObject({ signed: true });
+      expect(run.seen[1]!.unsigned).toBeUndefined();
+      expect(spy.mock.calls.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("a copy the device cannot sign is copied as it is and says unsigned (0.3.4)", async () => {
+    const spy = vi.spyOn(DeviceSigner, "forInstallation").mockRejectedValue(new Error("the key store is locked"));
+    try {
+      const run = await standaloneRun({ local: { indexedDB: new IDBFactory() } });
+      const html = `<p>${LONG}</p>`;
+      expect(await run.agent.markCopy({ text: LONG, html, chat: run.session.id })).toEqual({ text: LONG, html, marked: false, unsigned: true });
+      const csv = `A,B\r\n"${LONG}",2\r\n`;
+      expect(await run.agent.markCopy({ text: csv, file: true, mediaType: "text/csv", chat: run.session.id }))
+        .toEqual({ text: csv, marked: false, unsigned: true });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("an app's own backend that cannot sign is refused on the own AI too", async () => {
+    const memory = new MemoryBackend();
+    memory.down = true;
+    const run = await standaloneRun({ backend: memory });
+    expect(run.seen).toHaveLength(0);
+    expect(run.editor.html).not.toContain("The delivery for order 4711");
+    expect(run.result.notices.map((n) => n.outcome)).toContain("provenance_refused");
+    expect(run.result.notices.map((n) => n.outcome)).not.toContain("provenance_unsigned");
   });
 
   it("the record names the app the agent runs in as its system", async () => {

@@ -195,7 +195,8 @@ export class TurnViewModel extends Observable {
     const result = await this.#host.copy(this.answerText, this.#id);
     if (result === "failed") return;
     const strings = this.#context.strings;
-    this.#copyStatus = result === "copied" ? strings.copied : result === "unmarked" ? strings.unmarkedNote : strings.copyRefused;
+    this.#copyStatus = result === "copied" ? strings.copied : result === "unmarked" ? strings.unmarkedNote
+      : result === "unsigned" ? strings.unsignedNote : strings.copyRefused;
     this.#copyRefused = result === "refused";
     const count = ++this.#copyCount;
     this.notify();
@@ -204,7 +205,7 @@ export class TurnViewModel extends Observable {
       this.#copyStatus = "";
       this.#copyRefused = false;
       this.notify();
-    }, result === "unmarked" ? UNMARKED_NOTE_MS : COPY_STATUS_MS);
+    }, result === "unmarked" || result === "unsigned" ? UNMARKED_NOTE_MS : COPY_STATUS_MS);
   }
 
   /** What the last copy said, for a few seconds: "Copied", or why nothing was copied; empty otherwise. */

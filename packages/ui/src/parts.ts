@@ -50,15 +50,17 @@ export interface CopyContent {
 
 /**
  * How a copy ended: on the clipboard; on the clipboard without its AI mark, because the organisation's server adds none
- * (`unmarked`, 0.3.4: the panel says so); refused (it could not get its AI mark: nothing copied); or the clipboard failed.
+ * (`unmarked`, 0.3.4: the panel says so) or because the own AI's device could not sign it (`unsigned`, 0.3.4: the panel says so);
+ * refused (it could not get its AI mark: nothing copied); or the clipboard failed.
  */
-export type CopyResult = "copied" | "unmarked" | "refused" | "failed";
+export type CopyResult = "copied" | "unmarked" | "unsigned" | "refused" | "failed";
 
 /**
  * How a saved file ended: handed to the host; handed to the host without its record, because the organisation's server adds
- * no AI marks (`unmarked`); refused (its signed record could not be made: nothing saved); or the host failed. 0.3.4.
+ * no AI marks (`unmarked`) or the own AI's device could not sign it (`unsigned`); refused (its signed record could not be made:
+ * nothing saved); or the host failed. 0.3.4.
  */
-export type SaveResult = "saved" | "unmarked" | "refused" | "failed";
+export type SaveResult = "saved" | "unmarked" | "unsigned" | "refused" | "failed";
 
 /**
  * One piece of an answer, in the order it happened: text, a tool call, an approval, a notice, citations. Skins
@@ -620,6 +622,8 @@ export class NoticePart extends ResponsePart {
         : notice.outcome === "agent_disabled" ? strings.agentTurnedOff
         // Marking switched off on the organisation's server: the panel's words, in its language.
         : notice.outcome === "provenance_off" ? strings.markingSwitchedOff
+        // The own AI's device could not sign what the agent wrote: the panel's words, in its language.
+        : notice.outcome === "provenance_unsigned" ? strings.markingUnsigned
         : notice.retryAfterMs !== undefined ? `${notice.message} ${strings.tryAgainIn(Math.ceil(notice.retryAfterMs / 1000))}`
         : notice.message,
       detail: notice.decisionId ? strings.decision(notice.decisionId) : undefined,

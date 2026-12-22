@@ -438,6 +438,7 @@ class CallProvenance implements Provenance {
     const endpoint: EndpointLayer | undefined = connection
       ? { connection, answer: this.#state.receipts.latestMarking(call.turnId), server: serverName(call.agent.endpointServer) } : undefined;
     const model = call.agent.profile.model;
+    const backend = this.#state.backend(call);
     return placeContent<Awaited<T>>(this.#state.settings, request, insert as Insert<Awaited<T>>, {
       tool: call.tool.name,
       callId: call.callId,
@@ -448,7 +449,8 @@ class CallProvenance implements Provenance {
       signal: call.signal,
       policy: () => this.policy(),
       policyUnread: () => this.#state.policyUnread,
-      backend: this.#state.backend(call),
+      backend,
+      ownAi: call.agent.connection === "standalone" && backend instanceof LocalProvenanceBackend,
       record: (type, data) => call.record(type, data),
       notice: (notice) => call.notice(notice),
       reportFailed: (error) => {
@@ -540,7 +542,7 @@ class CopyMarker implements AnswerCopyMarker {
     const marks = !placement.exempt && placement.signed && placement.result !== (html ? copy.html : copy.text);
     const exempt = placement.exempt ? { exemptBecause: placement.exemptBecause! } : {};
     const recordId = placement.recordId ? { recordId: placement.recordId } : {};
-    const off = placement.markingOff ? { markingOff: true } : {};
+    const off = placement.markingOff ? { markingOff: true } : placement.unsigned ? { unsigned: true } : {};
     if (plainFile) return { text: copy.text, marked: false, ...recordId, ...exempt, ...off };
     if (copy.file) return { text: marks ? placement.result : copy.text, marked: marks, ...recordId, ...exempt, ...off };
     return {

@@ -104,6 +104,11 @@ export interface PlaceContext {
   /** After `policy()`: the rule could not be read and none was kept, so the contract's defaults are in use (056). */
   policyUnread?(): boolean;
   readonly backend: ProvenanceBackend;
+  /**
+   * The person's own AI, signing on this device (no server, the module's device backend): content the device cannot sign, or whose
+   * record it cannot keep (a locked key, a full disk), goes as it is, with the app told (`provenance_unsigned`), not refused. 0.3.4.
+   */
+  readonly ownAi?: boolean;
   /** Writes the module's transcript entries. */
   record?(type: string, data: Record<string, unknown>): Promise<void>;
   /** Raises a notice for the user. */
@@ -238,15 +243,21 @@ export async function placeContent<T>(settings: PipelineSettings, request: Place
   if (policy.on_missing === "refuse" && before.length) await refuse(ctx, base, before);
 
   // The signed record is required whatever `on_missing` says (0.3.4): without it no mark can name a record, and nobody could
-  // check the content later. Content it cannot be made for is refused, and the app is told why (`provenance_refused`). `on_missing`
-  // still decides for the layers that depend on the model or the place (the watermark, a carrier, the label).
+  // check the content later. With a server, content it cannot be made for is refused, and the app is told why
+  // (`provenance_refused`). `on_missing` still decides for the layers that depend on the model or the place (the watermark, a
+  // carrier, the label).
   const signing = await sign(ctx, content, mediaType, editKind, receipt, receiptId);
   const markingOff = signing === MARKING_OFF;
-  const signed = markingOff ? undefined : signing;
+  const unsigned = signing === UNSIGNED;
+  const signed = markingOff || unsigned ? undefined : signing;
   if (markingOff) {
     // The server the person signed in to adds no AI marks: its provenance module is not switched on (a recorded setting). The
     // content is placed without the mark, and the app is told, so it can say so.
     await ctx.notice?.({ outcome: "provenance_off", stage: "tool", category: "provenance", message: MARKING_OFF_MESSAGE });
+  } else if (unsigned) {
+    // The person's own AI: this device could not sign the record or keep it. The content is placed without the mark, and the app
+    // is told, so the person can say where they use it that it is AI-generated. The next placement tries the key again.
+    await ctx.notice?.({ outcome: "provenance_unsigned", stage: "tool", category: "provenance", message: UNSIGNED_MESSAGE });
   } else if (!signed) {
     const unsigned: MissingLayer[] = [{ layer: "metadata", method: SIGNED_RECORD_METHOD, reason: "server-unavailable" }];
     if (needs.label && !before.some((m) => m.layer === "label")) unsigned.push({ layer: "label", method: Methods.label, reason: "server-unavailable" });
@@ -335,8 +346,8 @@ export async function placeContent<T>(settings: PipelineSettings, request: Place
   }
 
   // What the pipeline knows itself: no record, no host marker, the watermark when no marker said.
-  if (!record && markingOff) {
-    outcomes.push({ layer: "metadata", method: SIGNED_RECORD_METHOD, applied: false, detail: MARKING_OFF_DETAIL, counts: true });
+  if (!record && (markingOff || unsigned)) {
+    outcomes.push({ layer: "metadata", method: SIGNED_RECORD_METHOD, applied: false, detail: markingOff ? MARKING_OFF_DETAIL : UNSIGNED_DETAIL, counts: true });
   } else if (!record) {
     outcomes.push({ layer: "metadata", method: SIGNED_RECORD_METHOD, applied: false, reason: "server-unavailable", counts: true });
   } else if (hostMarkers.length === 0) {
@@ -354,8 +365,8 @@ export async function placeContent<T>(settings: PipelineSettings, request: Place
     }
   }
   if (!record && needs.label && !outcomes.some((o) => o.layer === "label")) {
-    outcomes.push(markingOff
-      ? { layer: "label", method: Methods.label, applied: false, detail: MARKING_OFF_DETAIL, counts: true }
+    outcomes.push(markingOff || unsigned
+      ? { layer: "label", method: Methods.label, applied: false, detail: markingOff ? MARKING_OFF_DETAIL : UNSIGNED_DETAIL, counts: true }
       : { layer: "label", method: Methods.label, applied: false, reason: "server-unavailable", counts: true });
   }
   const layers = sortByLayer(outcomes);
@@ -369,7 +380,7 @@ export async function placeContent<T>(settings: PipelineSettings, request: Place
     const known = before.find((m) => m.layer === layer);
     missing.push(lost ? { layer, method: lost.method, reason: lost.reason ?? undefined } : known ?? { layer, method: "none", reason: undefined });
   }
-  const done: Done = { ...base, layers, missing, signed, exemptBecause: undefined, ...(markingOff ? { markingOff } : {}) };
+  const done: Done = { ...base, layers, missing, signed, exemptBecause: undefined, ...(markingOff ? { markingOff } : {}), ...(unsigned ? { unsigned } : {}) };
   if (failedInsert) {
     try {
       await finish(settings, ctx, undefined, { ...done, failure: failedInsert.failure });
@@ -405,6 +416,8 @@ interface Done extends Base {
   failure?: string;
   /** Placed without the mark: the server the person signed in to has marking switched off. */
   markingOff?: boolean;
+  /** Placed without the mark: the person's own AI, and this device could not sign the record or keep it. */
+  unsigned?: boolean;
 }
 
 /** Reports the placement, writes its transcript entry, tells the observers; a report that fails never fails it. */
@@ -443,6 +456,7 @@ async function finish<T>(settings: PipelineSettings, ctx: PlaceContext, result: 
     exempt: done.exemptBecause !== undefined,
     exempt_because: done.exemptBecause ?? null,
     ...(done.markingOff ? { marking_off: true } : {}),
+    ...(done.unsigned ? { unsigned: true } : {}),
     classified: done.classified ?? null,
     layers: done.layers.map((l) => ({
       layer: l.layer, method: l.method, applied: l.applied, reason: l.reason ?? null, verified: l.verified ?? null, detail: l.detail ?? null,
@@ -468,6 +482,7 @@ async function finish<T>(settings: PipelineSettings, ctx: PlaceContext, result: 
     reason: done.exemptBecause ? "exempt-edit" as const : undefined, exemptBecause: done.exemptBecause,
     editKind: done.editKind, layers: Object.freeze(layers), missing: Object.freeze([...done.missing]),
     ...(done.markingOff ? { markingOff: true } : {}),
+    ...(done.unsigned ? { unsigned: true } : {}),
   });
 }
 
@@ -543,6 +558,10 @@ const MARKING_OFF = Symbol("marking-off");
 /** What the app is told when content goes without its mark because the server adds none (`provenance_off`). */
 const MARKING_OFF_MESSAGE = "Placed without an AI mark: the organisation's server adds no AI marks.";
 const MARKING_OFF_DETAIL = "marking switched off on the server";
+/** What `sign` gives on the person's own AI when this device could not sign the record or keep it. */
+const UNSIGNED = Symbol("unsigned");
+const UNSIGNED_MESSAGE = "Placed without an AI mark: this device could not sign it.";
+const UNSIGNED_DETAIL = "this device could not sign the record";
 /** What the app is told when the marking rule could not be read and none was kept (`provenance_policy_unread`). */
 const POLICY_UNREAD_MESSAGE = "The organisation's marking rule could not be read: placed only with its signed record.";
 
@@ -557,13 +576,13 @@ export function markingSwitchedOff(backend: ProvenanceBackend, error: unknown): 
 
 /**
  * The server's signed record of the placement, by the content's hash only -- and for HTML and Markdown the hash of
- * the text a reader sees, so the words copied out of the host find it; undefined when it did not sign one, and `MARKING_OFF`
- * when the server says marking is switched off there.
+ * the text a reader sees, so the words copied out of the host find it; undefined when it did not sign one, `MARKING_OFF`
+ * when the server says marking is switched off there, and `UNSIGNED` when the person's own AI's device could not sign it.
  */
 async function sign(
   ctx: PlaceContext, content: string | Uint8Array, mediaType: string, editKind: EditKind, receipt: ReceiptNote | undefined,
   receiptId: string | undefined,
-): Promise<SignedRecord | typeof MARKING_OFF | undefined> {
+): Promise<SignedRecord | typeof MARKING_OFF | typeof UNSIGNED | undefined> {
   const sha = typeof content === "string" ? await textSha256(content) : await bytesSha256(content);
   const textSha = typeof content === "string" ? await readerTextSha256(content, mediaType) : undefined;
   // The agent's model writes its text, not its pictures.
@@ -575,10 +594,10 @@ async function sign(
       ...(model ? { model } : {}),
     }, AbortSignal.any([ctx.signal, AbortSignal.timeout(SIGN_TIMEOUT_MS)]));
     // Marks carry the id: one that is not the server's kind of id is no record to carry.
-    return isRecordId(signed?.record?.id) ? signed : undefined;
+    return isRecordId(signed?.record?.id) ? signed : ctx.ownAi ? UNSIGNED : undefined;
   } catch (error) {
     if (ctx.signal.aborted) throw ctx.signal.reason ?? error;
-    return markingSwitchedOff(ctx.backend, error) ? MARKING_OFF : undefined;
+    return markingSwitchedOff(ctx.backend, error) ? MARKING_OFF : ctx.ownAi ? UNSIGNED : undefined;
   }
 }
 

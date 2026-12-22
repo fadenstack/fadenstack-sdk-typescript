@@ -241,6 +241,11 @@ export interface Placement<T> {
    * module is not switched on. The app was told (`provenance_off`). Absent otherwise. 0.3.4.
    */
   readonly markingOff?: boolean;
+  /**
+   * Placed without the mark: the person's own AI, and this device could not sign the record or keep it (a locked key, a full disk).
+   * The app was told (`provenance_unsigned`). With a server the content is refused instead. 0.3.4. .NET: `Unsigned`.
+   */
+  readonly unsigned?: boolean;
 }
 
 export interface MissingLayer {

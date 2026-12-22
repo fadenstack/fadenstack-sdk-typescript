@@ -38,6 +38,8 @@ describe("a table's download and copy, when the mark cannot be made or the serve
     ["unmarked", englishStrings.downloadCsv, [["status", NOTE]]],
     ["saved", englishStrings.downloadCsv, []],
     ["unmarked", englishStrings.copyTable, [["status", NOTE]]],
+    ["unsigned", englishStrings.downloadCsv, [["status", "No AI record: it could not be signed. Where you use the table, say that it is AI-generated."]]],
+    ["unsigned", englishStrings.copyTable, [["status", "No AI mark: it could not be signed. Where you use the text, say that it is AI-generated."]]],
     ["refused", englishStrings.copyTable, [["alert", "Not copied: it could not be marked as AI-generated. Try again later."]]],
   ];
   for (const [result, button, expected] of cases) {

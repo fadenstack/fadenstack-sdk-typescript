@@ -21,14 +21,14 @@ const props = defineProps<{
 const align = (i: number) => (props.block.align[i] ? { textAlign: props.block.align[i]! } : undefined);
 const copyThis = () => props.copy?.(props.block);
 // A download refused for want of its signed record says why for a moment (nothing was saved); one saved without the mark, because
-// the server adds none, shows the note.
-const outcome = ref<"refused" | "unmarked" | undefined>();
+// the server adds none or the own AI's device could not sign it, shows its note.
+const outcome = ref<"refused" | "unmarked" | "unsigned" | undefined>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 const downloadThis = () => {
   void Promise.resolve(props.download?.(props.block)).then((result) => {
-    outcome.value = result === "refused" || result === "unmarked" ? result : undefined;
+    outcome.value = result === "refused" || result === "unmarked" || result === "unsigned" ? result : undefined;
     clearTimeout(timer);
-    if (outcome.value) timer = setTimeout(() => (outcome.value = undefined), outcome.value === "unmarked" ? UNMARKED_NOTE_MS : COPIED_MS);
+    if (outcome.value) timer = setTimeout(() => (outcome.value = undefined), outcome.value === "refused" ? COPIED_MS : UNMARKED_NOTE_MS);
   }, () => undefined);
 };
 onBeforeUnmount(() => clearTimeout(timer));
@@ -57,6 +57,7 @@ onBeforeUnmount(() => clearTimeout(timer));
       </button>
       <span v-if="outcome === 'refused'" class="fdn-copy-status fdn-refused" role="alert">{{ strings.downloadRefused }}</span>
       <span v-else-if="outcome === 'unmarked'" class="fdn-copy-status" role="status">{{ strings.unmarkedNote }}</span>
+      <span v-else-if="outcome === 'unsigned'" class="fdn-copy-status" role="status">{{ strings.csvUnsignedNote }}</span>
     </div>
   </div>
 </template>

@@ -20,12 +20,15 @@ class FakeMarker implements AnswerCopyMarker {
   fail = false;
   /** The organisation's server adds no AI marks (`provenance_off`): copied as it is. */
   off = false;
+  /** The own AI's device could not sign it: copied as it is. */
+  unsigned = false;
 
   async mark(copy: AnswerCopy): Promise<MarkedCopy> {
     this.seen.push(copy);
     if (this.fail) throw new Error("the marking failed");
     if (this.refuse) return { text: copy.text, marked: false, refused: true };
     if (this.off) return { text: copy.text, ...(copy.html && !copy.file ? { html: copy.html } : {}), marked: false, markingOff: true };
+    if (this.unsigned) return { text: copy.text, ...(copy.html && !copy.file ? { html: copy.html } : {}), marked: false, unsigned: true };
     if (copy.file && copy.mediaType === "text/csv") return { text: copy.text, marked: false, recordId: "r-1" };
     if (copy.file) return { text: `---\nai-generated: true\n---\n${copy.text}`, marked: true, recordId: "r-1" };
     if (copy.code) return { text: copy.text, ...(copy.html ? { html: copy.html } : {}), marked: false, exemptBecause: "code" };
@@ -110,6 +113,27 @@ describe("copying an answer", () => {
     }
   });
 
+  it("copies without the mark when the own AI's device cannot sign it, and says so for longer (0.3.4)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const marker = new FakeMarker();
+      marker.unsigned = true;
+      const { vm, clipboard } = await chat(() => ({ text: "Hello" }), marker);
+      await vm.send("x");
+      const turn = vm.turns[0]!;
+
+      await turn.copy();
+
+      expect(clipboard.lastText).toBe("Hello");
+      expect(turn.copyStatus).toBe("No AI mark: it could not be signed. Where you use the text, say that it is AI-generated.");
+      expect(turn.copyRefused).toBe(false);
+      vi.advanceTimersByTime(5000);
+      expect(turn.copyStatus).not.toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("copies nothing when the marking fails on its own, and says why (0.3.4)", async () => {
     const marker = new FakeMarker();
     marker.fail = true;
@@ -189,6 +213,18 @@ describe("saving a chat as Markdown", () => {
     expect(vm.error).toBe("No AI mark: your organisation's server adds no AI marks. Where you use the text, say that it is AI-generated.");
   });
 
+  it("saves without the mark when the own AI's device cannot sign it, and says so (0.3.4)", async () => {
+    const marker = new FakeMarker();
+    marker.unsigned = true;
+    const { vm, saved } = await chat(() => ({ text: "Hello" }), marker);
+    await vm.send("Hi");
+
+    await vm.saveChatMarkdown();
+
+    expect(saved).toHaveLength(1);
+    expect(vm.error).toBe("No AI mark: it could not be signed. Where you use the text, say that it is AI-generated.");
+  });
+
   it("saves nothing when the marking fails on its own, and says so (0.3.4)", async () => {
     const marker = new FakeMarker();
     marker.fail = true;
@@ -227,6 +263,16 @@ describe("downloading a table as CSV (0.3.4)", () => {
     expect(saved.map((f) => f.content)).toEqual(["\uFEFFA,B\r\n1,2\r\n"]);
   });
 
+  it("saves the CSV without its record when the own AI's device cannot sign it, and says unsigned", async () => {
+    const marker = new FakeMarker();
+    marker.unsigned = true;
+    const { vm, saved } = await chat(() => ({ text: table }), marker);
+    await vm.send("x");
+    const part = vm.turns[0]!.parts.find((p): p is MarkdownPart => p.kind === "markdown")!;
+    expect(await part.downloadTableCsv(part.blocks.find((b) => b.kind === "table") as Parameters<MarkdownPart["downloadTableCsv"]>[0])).toBe("unsigned");
+    expect(saved.map((f) => f.content)).toEqual(["\uFEFFA,B\r\n1,2\r\n"]);
+  });
+
   for (const how of ["refuse", "fail"] as const) {
     it(`saves nothing when the record cannot be made (${how})`, async () => {
       const marker = new FakeMarker();
@@ -250,6 +296,15 @@ describe("the notice for marking switched off on the server (0.3.4)", () => {
     });
   });
 
+  it("shows the own AI's unsigned notice in the panel's words (0.3.4)", () => {
+    const context = { strings: englishStrings, clipboard: { setText: async () => undefined }, locale: "en", previewLength: 100, now: () => new Date() } as PartContext;
+    const notice = NoticePart.from({ outcome: "provenance_unsigned", stage: "tool", category: "provenance", message: "the pipeline's words" }, context);
+    expect(notice).toMatchObject({
+      severity: "info", title: "Placed without an AI mark",
+      message: "It could not be signed. Where you use the text, say that it is AI-generated.",
+    });
+  });
+
   it("does not show provenance_policy_unread: the app gets it, the panel does not (0.3.4)", async () => {
     const { vm } = await chat(() => ({ text: "Hello" }), new FakeMarker());
     await vm.send("x");
@@ -266,6 +321,10 @@ describe("the notice for marking switched off on the server (0.3.4)", () => {
       expect(strings.noticeTitles["provenance_off"]).toBeTruthy();
       expect(strings.markingSwitchedOff).toBeTruthy();
       expect(strings.unmarkedNote).toBeTruthy();
+      expect(strings.unsignedNote).toBeTruthy();
+      expect(strings.csvUnsignedNote).toBeTruthy();
+      expect(strings.markingUnsigned).toBeTruthy();
+      expect(strings.noticeTitles["provenance_unsigned"]).toBe(strings.noticeTitles["provenance_off"]);
       expect(strings.noticeTitles["provenance_policy_unread"]).toBeUndefined();
       expect(strings.downloadRefused).toBeTruthy();
       expect(new Set([strings.copyRefused, strings.exportRefused, strings.downloadRefused]).size).toBe(3);

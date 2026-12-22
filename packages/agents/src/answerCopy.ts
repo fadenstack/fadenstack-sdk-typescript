@@ -40,7 +40,8 @@ export interface MarkedCopy {
   marked: boolean;
   /**
    * The copy could not get the mark it needs: nothing is to be copied, and the chat says so. A copy whose signed record cannot be
-   * made is refused whatever the policy says (0.3.4); one that only misses another layer is refused where the policy says so.
+   * made is refused whatever the policy says (0.3.4), except on the person's own AI (`unsigned`); one that only misses another
+   * layer is refused where the policy says so.
    */
   refused?: boolean;
   /**
@@ -48,6 +49,11 @@ export interface MarkedCopy {
    * (`provenance_off`). An app may say so. Absent otherwise. 0.3.4. .NET: `MarkingOff`.
    */
   markingOff?: boolean;
+  /**
+   * Copied without the mark: the person's own AI, and this device could not sign the record or keep it. The person is told to say
+   * where they use it that it is AI-generated. Absent otherwise. 0.3.4. .NET: `Unsigned`.
+   */
+  unsigned?: boolean;
   /** Why the copy needs no mark (a short label, code, an exempt kind of edit); absent when it was not exempt. */
   exemptBecause?: string;
 }
