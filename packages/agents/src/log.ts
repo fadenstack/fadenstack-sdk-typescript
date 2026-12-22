@@ -15,6 +15,8 @@ export const AgentLog = Object.freeze({
   toolsSettled: defineLog(AGENT_LOG_CATEGORY, 2001, "ToolsSettled", "information",
     "Agent {Agent} tools settled: {HostTools} host, {SourceTools} from sources, {Dropped} dropped by the contract"),
   toolDropped: defineLog(AGENT_LOG_CATEGORY, 2002, "ToolDropped", "warning", "Host tool {Tool} is not in the agent's contract and was dropped"),
+  earlierLogRemoved: defineLog(AGENT_LOG_CATEGORY, 2019, "EarlierLogRemoved", "information",
+    "{Logs} earlier log of this device held nothing but the SDK's own entries and was removed unopened"),
   bypassMode: defineLog(AGENT_LOG_CATEGORY, 2003, "BypassMode", "warning",
     "Agent {Agent} is set to bypass mode, which this server does not allow: every tool call that would ask still asks; bypass mode never answers the gateway's own tools"),
   profileRereadFailed: defineLog(AGENT_LOG_CATEGORY, 2009, "ProfileRereadFailed", "warning",

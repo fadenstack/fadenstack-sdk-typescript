@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FadenstackClient, loginWithPassword, serverKey, serverUserId } from "@fadenstack/client";
 import {
-  ApprovalDecision, FadenstackAgent, IndexedDbApprovalStore, IndexedDbAppRecords, IndexedDbSessionStore, userStoreName, type StorePrincipal,
+  ApprovalDecision, BROWSER_LOG_DATABASE, FadenstackAgent, IndexedDbApprovalStore, IndexedDbAppRecords, IndexedDbSessionStore, userStoreName,
+  type StorePrincipal,
 } from "@fadenstack/agents";
+import { earlierStores, otherAddressStores } from "../src/earlierStores.js";
 import { FakeGateway } from "@fadenstack/testing";
 
 /**
@@ -363,5 +365,160 @@ describe("a server's person on this device (051)", () => {
     expect(agent.profile.principal?.userId).toBe(await kept(A));
     expect(agent.serverPrincipal?.userId).toBe("user-1");
     expect(JSON.stringify(gw.requests)).not.toContain(await kept(A));
+  });
+
+  describe("an earlier store that holds only the browser log goes unopened, with no notice (Compliance, 22 Dec 2026)", () => {
+    /** The log an earlier SDK kept for `p` (`useBrowserLog`), and nothing else of `p`'s. */
+    async function logOnly(p: StorePrincipal): Promise<string> {
+      const log = name(BROWSER_LOG_DATABASE, p);
+      await new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open(log, 1);
+        open.onupgradeneeded = () => { open.result.createObjectStore("entries", { autoIncrement: true }); };
+        open.onsuccess = () => {
+          const tx = open.result.transaction(["entries"], "readwrite");
+          tx.objectStore("entries").add({ level: "information", category: "Fadenstack.Agents", eventId: 2000, name: "ProfileLoaded", message: "Agent docs loaded", at: "2026-12-20T10:00:00.000Z" });
+          tx.oncomplete = () => { open.result.close(); resolve(); };
+          tx.onerror = () => reject(tx.error);
+        };
+        open.onerror = () => reject(open.error);
+      });
+      return log;
+    }
+
+    async function withLog(gw: FakeGateway): Promise<FadenstackAgent> {
+      const { client, tokens } = FadenstackClient.forAgent({ serverUrl: gw.serverUrl, agent: AGENT, fetch: gw.fetch });
+      await tokens.signIn(await loginWithPassword({ apiUrl: gw.serverUrl, email: "anna@example.com", password: "secret", fetch: gw.fetch }));
+      return FadenstackAgent.createBuilder().useClient(client).useBrowserLog({ flushMs: 1 }).describeApp({ name: APP }).build();
+    }
+
+    const removedLines = async (agent: FadenstackAgent) =>
+      (await agent.browserLog!.entries()).filter((e) => e.eventName === "EarlierLogRemoved");
+
+    it("the earlier log alone (an app that keeps chats in memory): deleted unopened, no notice, one line without content in the new log", async () => {
+      const log = await logOnly(EARLIER);
+
+      const agent = await withLog(gateway(A));
+      await agent.start();
+
+      expect(agent.profile.principal?.userId).toBe(await kept(A));
+      expect(agent.earlierDataSetAside).toBe(false);
+      expect(agent.earlierDataOtherAddress).toBe(false);
+      expect(await databases()).not.toContain(log);
+      const lines = await removedLines(agent);
+      expect(lines).toHaveLength(1);
+      expect(JSON.stringify(lines)).not.toMatch(/user-1|tenant-1|anna|ProfileLoaded/u);
+      expect(agent.browserLog!.databaseName).toBe(name(BROWSER_LOG_DATABASE, { tenantId: "tenant-1", userId: await kept(A) }));
+    });
+
+    it.each([
+      ["chats beside it, no record", "no record" as const],
+      ["a record of this server and another beside it", [A, B]],
+    ])("the log beside other earlier data (%s) stays, and the 051 rule decides: set aside with the notice", async (_, servers) => {
+      await earlier(2, servers);
+      const log = await logOnly(EARLIER);
+
+      const agent = await withLog(gateway(A));
+      await agent.start();
+
+      expect(agent.earlierDataSetAside).toBe(true);
+      expect(await databases()).toContain(log);
+      expect(await removedLines(agent)).toHaveLength(0);
+    });
+
+    it("the log beside stores this server keeps: kept in place with them", async () => {
+      await earlier(1, [A]);
+      const log = await logOnly(EARLIER);
+
+      const agent = await withLog(gateway(A));
+      await agent.start();
+
+      expect(agent.profile.principal?.userId).toBe("user-1");
+      expect(await databases()).toContain(log);
+    });
+
+    it("a log held open in another tab is left, with no notice, and goes once that tab lets it", async () => {
+      const log = await logOnly(EARLIER);
+      const other = await new Promise<IDBDatabase>((resolve, reject) => {
+        const open = indexedDB.open(log, 1);
+        open.onsuccess = () => resolve(open.result); // an older SDK's tab that does not close on a delete
+        open.onerror = () => reject(open.error);
+      });
+
+      const agent = await withLog(gateway(A));
+      await agent.start();
+
+      expect(agent.earlierDataSetAside).toBe(false);
+      expect(agent.earlierDataOtherAddress).toBe(false);
+      expect(await databases()).toContain(log);
+      expect(await removedLines(agent)).toHaveLength(0);
+      other.close();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const again = await withLog(gateway(A));
+      await again.start();
+      expect(await databases()).not.toContain(log);
+      expect(again.earlierDataSetAside).toBe(false);
+    });
+
+    it("a browser that cannot list its databases deletes nothing", async () => {
+      const log = await logOnly(EARLIER);
+      const deleted: string[] = [];
+      const factory = { databases: () => Promise.reject(new Error("not allowed")), deleteDatabase: (n: string) => { deleted.push(n); return indexedDB.deleteDatabase(n); } };
+
+      expect(await earlierStores(factory as unknown as IDBFactory, EARLIER, (await serverKey(A))!)).toBe("none");
+      expect(await otherAddressStores(factory as unknown as IDBFactory, EARLIER, (await serverKey(A))!)).toEqual([]);
+      expect(deleted).toEqual([]);
+      expect(await databases()).toContain(log);
+    });
+
+    it("an earlier id that starts with s.: its log may be another server's person's, so it is never deleted", async () => {
+      const tricky = `s.${(await serverKey(B))!}.user-1`;
+      const log = await logOnly({ tenantId: "tenant-1", userId: tricky });
+
+      const agent = await withLog(gateway(A, { id: tricky }));
+      await agent.start();
+
+      expect(await databases()).toContain(log);
+      expect(agent.earlierDataSetAside).toBe(true);
+    });
+
+    it("under another server address (an administrator changed it): the log alone goes unopened, with no notice, and one line", async () => {
+      const log = await logOnly({ tenantId: "tenant-1", userId: await kept(B) });
+
+      const agent = await withLog(gateway(A));
+      await agent.start();
+
+      expect(agent.earlierDataOtherAddress).toBe(false);
+      expect(agent.earlierDataSetAside).toBe(false);
+      expect(await databases()).not.toContain(log);
+      expect(await removedLines(agent)).toHaveLength(1);
+    });
+
+    it("under another server address, the log beside chats stays and the other-address notice shows", async () => {
+      const atB: StorePrincipal = { tenantId: "tenant-1", userId: await kept(B) };
+      await earlier(1, [B], atB);
+      const log = await logOnly(atB);
+
+      const agent = await withLog(gateway(A));
+      await agent.start();
+
+      expect(agent.earlierDataOtherAddress).toBe(true);
+      expect(await databases()).toContain(log);
+      expect(await removedLines(agent)).toHaveLength(0);
+    });
+
+    it("the earlier log and a log under another address both go, and the new log says so once, counting both", async () => {
+      const first = await logOnly(EARLIER);
+      const second = await logOnly({ tenantId: "tenant-1", userId: await kept(B) });
+
+      const agent = await withLog(gateway(A));
+      await agent.start();
+
+      const names = await databases();
+      expect(names).not.toContain(first);
+      expect(names).not.toContain(second);
+      const lines = await removedLines(agent);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]!.fields).toEqual({ Logs: 2 });
+    });
   });
 });

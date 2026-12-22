@@ -133,6 +133,8 @@ export class FadenstackAgent implements AgentSwitch {
   readonly #keptIds = new Map<string, string>();
   #earlierAside = false;
   readonly #earlierPending = new Map<string, string[]>();
+  /** How many earlier browser logs that were the only store there went at this start (`earlierStores`): said in the person's new log. */
+  #earlierLogsRemoved = 0;
   #earlierElsewhere = false;
   #reasoningStore: ReasoningStore | undefined;
   #reasoningChoices: ReasoningChoices = ReasoningChoices.everything;
@@ -485,9 +487,11 @@ export class FadenstackAgent implements AgentSwitch {
     const resolved = `${key}\n${principal.tenantId}\n${principal.userId}`;
     let kept = this.#keptIds.get(resolved);
     if (kept === undefined) {
-      const earlier = await earlierStores(globalThis.indexedDB, { tenantId: principal.tenantId, userId: principal.userId }, key, apiKey);
+      const logRemoved = () => { this.#earlierLogsRemoved++; };
+      const earlier = await earlierStores(globalThis.indexedDB, { tenantId: principal.tenantId, userId: principal.userId }, key, apiKey, logRemoved);
       kept = earlier === "keep" ? principal.userId : serverUserId(key, principal.userId);
-      const others = earlier === "keep" ? [] : await otherAddressStores(globalThis.indexedDB, { tenantId: principal.tenantId, userId: principal.userId }, key);
+      const others = earlier === "keep" ? []
+        : await otherAddressStores(globalThis.indexedDB, { tenantId: principal.tenantId, userId: principal.userId }, key, logRemoved);
       const found = [...(earlier === "aside" ? ["aside"] : []), ...(earlier === "theirs" ? ["elsewhere"] : []), ...others.map((k) => `elsewhere:${k}`)];
       const toldKey = userLocalKey(EARLIER_TOLD, { tenantId: principal.tenantId, userId: kept });
       const fresh = found.filter((item) => !readTold(toldKey).items.includes(item));
@@ -931,6 +935,10 @@ export class FadenstackAgent implements AgentSwitch {
     const key = principal ? `${principal.tenantId}\n${principal.userId}` : "";
     if (this.#storesFor === key) return;
     this.settings.browserLog?.usePrincipal(principal); // the log goes to the person's own database from here on
+    if (this.#earlierLogsRemoved > 0) {
+      writeLog(this.settings.logger, AgentLog.earlierLogRemoved, { Logs: this.#earlierLogsRemoved }); // one line, no content
+      this.#earlierLogsRemoved = 0;
+    }
     this.#defaults?.close();
     (this.#appRecords as { close?: () => void } | undefined)?.close?.();
     (this.#reasoningStore as { close?: () => void } | undefined)?.close?.();
