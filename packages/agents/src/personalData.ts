@@ -9,6 +9,7 @@ import { userStoreName, type StorePrincipal } from "./userData.js";
  * - `fadenstack-apps`: the app records (names, agent slugs, times);
  * - `fadenstack-skills` and `fadenstack-skill-switches`: the person's own text and what they turned off;
  * - `fadenstack-provenance`: the `records` and the `placements` log, never the `keys` store (the device's signing key);
+ * - `fadenstack-provenance-policy`: the `policies`, the last marking rule each server gave (0.3.4);
  * - `fadenstack-mcp`: the `servers` without their sealed header values and with each field named below only, and the `audit` log;
  * - `fadenstack-web-search`: the provider and the SearXNG address, never the `key` store (the sealed Brave key);
  * - `fadenstack-log`: the `entries` (the SDK's own log entries, `AgentBuilder.useBrowserLog`);
@@ -44,6 +45,7 @@ const ALLOWED: readonly Allowed[] = [
   { base: "fadenstack-skills", as: "skills", stores: { skills: null } },
   { base: "fadenstack-skill-switches", as: "skill-switches", stores: "*" },
   { base: "fadenstack-provenance", as: "provenance", stores: { records: null, placements: null } }, // never `keys`
+  { base: "fadenstack-provenance-policy", as: "provenance-policy", stores: { policies: null } }, // the last marking rule per server and agent
   { base: "fadenstack-mcp", as: "mcp", stores: { servers: mcpServer, audit: null } },
   { base: "fadenstack-log", as: "log", stores: { entries: null } }, // the SDK's own entries: names, ids, counts and times, no content
   { base: "fadenstack-web-search", as: "web-search", stores: { settings: null } }, // never `key` (the sealed Brave key)

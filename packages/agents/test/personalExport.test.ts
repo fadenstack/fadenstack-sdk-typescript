@@ -60,6 +60,9 @@ describe("exportMyData beyond sessions and approvals", () => {
       records: { rows: [[{ signed: { record: { id: `rec-${tag}` }, signature: "a.b.c", timestamp: null }, queued: false }, `rec-${tag}`]] },
       placements: { autoIncrement: true, rows: [[{ hash: `h-${tag}`, kind: "insert" }]] },
     });
+    await seed(`fadenstack-provenance-policy${suffix}`, {
+      policies: { rows: [[{ on_missing: "record", short_text_tokens: 200, marker: `rule-${tag}` }, `https://faden-${tag}.test|docs`]] },
+    });
     await seed(`fadenstack-mcp${suffix}`, {
       servers: {
         rows: [[{
@@ -102,7 +105,10 @@ describe("exportMyData beyond sessions and approvals", () => {
     expect(data.format).toBe("fadenstack-my-data");
     expect(data.version).toBe(1);
     const d = data.databases!;
-    expect(Object.keys(d).sort()).toEqual(["mcp", "preferences", "provenance", "skill-switches", "skills"]);
+    expect(Object.keys(d).sort()).toEqual(["mcp", "preferences", "provenance", "provenance-policy", "skill-switches", "skills"]);
+    expect(d["provenance-policy"]!["policies"]).toEqual([
+      { key: "https://faden-anna.test|docs", value: { on_missing: "record", short_text_tokens: 200, marker: "rule-anna" } },
+    ]);
     expect(d["preferences"]!["reasoning"]).toEqual([{ agent: "docs", level: "high-anna" }]);
     expect(d["skills"]!["skills"]).toEqual([{ key: "my-skill", value: { name: "my-skill", description: "d-anna", body: "my own text anna" } }]);
     expect(d["skill-switches"]!["off"]).toEqual([{ key: "off-anna", value: true }]);

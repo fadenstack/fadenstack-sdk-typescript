@@ -260,7 +260,8 @@ export interface MyDataExport {
   counts: { agents: number; sessions: number; approvals: number; unreadable: number; databases?: number; records?: number; localStorage?: number };
   /**
    * The person's other databases, by an allowlist per database and object store (new in this version; absent from an older
-   * export): `preferences`, `skills`, `skill-switches`, `provenance` (records and placement log, never the key), `mcp` (the
+   * export): `preferences`, `skills`, `skill-switches`, `provenance` (records and placement log, never the key), `provenance-policy`
+   * (the last marking rule each server gave, by server address and agent; 0.3.4), `mcp` (the
    * servers without header values, with a clean address, and the audit log). A database that does not exist is absent. Rows of an
    * object store without a key path come as `{ key, value }`. The `keys` database is never read.
    */
