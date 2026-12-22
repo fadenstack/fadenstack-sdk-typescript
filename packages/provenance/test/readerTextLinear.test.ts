@@ -17,6 +17,9 @@ const SLOW: [string, string][] = [
   ["text/markdown", "[".repeat(200_000) + "]".repeat(200_000)],
   ["text/markdown", repeat("`a``b")],
   ["text/html", repeat('<a x="')],
+  ["text/html", repeat("<a")],
+  ["text/html", repeat("<!")],
+  ["text/markdown", repeat("<a")],
   ["text/markdown", "[x]: /u\n" + "[".repeat(200_000) + "x" + "]".repeat(200_000)],
   ["text/markdown", "[" + "x".repeat(1_000) + "]: /u\n" + "[".repeat(200_000) + "x".repeat(1_000) + "]".repeat(200_000)],
 ];
