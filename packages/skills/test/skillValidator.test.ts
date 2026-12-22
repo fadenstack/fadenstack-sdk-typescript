@@ -83,7 +83,8 @@ describe("the validator", () => {
     expect(result.issues.filter((i) => i.code === SkillIssueCode.UnknownKey).map((i) => i.detail)).toEqual(["version", "triggers"]);
   });
 
-  it.each([0x200b, 0x200c, 0x200d, 0x2060, 0xfeff, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069, 0x200e, 0x00ad, 0xe0041])(
+  it.each([0x200b, 0x200c, 0x200d, 0x2060, 0xfeff, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069, 0x200e, 0x00ad, 0xe0041,
+    0x061c, 0x180e, 0x2061, 0xfe00, 0xe0100, 0xe01ef])(
     "refuses an invisible character wherever it hides: U+%s",
     (codePoint) => {
       const hidden = hide(codePoint);
@@ -106,6 +107,13 @@ describe("the validator", () => {
       }
     },
   );
+
+  it("keeps an emoji's presentation selector after the emoji, and refuses one on its own or a second one", () => {
+    expect(check(changed({ description: "Reviews contracts \u2764\uFE0F and \u263A\uFE0E." })).ok).toBe(true);
+    for (const text of ["\uFE0FReviews contracts.", "Reviews \u2764\uFE0F\uFE0F contracts.", "Reviews \u200B\uFE0F contracts.", "Reviews \uFE0F contracts."]) {
+      expect(check(changed({ description: text })).ok, JSON.stringify(text)).toBe(false);
+    }
+  });
 
   it("takes a leading byte order mark in a resource's text as an encoding signature, not hidden text", () => {
     expect(check(changed({ resources: [textFile("references/a.md", `${hide(0xfeff)}Fine.`)] })).ok).toBe(true);

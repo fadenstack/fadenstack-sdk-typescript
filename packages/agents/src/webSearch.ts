@@ -6,7 +6,7 @@ import { PolicyAccess } from "./machinePolicy.js";
 import { browserSecretProtector, recordContext, type SecretProtector } from "./secretProtection.js";
 import type { AgentContext, ChangingToolSource, FadenstackModule } from "./stages.js";
 import { CORE_TOOL_SOURCE, defineTool, type AgentTool } from "./tools.js";
-import { fenceText } from "./untrustedContent.js";
+import { fenceText, removeHidden } from "./untrustedContent.js";
 import { userStoreName, type StorePrincipal } from "./userData.js";
 import { trimEndChars } from "./trimChars.js";
 
@@ -472,8 +472,6 @@ function items(results: unknown, snippetKey: string): Found[] {
   return found;
 }
 
-// Invisible marks and direction overrides a page can hide instructions in: U+200B, U+2060, U+FEFF, U+200E/F, U+202A-E, U+2066-9, U+FE00-F.
-const INVISIBLE = /[\u200B\u2060\uFEFF\u200E\u200F\u202A-\u202E\u2066-\u2069\uFE00-\uFE0F]/gu;
 
 /** One line of plain text: no markup tags, control characters, invisible or direction marks; cut. .NET: `WebSearchModule.Clean`. */
 export function cleanSearchText(text: string, limit: number): string {
@@ -481,9 +479,7 @@ export function cleanSearchText(text: string, limit: number): string {
 }
 
 function clean(text: string, limit: number): string {
-  const line = text
-    .replace(/<[^>]*>?/g, "")
-    .replace(INVISIBLE, "")
+  const line = removeHidden(text.replace(/<[^>]*>?/g, ""))
     .replace(/[\p{Cc}\s]+/gu, " ")
     .trim();
   const characters = Array.from(line);

@@ -7,19 +7,44 @@
 /** What a fence carries of a body at most (about 4,000 tokens). */
 export const MAX_FENCED_CHARS = 16000;
 
-const HIDDEN = /[\u200B\u2060\uFEFF\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
-const TAG_BLOCK = /[\u{E0000}-\u{E007F}]/gu;
+/**
+ * The characters that hide text from people, or carry it unseen: the zero-width space (U+200B), the word joiner and the invisible
+ * operators (U+2060-2064), the byte order mark (U+FEFF), the direction marks and controls (U+061C, U+200E, U+200F, U+202A-202E,
+ * U+2066-2069), the soft hyphen (U+00AD), the Mongolian vowel separator (U+180E), the combining grapheme joiner (U+034F), the
+ * interlinear annotation characters (U+FFF9-FFFB), the variation selectors (U+FE00-FE0F, U+E0100-E01EF) and the tag block
+ * (U+E0000-E007F). The zero-width non-joiner and joiner (U+200C, U+200D) are not in it: Persian, Indic scripts and emoji need them.
+ * The .NET SDK (`UntrustedContent.IsHidden`) and the Python SDK (`untrusted_content.is_hidden`) have the same list.
+ */
+const HIDDEN_RANGES: readonly (readonly [number, number])[] = [
+  [0x00ad, 0x00ad], [0x034f, 0x034f], [0x061c, 0x061c], [0x180e, 0x180e], [0x200b, 0x200b], [0x200e, 0x200f], [0x202a, 0x202e],
+  [0x2060, 0x2064], [0x2066, 0x2069], [0xfe00, 0xfe0f], [0xfeff, 0xfeff], [0xfff9, 0xfffb], [0xe0000, 0xe007f], [0xe0100, 0xe01ef],
+];
+const HIDDEN = new RegExp(`[${HIDDEN_RANGES.map(([from, to]) => `\\u{${from.toString(16)}}-\\u{${to.toString(16)}}`).join("")}]`, "gu");
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/gu;
 
 const LABEL = /^[a-z0-9-]{1,32}$/u;
 
+/** Whether a code point is one that hides text from people (the list is at `HIDDEN_RANGES` in the source). .NET: `UntrustedContent.IsHidden`. */
+export function isHiddenCodePoint(codePoint: number): boolean {
+  for (const [from, to] of HIDDEN_RANGES) {
+    if (codePoint < from) return false;
+    if (codePoint <= to) return true;
+  }
+  return false;
+}
+
+/** `text` without the characters that hide text from people: zero width, direction controls, variation selectors, the tag block and more (`isHiddenCodePoint`). */
+export function removeHidden(text: string): string {
+  return text.replace(HIDDEN, "");
+}
+
 /**
- * The characters that hide text from people (zero-width, bidi controls, the Unicode tag block) and stray control characters
- * removed; everything else stays. Line breaks and tabs stay. .NET: `UntrustedContent.Clean`.
+ * The characters that hide text from people (`removeHidden`: zero width, direction controls, variation selectors, the Unicode tag
+ * block and more) and stray control characters removed; everything else stays. Line breaks and tabs stay. .NET: `UntrustedContent.Clean`.
  */
 export function cleanUntrusted(text: string): string {
-  return text.replace(TAG_BLOCK, "").replace(HIDDEN, "").replace(CONTROL, "");
+  return removeHidden(text).replace(CONTROL, "");
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { ToolClass } from "@fadenstack/client";
+import { removeHidden } from "./untrustedContent.js";
 
 /** A tool call that waits for the user. */
 export interface ApprovalRequest {
@@ -92,8 +93,9 @@ export const ApprovalDecision = {
 /** The longest reason for declining that reaches the model and the transcript, in characters (sdk/51 F08 §3). .NET: `ApprovalDecision.MaxReasonChars`. */
 export const MAX_REASON_CHARS = 500;
 
-// Control characters (line breaks kept) and the invisible or direction marks a text can hide something in.
-const NOT_IN_A_REASON = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u200B\u2060\uFEFF\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
+// Control characters (line breaks kept); the invisible or direction marks a text can hide something in go with `removeHidden`.
+// eslint-disable-next-line no-control-regex
+const CONTROL_IN_A_REASON = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/gu;
 
 /**
  * The person's reason for declining as the model and the transcript get it: control characters and invisible or direction marks out
@@ -101,7 +103,7 @@ const NOT_IN_A_REASON = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u200B\u2060\uF
  */
 export function cleanReason(reason: string | undefined): string | undefined {
   if (reason === undefined) return undefined;
-  const text = reason.replace(NOT_IN_A_REASON, "").trim();
+  const text = removeHidden(reason).replace(CONTROL_IN_A_REASON, "").trim();
   if (text.length === 0) return undefined;
   if (text.length <= MAX_REASON_CHARS) return text;
   let keep = MAX_REASON_CHARS;

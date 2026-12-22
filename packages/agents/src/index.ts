@@ -46,7 +46,9 @@ export {
   cleanUntrusted,
   fenceText,
   fenceUntrusted,
+  isHiddenCodePoint,
   plainText,
+  removeHidden,
   type FenceTextOptions,
   type FenceUntrustedOptions,
 } from "./untrustedContent.js";

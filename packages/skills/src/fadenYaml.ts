@@ -1,3 +1,5 @@
+import { isHiddenCodePoint } from "@fadenstack/agents";
+
 /** The YAML of a skill's `faden.yaml` is not accepted: it is too large, too deep, or uses something a skill may not use. */
 export class FadenYamlError extends Error {
   constructor(message: string) {
@@ -42,14 +44,26 @@ function deep(): FadenYamlError {
   return new FadenYamlError(`The YAML nests more than ${MAX_YAML_DEPTH} levels deep.`);
 }
 
+/**
+ * Refuses control characters (tab and line breaks kept), the SDK's hidden characters (`isHiddenCodePoint`) and the zero-width
+ * non-joiner and joiner. A byte order mark at the start, and an emoji's presentation selector (U+FE0E, U+FE0F) right after a
+ * character that is seen (not a space), are kept.
+ */
 function checkCharacters(text: string): void {
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    const invisible = (c < 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0d) || c === 0x7f || (c >= 0x80 && c <= 0x9f)
-      || (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2064)
-      || (c >= 0x2066 && c <= 0x2069) || c === 0x00ad || (c === 0xfeff && i > 0);
+  let previous: number | undefined;
+  for (let i = 0; i < text.length;) {
+    const c = text.codePointAt(i)!;
+    const invisible = isControlOrHidden(c, previous) && !(c === 0xfeff && i === 0);
     if (invisible) throw new FadenYamlError("The YAML holds a control or invisible character.");
+    previous = c;
+    i += c > 0xffff ? 2 : 1;
   }
+}
+
+function isControlOrHidden(c: number, previous: number | undefined): boolean {
+  if ((c === 0xfe0e || c === 0xfe0f) && previous !== undefined && previous > 0x20 && !isControlOrHidden(previous, undefined)) return false;
+  return (c < 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0d) || c === 0x7f || (c >= 0x80 && c <= 0x9f)
+    || isHiddenCodePoint(c) || c === 0x200c || c === 0x200d;
 }
 
 interface Line {

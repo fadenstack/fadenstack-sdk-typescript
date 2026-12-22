@@ -3,6 +3,7 @@ import {
   SkillLimits,
   SkillSeverity,
   createExtensionFields,
+  isHiddenCodePoint,
   skillCheck,
   skillFileText,
   skillIssue,
@@ -30,11 +31,20 @@ const SCRIPT_EXTENSIONS: ReadonlySet<string> = new Set([
 ]);
 const SCRIPT_FOLDERS: readonly string[] = ["scripts"];
 
-/** Characters the eye does not see: zero width, direction controls, soft hyphen, invisible operators, line and paragraph separators. */
-function isInvisible(c: number): boolean {
-  return c === 0x200b || c === 0x200c || c === 0x200d || c === 0x2060 || c === 0xfeff || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069)
-    || c === 0x200e || c === 0x200f || c === 0x061c || c === 0x00ad || c === 0x180e || (c >= 0x2061 && c <= 0x2064) || c === 0x2028 || c === 0x2029
-    || c === 0x034f || (c >= 0xfff9 && c <= 0xfffb) || (c >= 0xe0000 && c <= 0xe007f);
+/**
+ * Characters the eye does not see: the SDK's list (`isHiddenCodePoint`: zero width, direction controls, soft hyphen, invisible
+ * operators, variation selectors, the tag block), and here also the zero-width non-joiner and joiner and the line and paragraph
+ * separators. An emoji's presentation selector (U+FE0E, U+FE0F) right after a character that is seen (`previous`, not a space) does
+ * not count.
+ */
+function isInvisible(c: number, previous?: number): boolean {
+  if (isPresentation(c, previous)) return false;
+  return isHiddenCodePoint(c) || c === 0x200c || c === 0x200d || c === 0x2028 || c === 0x2029;
+}
+
+/** U+FE0E or U+FE0F right after a character that is seen (not a space): an emoji shown as text or as a picture (U+2764 U+FE0F, a red heart). */
+function isPresentation(c: number, previous: number | undefined): boolean {
+  return (c === 0xfe0e || c === 0xfe0f) && previous !== undefined && previous > 0x20 && !isInvisible(previous) && !isControl(previous);
 }
 
 function isControl(c: number): boolean {
@@ -46,15 +56,18 @@ export function scanCharacters(text: string | undefined, subject: string, issues
   if (!text) return;
   const seen = new Set<number>();
   let first = true;
+  let previous: number | undefined;
   for (let i = 0; i < text.length && seen.size < 5;) {
     const c = text.codePointAt(i)!;
+    const before = previous;
     const atStart = first;
     i += c > 0xffff ? 2 : 1;
     first = false;
+    previous = c;
     if (atStart && c === 0xfeff && allowLeadingBom) continue;
-    if (!seen.has(c) && (isInvisible(c) || isControl(c))) {
+    if (!seen.has(c) && (isInvisible(c, before) || isControl(c))) {
       seen.add(c);
-      issues.push(skillIssue(isInvisible(c) ? SkillIssueCode.InvisibleCharacter : SkillIssueCode.ControlCharacter, SkillSeverity.Error, subject,
+      issues.push(skillIssue(isInvisible(c, before) ? SkillIssueCode.InvisibleCharacter : SkillIssueCode.ControlCharacter, SkillSeverity.Error, subject,
         { detail: "U+" + c.toString(16).toUpperCase().padStart(4, "0") }));
     }
   }
@@ -68,9 +81,11 @@ export function pathProblem(path: string | undefined): string | undefined {
   const parts = path.split("/");
   for (const part of parts) {
     if (part.length === 0 || part === "." || part === ".." || part.length > SkillLimits.pathPartMax || /[ .]$/.test(part)) return "has an empty, dot or too long part";
+    let previous: number | undefined;
     for (const ch of part) {
       const c = ch.codePointAt(0)!;
-      if (isInvisible(c) || isControl(c) || "*?\"<>|".includes(ch)) return "has a character a file name may not have";
+      if (isInvisible(c, previous) || isControl(c) || "*?\"<>|".includes(ch)) return "has a character a file name may not have";
+      previous = c;
     }
   }
   if (parts.length === 1 && (path.toLowerCase() === "skill.md" || path.toLowerCase() === "faden.yaml")) return "reserved";

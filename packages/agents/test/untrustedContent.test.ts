@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanUntrusted, fenceText, fenceUntrusted, MAX_FENCED_CHARS } from "../src/index.js";
+import { cleanReason, cleanSearchText, cleanUntrusted, fenceText, fenceUntrusted, isHiddenCodePoint, MAX_FENCED_CHARS, removeHidden } from "../src/index.js";
 import { fenceUntrustedWith } from "../src/untrustedContent.js";
 import { fenceMcpResult } from "@fadenstack/mcp";
 
@@ -82,6 +82,27 @@ describe("fenceUntrusted", () => {
     const body = "a\u200Bb\u2060c\uFEFFd\u200Ee\u200Ff\u202Ag\u202Eh\u2066i\u2069j\u0000k\u0007l\u007Fm\u009Fn" + tagBlock + "o\tp\r\nq\nr \u{1F600} \u00E4\u4E2D";
     expect(fence("document", "d", body, 16000, "11")).toContain("\nabcdefghijklmno\tp\r\nq\nr \u{1F600} \u00E4\u4E2D\n<<end");
     expect(cleanUntrusted("a\u200Bb\u202Ec")).toBe("abc");
+  });
+
+  it("removes the characters that carry text unseen: variation selectors, soft hyphens, invisible operators and more", () => {
+    // One per range of the list, at both ends of each range.
+    const hidden = [0x00ad, 0x034f, 0x061c, 0x180e, 0x200b, 0x200e, 0x200f, 0x202a, 0x202e, 0x2060, 0x2064, 0x2066, 0x2069, 0xfe00, 0xfe0f,
+      0xfeff, 0xfff9, 0xfffb, 0xe0000, 0xe007f, 0xe0100, 0xe01ef];
+    for (const c of hidden) {
+      const text = `a${String.fromCodePoint(c)}b`;
+      expect(isHiddenCodePoint(c), c.toString(16)).toBe(true);
+      for (const clean of [cleanUntrusted, removeHidden, (t: string) => cleanSearchText(t, 100), (t: string) => cleanReason(t)!]) {
+        expect(clean(text), c.toString(16)).toBe("ab");
+      }
+    }
+    // Just outside each range, and the joiners Persian, Indic scripts and emoji need.
+    for (const c of [0x00ac, 0x00ae, 0x034e, 0x0350, 0x061b, 0x061d, 0x180d, 0x180f, 0x200a, 0x200c, 0x200d, 0x2065, 0x206a, 0xfdff, 0xfe10,
+      0xfff8, 0xfffc, 0xe0080, 0xe00ff, 0xe01f0]) {
+      expect(isHiddenCodePoint(c), c.toString(16)).toBe(false);
+    }
+    expect(cleanUntrusted("\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645 \u{1F468}\u200D\u{1F469}")).toBe("\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645 \u{1F468}\u200D\u{1F469}");
+    // A byte hidden in each selector after one letter is gone, the letter stays.
+    expect(cleanUntrusted(`x${String.fromCodePoint(0xe0100, 0xe0148, 0xe0169, 0xfe01)}y`)).toBe("xy");
   });
 
   it("cuts a long body with a note of ours", () => {

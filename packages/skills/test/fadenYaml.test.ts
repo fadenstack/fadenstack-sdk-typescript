@@ -65,6 +65,11 @@ describe("faden.yaml, read", () => {
     ["a: x\u200by\n", "invisible"],
     ["a: x\u202ey\n", "invisible"],
     ["a: x\u0007y\n", "invisible"],
+    ["a: x\u{E0100}y\n", "invisible"],
+    ["a: x\u061Cy\n", "invisible"],
+    ["a: x\u{E0041}y\n", "invisible"],
+    ["a: \u2764\uFE0F\uFE0F\n", "invisible"],
+    ["a: \uFE0F\n", "invisible"],
     ['a: "x\\u0007y"\n', "invisible"],
     ['a: "\\q"\n', "escape"],
   ])("%j is refused: %s", (text, why) => {
@@ -121,6 +126,10 @@ describe("faden.yaml, read", () => {
     const map = parseFadenYaml("k: [a\n  b, 'c\n  d', {x:\n  1}]\nnext: [1,\n 2]\nlast: 3\n") as Map<string, YamlValue>;
     expect(show(map)).toBe('{k:["a b","c d",{x:1}],next:[1,2],last:3}');
     expect(() => parseFadenYaml("k: [a,\n  b] c\n")).toThrow("A flow value in the YAML is followed by more text.");
+  });
+
+  it("keeps an emoji's presentation selector after the emoji", () => {
+    expect(show(parseFadenYaml("a: \u2764\uFE0F ok\nb: \u263A\uFE0E\n") as Map<string, YamlValue>)).toBe('{a:"\u2764\uFE0F ok",b:"\u263A\uFE0E"}');
   });
 
   it("holds a key such as __proto__ as a key and nothing else", () => {
