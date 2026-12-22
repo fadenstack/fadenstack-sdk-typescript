@@ -88,6 +88,7 @@ export {
   type WireToolCall,
 } from "./chat/types.js";
 export { isRefusal, readNotice, type ChatOutcome, type GovernanceNotice } from "./governance.js";
+export { SERVER_KEY_LENGTH, SERVER_USER_PREFIX, isServerUserId, normalizedServerUrl, serverKey, serverUserId } from "./serverKey.js";
 export {
   GOVERNED_USER_MARKER,
   toAgentProfile,
