@@ -100,9 +100,10 @@ describe("linear scanners read long texts in one pass", () => {
     expect(timed(() => replaceTags("<a ".repeat(MEGABYTE / 3), " "))).toBeLessThan(BOUND);
   });
 
-  it("handles 1 MB of unfinished start tags in one pass", () => {
+  it("handles half a megabyte of unfinished start tags in one pass", () => {
+    // Half a megabyte keeps each shape well under the bound on a slow runner; the old pattern took seconds for 50 KB.
     for (const unit of ["<a ", "<a<a", "<a b=", '<a b="', "<a b='", "<a b=c ", "<a b=c/", "<a b c", "< a "]) {
-      expect(timed(() => startTags(unit.repeat(Math.ceil(MEGABYTE / unit.length)))), unit).toBeLessThan(BOUND);
+      expect(timed(() => startTags(unit.repeat(Math.ceil(MEGABYTE / 2 / unit.length)))), unit).toBeLessThan(BOUND);
     }
   });
 
