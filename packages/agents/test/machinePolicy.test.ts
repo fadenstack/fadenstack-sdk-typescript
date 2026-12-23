@@ -84,6 +84,29 @@ describe("reading", () => {
     expect(policy.locked).toEqual(["server"]);
   });
 
+  it.each(['"fadenstack.example"', '"ftp://ai.example.test"', '""', "42", "null"])(
+    "a server that cannot be read (%s) keeps standalone, mcp, skills and search forbidden",
+    (server) => {
+      const policy = MachinePolicy.fromJson(`{"server":${server}}`);
+
+      expect(policy.server).toBeUndefined();
+      expect(policy.standalone).toBe(PolicyAccess.Forbidden);
+      expect(policy.mcp).toBe(PolicyRule.forbidden);
+      expect(policy.skills).toBe(PolicyRule.forbidden);
+      expect(policy.webSearch).toBe(PolicyAccess.Forbidden);
+      expect(policy.plainHttp).toBe(PolicyAccess.Allowed);
+      expect(policy.warnings).toContain("'server' is not an http(s) address: ignored.");
+    },
+  );
+
+  it("a server that cannot be read leaves what the policy sets itself", () => {
+    const policy = MachinePolicy.fromJson('{"server":"fadenstack.example","standalone":"allowed","webSearch":"allowed"}');
+
+    expect(policy.standalone).toBe(PolicyAccess.Allowed);
+    expect(policy.webSearch).toBe(PolicyAccess.Allowed);
+    expect(policy.mcp).toBe(PolicyRule.forbidden);
+  });
+
   it("without a server everything stays allowed", () => {
     const policy = MachinePolicy.fromJson("{}");
 

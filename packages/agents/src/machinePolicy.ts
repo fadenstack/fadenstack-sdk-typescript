@@ -89,7 +89,8 @@ const KEYS: readonly string[] = Object.freeze(["server", "standalone", "endpoint
  *
  * Fail closed: an unknown key is ignored and reported (`warnings`); an unknown value narrows, to forbidden. Where a `server`
  * is set, standalone, local MCP, local skills and web search are forbidden unless the policy allows them (R3-8): an
- * organisation that runs a server must not find "Use my own AI" in its users' agents.
+ * organisation that runs a server must not find "Use my own AI" in its users' agents. So are they where the policy names a
+ * `server` that is not an http(s) address: `server` stays undefined, the defaults stay closed.
  */
 export class MachinePolicy {
   /** No policy at all: everything the person may choose stays theirs. */
@@ -236,9 +237,11 @@ export class MachinePolicy {
       if (url && (url.protocol === "https:" || url.protocol === "http:")) server = url;
       else warnings.push("'server' is not an http(s) address: ignored.");
     }
-    // R3-8: with a server, what the person could add on their own is forbidden unless the policy says otherwise.
-    const byDefault = server ? PolicyAccess.Forbidden : PolicyAccess.Allowed;
-    const byDefaultRule = server ? PolicyRule.forbidden : PolicyRule.allowed;
+    // R3-8: with a server, what the person could add on their own is forbidden unless the policy says otherwise. A `server`
+    // that is there but cannot be read counts as one (fail closed): whoever wrote it meant a governed machine.
+    const governed = server !== undefined || values.has("server");
+    const byDefault = governed ? PolicyAccess.Forbidden : PolicyAccess.Allowed;
+    const byDefaultRule = governed ? PolicyRule.forbidden : PolicyRule.allowed;
     return new MachinePolicy({
       server,
       standalone: access(values, "standalone", byDefault, warnings),
