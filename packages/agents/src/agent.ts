@@ -197,6 +197,7 @@ export class FadenstackAgent implements AgentSwitch {
 
   #turnedOff = false;
   readonly #offListeners = new Set<() => void>();
+  readonly #stoppedListeners = new Set<() => void>();
 
   /**
    * Whether the organisation has turned this agent off (core 0.7.1, the off-switch). True once the profile at start says
@@ -212,6 +213,17 @@ export class FadenstackAgent implements AgentSwitch {
   onTurnedOffChange(listener: () => void): () => void {
     this.#offListeners.add(listener);
     return () => this.#offListeners.delete(listener);
+  }
+
+  /**
+   * @internal Calls `listener` when "Stop everything" has stopped the running turns and ended the grants, for what has not started a
+   * turn yet: a chat panel ends the send it still holds (waiting for a slot, or for its chat to start), so nothing goes out after the
+   * stop. Not for the agent turned off: that refuses a new turn without a request anyway. Returns the way to stop listening.
+   * .NET: `StoppedHere`.
+   */
+  onStoppedHere(listener: () => void): () => void {
+    this.#stoppedListeners.add(listener);
+    return () => this.#stoppedListeners.delete(listener);
   }
 
   /**
@@ -275,6 +287,8 @@ export class FadenstackAgent implements AgentSwitch {
   /**
    * The part of "stop everything" that needs no server and always happens: every running turn is stopped, each chat's "for this chat"
    * approvals end, and every grant of this device's copy ends (it covers no call from now on). Returns what the server may still be told.
+   * With "Stop everything", a turn not started yet (a chat panel's send waiting for the host's slot, or for its chat to start) is ended
+   * too, through `onStoppedHere`.
    */
   #stopLocal(forOff = false): StopPlan {
     let turns = 0;
@@ -283,7 +297,17 @@ export class FadenstackAgent implements AgentSwitch {
       if (forOff ? chat.stopForOff() : chat.stop()) turns++;
       chatApprovals += chat.endChatApprovals();
     }
-    return { turns, chatApprovals, grants: this.grants.endAllHere() };
+    const plan = { turns, chatApprovals, grants: this.grants.endAllHere() };
+    if (!forOff) {
+      for (const listener of [...this.#stoppedListeners]) {
+        try {
+          listener();
+        } catch {
+          // a listener never breaks the stop
+        }
+      }
+    }
+    return plan;
   }
 
   /** @internal How long a read of the server's grants may take when someone presses Stop, in milliseconds: the stop does not wait for a slow server; tests shorten it. */

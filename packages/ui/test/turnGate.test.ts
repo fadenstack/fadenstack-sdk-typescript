@@ -113,6 +113,39 @@ describe("turnGate", () => {
     expect([chat.turns[0]!.state, gateway.modelCalls.length, lease.disposed]).toEqual(["stopped", 0, 1]);
   });
 
+  it("Stop everything while waiting: a gate that hands a lease later sends nothing and the lease is released", async () => {
+    let release!: (lease: TurnLease) => void;
+    let entered = false;
+    const { chat, gateway, agent } = await chatWith(says, () => { entered = true; return new Promise<TurnLease>(r => { release = r; }); });
+    const sending = chat.send("Go.");
+    await until(() => entered);
+    await agent.stopAll();
+    const lease = new Lease();
+    release(lease);
+    await sending;
+    expect([chat.turns[0]!.state, gateway.modelCalls.length, lease.disposed, chat.isBusy, chat.error]).toEqual(["stopped", 0, 1, false, undefined]);
+  });
+
+  it("Stop everything while waiting cancels a gate that watches the signal", async () => {
+    let entered = false;
+    const { chat, gateway, agent } = await chatWith(says, signal => new Promise<TurnLease>((_, reject) => {
+      entered = true;
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    }));
+    const sending = chat.send("Go.");
+    await until(() => entered);
+    await agent.stopAll();
+    await sending;
+    expect([chat.turns[0]!.state, chat.isWaitingForSlot, gateway.modelCalls.length]).toEqual(["stopped", false, 0]);
+  });
+
+  it("a send after Stop everything runs as usual", async () => {
+    const { chat, gateway, agent } = await chatWith(says, async () => new Lease());
+    await agent.stopAll();
+    await chat.send("Go.");
+    expect([chat.turns[0]!.state, gateway.modelCalls.length]).toEqual(["completed", 1]);
+  });
+
   it("a gate that throws fails the turn and sends nothing", async () => {
     const { chat, gateway } = await chatWith(says, () => Promise.reject(new Error("No slots.")));
     await chat.send("Go.");

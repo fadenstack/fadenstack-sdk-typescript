@@ -406,9 +406,13 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     });
     const unsubscribeApprovals = approvals.onRequested((pending) => this.#onApprovalRequested(pending), () => this.#session?.id);
     const unsubscribeOff = agent.onTurnedOffChange(() => this.notify());
+    // "Stop everything": a send this chat still holds (waiting for the host's slot, or for its chat to start) ends as stopped, as with
+    // this chat's own Stop, so it never goes out after the stop.
+    const unsubscribeStopped = agent.onStoppedHere(() => this.#stop?.abort(abortError()));
     this.#unsubscribe = () => {
       unsubscribeApprovals();
       unsubscribeOff();
+      unsubscribeStopped();
     };
     this.grants = new GrantsViewModel(agent, approvals, this.#context, {
       stopTurn: () => this.stop(),
