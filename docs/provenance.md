@@ -117,10 +117,16 @@ device.
    refuses (below).
 4. **The record.** The server signs a record of the placement, by the content's SHA-256 (`textSha256`: normalised the
    way the server does it); for HTML and Markdown also by the SHA-256 of the text a reader sees (`text_sha256`,
-   below), so the words someone copies out of the editor find the record. If it cannot, **no marker runs** -- no mark
-   carries an id the server does not know -- the
-   content is inserted as it is, the metadata layer is reported `signed-record`, `server-unavailable`, and the
-   placement is still reported. With `refuse`, content that needs metadata is refused here.
+   below), so the words someone copies out of the editor find the record. If it cannot, the content is refused, whatever `on_missing` says. Nothing is inserted, no placement is
+   reported, and `place()` throws `ProvenanceRefusedError`. The transcript gets a `provenance.refused` entry that names
+   the missing layer (`metadata`, `signed-record`, `server-unavailable`, and the label when the content needs one).
+   The user gets a `provenance_refused` notice. Two cases are not refused. When the person's server answers 503
+   `provenance_off`, marking is switched off there. The content is then placed without a signed record, and
+   `Placement.markingOff` is set. The user gets a `provenance_off` notice, and nothing is signed or reported. Only that
+   exact answer counts. Any other fault, a 404 too, refuses the content, and so does that answer from your own
+   backend. The other case is an own AI whose device cannot sign or keep the record (an unreadable key file, a
+   locked key, a full disk). The content is then placed without one, `unsigned` is set, and the user gets a
+   `provenance_unsigned` notice. The next placement tries the key again.
 5. **Prepare, insert, attach.** The markers that fit the sink prepare the content in layer order (metadata, watermark,
    fingerprint, label), your insert puts it in, and the markers attach their marks and check what landed
    (`sink.readBack`): `verified: true` for a mark read back, `false` where the host cannot be read back. With
@@ -276,9 +282,9 @@ else await writeClipboard(clipboard, { text: copied.text, html: copied.html }); 
 - **Which targets keep the mark.** Checked so far: TinyMCE and CKEditor 5 keep the `data-ai-generated` attribute, and Gmail drops it and keeps the `title`, through to the recipient (the record's report then says `html-title`). How Word, Outlook and other desktop programs treat the marks on paste is not checked yet; they may keep the formatting and drop the attributes. A program that takes no formatting gets the plain text and so no mark. On the web the HTML goes as `text/html` of the browser's clipboard (`browserClipboard`); a clipboard without `setContent` gets the text only.
 - **The record.** The sink is `clipboard`, which carries `html-attribute` only; the media type is `text/html` (`text/markdown` when only text is given); the edit kind is `Generated`; the record is linked to the receipt of the turn the answer came from. It is signed by the server (governed) or by the device (standalone), as a tool's records are. The report and the transcript's `provenance.placed` entry name the tool `copy` and never hold the copied text.
 - **Exempt content.** Code (a code block's Copy), and whatever the policy exempts, is copied as it is and recorded as exempt. The reason is `MarkedCopy.exemptBecause`.
-- **The policy `refuse`.** A copy that cannot get a layer it needs (the HTML's mark, or the receipt's watermark) is not copied: `MarkedCopy.refused`, and the chat says "Not copied: this answer could not be marked as AI-generated, and your organisation requires it." Standalone, the device signs (`LocalProvenanceBackend`), so a copy works offline; governed with the server unreachable, the policy decides as it does for a tool. A marking that fails on its own (not the policy) lets the copy go on as it was.
+- **Refused copies.** A copy is not copied when it cannot get its signed record, whatever the policy says. With the policy `refuse`, it is also not copied when it cannot get a layer it needs (the HTML's mark, or the receipt's watermark). Then `MarkedCopy.refused` is set, and the chat says "Not copied: it could not be marked as AI-generated. Try again later." Standalone, the device signs (`LocalProvenanceBackend`), so a copy works offline. Governed with the server unreachable, the copy is refused. With marking switched off on the server, the copy goes without a signed record (`MarkedCopy.markingOff`) and gets the result "unmarked" with the note `strings.unmarkedNote`. An own AI that cannot sign copies it without one too (`unsigned`). If the marking itself fails, `markCopy` throws. The SDK's chat panel then copies nothing and tells the user.
 - **Without the module** the copy is unchanged (`marked` false), and `markCopy` is a pass-through.
-- **A saved chat.** The chat can save itself as a Markdown file (`saveChatMarkdown`); that file goes through the same pipeline with the sink `file`, which carries `front-matter` (`ai-generated: true`, `ai-record-id`): `agent.markCopy({ text, file: true })`. Refused, nothing is saved and the chat says "Not saved: this chat could not be marked as AI-generated, and your organisation requires it." The .NET SDK has no chat export (a gap that was there before this): `AnswerCopy.IsFile` is for an app that writes such a file itself.
+- **A saved chat.** The chat can save itself as a Markdown file (`saveChatMarkdown`); that file goes through the same pipeline with the sink `file`, which carries `front-matter` (`ai-generated: true`, `ai-record-id`): `agent.markCopy({ text, file: true })`. Refused, nothing is saved and the chat says "Not saved: it could not be marked as AI-generated. Try again later." The .NET SDK has no chat export (a gap that was there before this): `AnswerCopy.IsFile` is for an app that writes such a file itself.
 - **Tables.** A table's copy (tab-separated text and an HTML table) is marked like an answer. The .NET chat has no table copy button. `markdownToHtml` and `tableToTsv` (`@fadenstack/ui`) give an app the same text and HTML the chat uses; the .NET SDK has `MarkdownSerializer` for them.
 
 An app that shows answers in its own view, not the SDK's chat view, calls `markCopy` itself, as above, before it puts anything on the clipboard.
@@ -406,7 +412,7 @@ a later write, and a record's text read back from them, `office-shape-vectors.js
 | 2 | Exempt content (in this order: `internal-technical`, `edit-kind`, `code`, `label`): inserted as it is, no record, one layer `{ metadata, record, applied: false, reason: exempt-edit }`. |
 | 3 | The markers that fit, by layer; the built-ins in this order: `server-record`, `image-guard`, `watermark-status`, `html-attribute`, `front-matter`, `key-value`, `sidecar`, `http-header`; then yours; the policy's label when none of them is a label. |
 | 4 | The needed layers checked before signing; `refuse` refuses here. |
-| 5 | The record signed; without one no marker runs, `{ metadata, signed-record, applied: false, reason: server-unavailable }`; `refuse` refuses here when the content needs metadata (or a label). |
+| 5 | The record signed; without one the content is refused, whatever the policy says: nothing inserted, no placement reported, `ProvenanceRefusedError`, the transcript naming `{ metadata, signed-record, server-unavailable }`. Placed without a signed record instead: a 503 `provenance_off` from the person's server (`markingOff`), and an own AI whose device cannot sign (`unsigned`). |
 | 6 | Prepare, insert, attach; the pipeline adds `host`, `sink-cannot-carry` when no host marker fits, and the watermark from the receipt when no marker gave it; the layers sorted by layer. An insert that throws after signing: every layer `applied: false` (detail `insert failed: <error>`), reported with `written: false` and `failure`, then thrown on. With `refuse`, a needed layer whose every marker failed to prepare: refused before the insert, every layer `applied: false` (detail `not placed: refused`), reported with `written: false` and `failure` `ProvenanceRefusedError`. |
 | 7 | Report, observers, transcript. |
 

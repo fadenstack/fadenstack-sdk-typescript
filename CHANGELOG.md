@@ -11,6 +11,9 @@ before 1.0, a minor version may break the API, and this file says where it does.
 - **Sending while a chat opens (affects `@fadenstack/ui` 0.2.0-rc.1 to 0.3.3).** A message sent while an earlier chat
   was opening could go out in that chat. The host's checks had run for the chat on screen. Now nothing is sent until
   the chat picked last is shown. Update; your app needs no change.
+- **A sign-in's data on the device (affects `@fadenstack/agents` 0.2.0-rc.1 to 0.3.3).** The SDK now gives
+  each server's data its own databases on the device. This fixes a security flaw. An advisory with details follows.
+  Update now. See New.
 - **"Remove my data" could remove another identity's data (affects `@fadenstack/agents` 0.3.0-rc.4 to 0.3.3).** The prefix
   `app:tenant:user` also matched `app:tenant:user2`. Now a key or database stays if another known identity matches it as
   well or better. Identities the device no longer knows are not protected. Use `hostKeyPrefix`, and list the old prefix
@@ -39,6 +42,8 @@ before 1.0, a minor version may break the API, and this file says where it does.
   identity's prefix is the start of another's.
 - `perIdentity` is now also called for the other identities on the device, with the new field `removing: false`. Their
   lists are only read.
+- `AnswerCopy.mediaType`: a file that is not Markdown, such as a table as CSV, is saved as it is and signed by its
+  hash.
 
 ### Fixed
 
@@ -47,6 +52,16 @@ before 1.0, a minor version may break the API, and this file says where it does.
 - A time-stamp authority's answer over 1 MiB now counts as no answer. The record then keeps the labelled device clock.
 - An app record's `server` address is now kept without a user name, password, query or fragment. The export copies
   the cleaned record, and an earlier record is read cleaned.
+- With a server, content whose signed record cannot be made is now refused, whatever `on_missing` says. Up to 0.3.3,
+  with `record`, the default, it was placed without its signed record or label.
+- The refusal covers a tool's write (`ProvenanceRefusedError`, notice `provenance_refused`), a copy, a saved chat
+  (`MarkedCopy.refused`) and a CSV file. Handle it in your app. `on_missing` still decides the watermark, a carrier and
+  the label.
+- Marking switched off on the person's server (503 `provenance_off`) lets content go without a signed record, with
+  the notice `provenance_off` (`markingOff`). So does an own AI whose device cannot sign, with the notice
+  `provenance_unsigned` (`unsigned`).
+- When the server adds no AI marks, a copy, saved chat or CSV gets the result "unmarked" and the note
+  `strings.unmarkedNote`.
 
 ### Known limitations
 
