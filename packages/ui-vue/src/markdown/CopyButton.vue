@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * A copy button that shows a tick for a moment after copying. A copy that could not get its AI mark (`copy` gives `"refused"`) shows
- * why instead; one copied without the mark because the server adds none (`"unmarked"`) or the own AI's device could not sign it
+ * why instead, as long as a note; one copied without the mark because the server adds none (`"unmarked"`) or the own AI's device could not sign it
  * (`"unsigned"`) shows its note; a copy the clipboard did not take shows nothing.
  */
 import { onBeforeUnmount, ref } from "vue";
@@ -20,7 +20,7 @@ function onClick(): void {
     if (result === "failed") return;
     state.value = result === "refused" || result === "unmarked" || result === "unsigned" ? result : "copied";
     clearTimeout(timer);
-    timer = setTimeout(() => (state.value = undefined), result === "unmarked" || result === "unsigned" ? UNMARKED_NOTE_MS : COPIED_MS);
+    timer = setTimeout(() => (state.value = undefined), result === "refused" || result === "unmarked" || result === "unsigned" ? UNMARKED_NOTE_MS : COPIED_MS);
   }, () => undefined);
 }
 onBeforeUnmount(() => clearTimeout(timer));

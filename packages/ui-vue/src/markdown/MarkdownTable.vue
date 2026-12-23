@@ -2,7 +2,7 @@
 import { onBeforeUnmount, ref } from "vue";
 
 import type { MarkdownBlock, UiStrings } from "@fadenstack/ui";
-import { COPIED_MS, UNMARKED_NOTE_MS } from "@fadenstack/ui-web";
+import { UNMARKED_NOTE_MS } from "@fadenstack/ui-web";
 
 import Icon from "../Icon.vue";
 import CopyButton from "./CopyButton.vue";
@@ -20,7 +20,7 @@ const props = defineProps<{
 }>();
 const align = (i: number) => (props.block.align[i] ? { textAlign: props.block.align[i]! } : undefined);
 const copyThis = () => props.copy?.(props.block);
-// A download refused for want of its signed record says why for a moment (nothing was saved); one saved without the mark, because
+// A download refused for want of its signed record says why, as long as a note (nothing was saved); one saved without the mark, because
 // the server adds none or the own AI's device could not sign it, shows its note.
 const outcome = ref<"refused" | "unmarked" | "unsigned" | undefined>();
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -28,7 +28,7 @@ const downloadThis = () => {
   void Promise.resolve(props.download?.(props.block)).then((result) => {
     outcome.value = result === "refused" || result === "unmarked" || result === "unsigned" ? result : undefined;
     clearTimeout(timer);
-    if (outcome.value) timer = setTimeout(() => (outcome.value = undefined), outcome.value === "refused" ? COPIED_MS : UNMARKED_NOTE_MS);
+    if (outcome.value) timer = setTimeout(() => (outcome.value = undefined), UNMARKED_NOTE_MS);
   }, () => undefined);
 };
 onBeforeUnmount(() => clearTimeout(timer));

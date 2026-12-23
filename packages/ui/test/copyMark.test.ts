@@ -90,6 +90,28 @@ describe("copying an answer", () => {
     expect(turn.copyRefused).toBe(true);
   });
 
+  it("keeps a refused copy's message as long as a note (0.3.4)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const marker = new FakeMarker();
+      marker.refuse = true;
+      const { vm } = await chat(() => ({ text: "Hello" }), marker);
+      await vm.send("x");
+      const turn = vm.turns[0]!;
+
+      await turn.copy();
+
+      vi.advanceTimersByTime(5000);
+      expect(turn.copyStatus).toBe("Not copied: it could not be marked as AI-generated. Try again later."); // a sentence to read
+      expect(turn.copyRefused).toBe(true);
+      vi.advanceTimersByTime(10_000);
+      expect(turn.copyStatus).toBe("");
+      expect(turn.copyRefused).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("copies without the mark when the server adds none, and shows the note for longer (0.3.4)", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     try {

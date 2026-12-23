@@ -205,7 +205,7 @@ export class TurnViewModel extends Observable {
       this.#copyStatus = "";
       this.#copyRefused = false;
       this.notify();
-    }, result === "unmarked" || result === "unsigned" ? UNMARKED_NOTE_MS : COPY_STATUS_MS);
+    }, result === "copied" ? COPY_STATUS_MS : UNMARKED_NOTE_MS); // a refusal or a note is a sentence to read
   }
 
   /** What the last copy said, for a few seconds: "Copied", or why nothing was copied; empty otherwise. */

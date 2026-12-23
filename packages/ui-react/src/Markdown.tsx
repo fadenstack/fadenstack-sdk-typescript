@@ -84,7 +84,7 @@ function renderBlock(block: MarkdownBlock, strings: UiStrings, actions: BlockAct
 
 /**
  * A copy button that shows a tick for a moment after copying. A copy the agent's policy refused (`onCopy` gives `"refused"`) shows
- * why instead, and a copy the clipboard did not take shows nothing.
+ * why instead, as long as a note, and a copy the clipboard did not take shows nothing.
  */
 function CopyButton({ label, strings, onCopy }: { label: string; strings: UiStrings; onCopy: () => unknown }): ReactElement {
   const [state, setState] = useState<"copied" | "unmarked" | "unsigned" | "refused" | undefined>();
@@ -99,7 +99,7 @@ function CopyButton({ label, strings, onCopy }: { label: string; strings: UiStri
           void Promise.resolve(onCopy()).then((result) => {
             if (result === "failed") return;
             setState(result === "refused" || result === "unmarked" || result === "unsigned" ? result : "copied");
-            setTimeout(() => setState(undefined), result === "unmarked" || result === "unsigned" ? UNMARKED_NOTE_MS : COPIED_MS);
+            setTimeout(() => setState(undefined), result === "refused" || result === "unmarked" || result === "unsigned" ? UNMARKED_NOTE_MS : COPIED_MS);
           }, () => undefined);
         }}
       >
@@ -113,7 +113,7 @@ function CopyButton({ label, strings, onCopy }: { label: string; strings: UiStri
 }
 
 /**
- * "Download CSV": a download refused for want of its signed record says why for a moment (nothing was saved); one saved without the
+ * "Download CSV": a download refused for want of its signed record says why, as long as a note (nothing was saved); one saved without the
  * mark, because the server adds none or the own AI's device could not sign it, shows its note.
  */
 function DownloadButton({ strings, onDownload }: { strings: UiStrings; onDownload: () => unknown }): ReactElement {
@@ -125,7 +125,7 @@ function DownloadButton({ strings, onDownload }: { strings: UiStrings; onDownloa
           void Promise.resolve(onDownload()).then((result) => {
             const shown = result === "refused" || result === "unmarked" || result === "unsigned" ? result : undefined;
             setOutcome(shown);
-            if (shown) setTimeout(() => setOutcome(undefined), shown === "refused" ? COPIED_MS : UNMARKED_NOTE_MS);
+            if (shown) setTimeout(() => setOutcome(undefined), UNMARKED_NOTE_MS);
           }, () => undefined);
         }}>
         <Icon name="download" size={14} />

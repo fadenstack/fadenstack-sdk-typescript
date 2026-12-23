@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createElement } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MarkdownPart, englishStrings, type PartContext } from "@fadenstack/ui";
 import { Markdown as ReactMarkdown } from "@fadenstack/ui-react";
@@ -49,6 +49,36 @@ describe("a table's download and copy, when the mark cannot be made or the serve
       expect(said(shown.vue)).toEqual(expected);
       expect(normalize(shown.vue)).toBe(normalize(shown.react.firstElementChild!));
       shown.unmount();
+    });
+  }
+});
+
+describe("a table's refusal stays as long as a note", () => {
+  const cases: [string, string][] = [
+    [englishStrings.downloadCsv, "Not downloaded: the AI record for this table could not be made. Try again later."],
+    [englishStrings.copyTable, "Not copied: it could not be marked as AI-generated. Try again later."],
+  ];
+  for (const [button, refusal] of cases) {
+    it(`${button}: still said after 3.5 s, gone after 12 s`, async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const shown = await click("refused", button);
+        const after = async (ms: number) => {
+          await act(async () => {
+            vi.advanceTimersByTime(ms);
+          });
+          await flushPromises();
+        };
+        await after(3500); // longer than "Copied": a sentence to read
+        expect(said(shown.react)).toEqual([["alert", refusal]]);
+        expect(said(shown.vue)).toEqual([["alert", refusal]]);
+        await after(9000);
+        expect(said(shown.react)).toEqual([]);
+        expect(said(shown.vue)).toEqual([]);
+        shown.unmount();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   }
 });
