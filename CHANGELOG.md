@@ -26,6 +26,9 @@ before 1.0, a minor version may break the API, and this file says where it does.
   fenced content now covers variation selectors and other such characters. Attachment titles, kinds, sources,
   references and content, and an older tool result's preview, fenced or not, are now cleaned with it. A lone surrogate
   half is removed too. Update.
+- **"Stop everything" missed waiting messages (affects `@fadenstack/ui` 0.3.0-rc.4 to 0.3.3).** A message still waiting for a slot
+  (`turnGate`) or for its chat to start went out after the stop. Now "Stop everything" ends it as well, and nothing is
+  sent. A slot the app gave is handed back once. Update.
 
 ### New
 
@@ -44,6 +47,8 @@ before 1.0, a minor version may break the API, and this file says where it does.
   lists are only read.
 - `AnswerCopy.mediaType`: a file that is not Markdown, such as a table as CSV, is saved as it is and signed by its
   hash.
+- `FadenstackAgent.serverPrincipal`: the principal as the server named it, with the server's user id, not the
+  `s.<key>.<id>` the SDK keeps. A host that keeps data per person can name that person as the server does.
 
 ### Fixed
 
@@ -62,6 +67,8 @@ before 1.0, a minor version may break the API, and this file says where it does.
   `provenance_unsigned` (`unsigned`).
 - When the server adds no AI marks, a copy, saved chat or CSV gets the result "unmarked" and the note
   `strings.unmarkedNote`.
+- A machine policy's `server` that is not an http(s) address is still ignored. Now `standalone`, `mcp`, `skills`
+  and `webSearch` are forbidden by default, as with a valid one. From 0.3.0-rc.4 to 0.3.3 they were allowed.
 
 ### Known limitations
 

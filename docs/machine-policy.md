@@ -40,8 +40,8 @@ const agent = FadenstackAgent.createBuilder()
 
 - **Unknown keys and values.** An unknown key is ignored and reported in `policy.warnings`. An unknown value of
   `standalone`, `plainHttp`, `mcp`, `skills`, `webSearch`, `builtinSkills` or `contentLogging` narrows to `forbidden`.
-- **A `server` that is not an http(s) address** is ignored and reported in `policy.warnings`. Then `standalone`, `mcp`,
-  `skills` and `webSearch` are `allowed`, unless the policy sets them. To keep them forbidden, set them to `forbidden`.
+- **A `server` that is not an http(s) address** is not used, and `policy.warnings` reports it. The defaults stay as with a
+  valid `server`: `standalone`, `mcp`, `skills` and `webSearch` are `forbidden`, unless the policy sets them.
 - **An `endpoints` value that is not a list** is read as an empty list and reported in `policy.warnings`. Then no
   endpoint is allowed, and `build()` refuses a standalone agent with `MachinePolicyError`.
 - **List entries.** In `endpoints`, `mcp` and `skills`, an entry that is not text, or is empty, is left out and reported.
