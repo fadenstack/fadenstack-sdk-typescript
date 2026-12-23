@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { FadenstackClient, decideTool, effectiveToolClass, loginWithPassword, narrowestMode, toWireEvent } from "@fadenstack/client";
+import {
+  FadenstackApiError, FadenstackClient, FadenstackError, decideTool, effectiveToolClass, loginWithPassword, narrowestMode, toWireEvent,
+} from "@fadenstack/client";
 import { FakeGateway } from "@fadenstack/testing";
 
 async function client(gateway: FakeGateway) {
@@ -25,6 +27,34 @@ describe("AgentResource", () => {
       ui: { greeting: "Hi", suggestions: ["Sum it"] },
       user: { language: null },
     });
+  });
+
+  it.each([
+    ["", "The server sent no answer to GET /v1/agents/excel/profile."],
+    ["null", "The server sent no answer to GET /v1/agents/excel/profile."],
+    ["[]", "The server's answer to GET /v1/agents/excel/profile is not a profile."],
+    ['"excel"', "The server's answer to GET /v1/agents/excel/profile is not a profile."],
+  ])("an empty profile answer (%j) is the server's error, never a blank profile (0.3.4)", async (body, expected) => {
+    const gateway = new FakeGateway({ agents: [{ slug: "excel" }] });
+    const fetch: typeof globalThis.fetch = (input, init) => new URL(new Request(input, init).url).pathname.endsWith("/profile")
+      ? Promise.resolve(new Response(body, { status: 200, headers: { "content-type": "application/json" } }))
+      : gateway.fetch(input, init);
+    const { client, tokens } = FadenstackClient.forAgent({ serverUrl: gateway.serverUrl, agent: "excel", fetch });
+    await tokens.signIn(await loginWithPassword({ apiUrl: gateway.serverUrl, email: "user@example.com", password: "secret", fetch }));
+    const error = await client.agent!.getProfile().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(FadenstackError);
+    expect(error).not.toBeInstanceOf(FadenstackApiError);
+    expect((error as Error).message).toBe(expected);
+  });
+
+  it("still reads an empty profile object", async () => {
+    const gateway = new FakeGateway({ agents: [{ slug: "excel" }] });
+    const fetch: typeof globalThis.fetch = (input, init) => new URL(new Request(input, init).url).pathname.endsWith("/profile")
+      ? Promise.resolve(new Response("{}", { status: 200, headers: { "content-type": "application/json" } }))
+      : gateway.fetch(input, init);
+    const { client, tokens } = FadenstackClient.forAgent({ serverUrl: gateway.serverUrl, agent: "excel", fetch });
+    await tokens.signIn(await loginWithPassword({ apiUrl: gateway.serverUrl, email: "user@example.com", password: "secret", fetch }));
+    expect((await client.agent!.getProfile()).slug).toBe("");
   });
 
   it("says whether the model sees pictures and whether skills can be picked", async () => {

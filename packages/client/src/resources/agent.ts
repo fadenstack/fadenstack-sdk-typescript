@@ -1,6 +1,7 @@
 import { FadenstackApiError, FadenstackError } from "../errors.js";
 import { jsonRequest, type FadenstackTransport } from "../http/transport.js";
 import { toApiError } from "../http/errorReader.js";
+import { routeTemplate } from "../http/routeTemplate.js";
 import { toWireManifest, type AppManifest } from "../manifest.js";
 import { toAgentPrincipal, toAgentProfile, toSkillList, toWireEvent, type AgentClientEvent, type AgentPrincipal, type AgentProfile, type SkillList, type AnswerScope } from "../models.js";
 import type { ToolClass, ToolMode } from "../tools/toolModes.js";
@@ -56,9 +57,18 @@ export class AgentResource {
     return this.#transport.gateway(`v1/agents/${encodeURIComponent(this.agent)}/${rest}`);
   }
 
-  /** The agent's current version: model, tool contract, local MCP mode, tool modes; never its instructions. */
+  /**
+   * The agent's current version: model, tool contract, local MCP mode, tool modes; never its instructions. An empty answer or JSON
+   * null is the server's error, named by its route, never a blank profile (0.3.4). .NET: the same.
+   */
   async getProfile(signal?: AbortSignal): Promise<AgentProfile> {
-    return toAgentProfile(await this.#transport.get<unknown>(this.#route("profile"), signal));
+    const url = this.#route("profile");
+    const answer = await this.#transport.get<unknown>(url, signal);
+    if (answer === undefined || answer === null) throw new FadenstackError(`The server sent no answer to GET ${routeTemplate(url)}.`);
+    if (typeof answer !== "object" || Array.isArray(answer)) {
+      throw new FadenstackError(`The server's answer to GET ${routeTemplate(url)} is not a profile.`);
+    }
+    return toAgentProfile(answer);
   }
 
   /**
