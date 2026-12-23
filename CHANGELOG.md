@@ -18,10 +18,11 @@ before 1.0, a minor version may break the API, and this file says where it does.
 - **Slow text handling on crafted input (affects `@fadenstack/provenance` and `@fadenstack/ui` from 0.3.0-rc.1, and
   `@fadenstack/agents`, `@fadenstack/client`, `@fadenstack/mcp` and `@fadenstack/skills` from 0.3.0-rc.4, to 0.3.3).**
   Some patterns took up to 6.2 seconds on 50 KB. This hit reading marked HTML and Markdown, removing tags and trimming
-  text. They now run in one pass, with the same results. Update.
-- **Characters that hide text could reach the AI (affects `@fadenstack/agents` 0.2.0-rc.1 to 0.3.3).**
-  The list for fenced content missed variation selectors and other such characters. It now covers them. Attachment
-  titles, kinds, sources, references and content are now cleaned with it. A surrogate half without its pair now counts as hidden and is removed. Update.
+  text. They now run in one pass. Update.
+- **Characters that hide text could reach the AI (affects `@fadenstack/agents` 0.2.0-rc.1 to 0.3.3).** The list for
+  fenced content now covers variation selectors and other such characters. Attachment titles, kinds, sources,
+  references and content, and an older tool result's preview, fenced or not, are now cleaned with it. A lone surrogate
+  half is removed too. Update.
 
 ### New
 
@@ -35,21 +36,24 @@ before 1.0, a minor version may break the API, and this file says where it does.
 - An earlier store that holds only the SDK's own log is removed unopened, with no notice. The new log gets event 2019
   `EarlierLogRemoved`, with a count only.
 - `hostKeyPrefix(base, identity)` in `@fadenstack/agents` gives `<base>:<tenant>:<user>:`, both parts URL-encoded. No
-  identity's prefix is the start of another's. An empty base throws a `TypeError`.
+  identity's prefix is the start of another's.
 - `perIdentity` is now also called for the other identities on the device, with the new field `removing: false`. Their
   lists are only read.
 
 ### Fixed
 
-- Answers the SDK reads whole are now limited to 32 MiB. A larger one throws `BodyTooLargeError`, a `FadenstackError`:
-  "The server's answer was larger than the SDK accepts."
+- Answers the SDK reads whole are now limited to 32 MiB. A larger one throws `BodyTooLargeError`, a `FadenstackError`.
+  MCP connections over HTTP are not covered.
 - A time-stamp authority's answer over 1 MiB now counts as no answer. The record then keeps the labelled device clock.
+- An app record's `server` address is now kept without a user name, password, query or fragment. The export copies
+  the cleaned record, and an earlier record is read cleaned.
 
 ### Known limitations
 
-- The 32 MiB limit does not cover MCP connections over HTTP. A third-party library reads those, without an SDK limit.
-- "Remove my data" can protect only identities the device still knows. List your old key prefixes as well while keys
-  under them exist.
+- If the server's API address holds a user name or a query, sign out before Remove my data; the kept sign-in is not forgotten otherwise.
+- For markup over 1,000,000 UTF-16 code units, the reader text is the markup itself. Its record has no text hash but
+  is still signed and can be checked by its content hash.
+- Browser stores used with two servers before 0.3.4 stay with the last server their record names.
 
 Report a vulnerability to security@fadenstack.com, never in a public issue. Help:
 <https://fadenstack.com/support/> (German: <https://fadenstack.com/de/support/>).
