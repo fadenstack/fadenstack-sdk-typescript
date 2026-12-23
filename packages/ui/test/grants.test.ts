@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { FadenstackAgent } from "@fadenstack/agents";
 import { ApprovalBroker, germanStrings } from "@fadenstack/ui";
 import { BUDGET, MIN, REPORT, conversation, grantChat, waitFor, type GrantChat } from "./grantsHelpers.js";
 
@@ -234,6 +235,20 @@ describe("the Bypass entry, card and marker", () => {
     expect(card.state).toBe("not_confirmed");
     expect(card.stateText).toBe(s.chat.strings.bypassNotConfirmed[key as "refused" | "unavailable"]);
     expect(s.chat.toolMode).toBe("ask");
+  });
+
+  it("Stop everything ends an open Bypass question: a later click on it switches nothing on", async () => {
+    const s = await grantChat();
+    const { card, done } = await ask(s);
+    await FadenstackAgent.stopAll([s.agent]);
+
+    expect(await done).toBe(false);
+    card.allow();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(s.opened).toHaveLength(0);
+    expect(s.grants.made).toHaveLength(0);
+    expect(s.chat.toolMode).toBe("ask");
+    expect(s.chat.grants.hasBypass).toBe(false);
   });
 
   it("ends with Stop, goes back to the mode it had, and says you ended it with Switch on again", async () => {

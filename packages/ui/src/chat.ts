@@ -415,8 +415,11 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     const unsubscribeApprovals = approvals.onRequested((pending) => this.#onApprovalRequested(pending), () => this.#session?.id);
     const unsubscribeOff = agent.onTurnedOffChange(() => this.notify());
     // "Stop everything": a send this chat still holds (waiting for the host's slot, or for its chat to start) ends as stopped, as with
-    // this chat's own Stop, so it never goes out after the stop.
-    const unsubscribeStopped = (agent as unknown as StoppedHere).onStoppedHere(() => this.#stop?.abort(abortError()));
+    // this chat's own Stop, so it never goes out after the stop. An open Bypass question ends too, so Bypass cannot switch on after it.
+    const unsubscribeStopped = (agent as unknown as StoppedHere).onStoppedHere(() => {
+      this.#stop?.abort(abortError());
+      this.#bypassAsk?.abort(abortError());
+    });
     this.#unsubscribe = () => {
       unsubscribeApprovals();
       unsubscribeOff();
