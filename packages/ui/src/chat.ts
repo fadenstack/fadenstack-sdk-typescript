@@ -255,6 +255,14 @@ export interface SessionItem {
 }
 
 /**
+ * The agent's `onStoppedHere`. It is internal to the SDK, so the build strips it from the published `FadenstackAgent` type;
+ * the chat reaches it through this view. `@fadenstack/ui` pins `@fadenstack/agents` to its own version, so it is there.
+ */
+interface StoppedHere {
+  onStoppedHere(listener: () => void): () => void;
+}
+
+/**
  * A chat with one agent, for any skin: the conversation as turns, the composer, the tool-mode picker, the session
  * history. The agent's events reach the view models in batches, one per `renderIntervalMs`, however fast it
  * streams. Opened sessions show their latest turns and load older ones on request, so long sessions open fast and
@@ -408,7 +416,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     const unsubscribeOff = agent.onTurnedOffChange(() => this.notify());
     // "Stop everything": a send this chat still holds (waiting for the host's slot, or for its chat to start) ends as stopped, as with
     // this chat's own Stop, so it never goes out after the stop.
-    const unsubscribeStopped = agent.onStoppedHere(() => this.#stop?.abort(abortError()));
+    const unsubscribeStopped = (agent as unknown as StoppedHere).onStoppedHere(() => this.#stop?.abort(abortError()));
     this.#unsubscribe = () => {
       unsubscribeApprovals();
       unsubscribeOff();
