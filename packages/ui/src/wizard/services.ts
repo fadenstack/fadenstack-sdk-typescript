@@ -38,7 +38,7 @@ export interface ServerSignInOptions {
   tokenStore: TokenStore;
   /** The app's agents, the main one first (at most `MAX_PAIRING_AGENTS`). */
   agents: readonly string[];
-  /** Names the sign-in in the person's list, e.g. "Word assistant on SACHI-PC". */
+  /** Names the sign-in in the person's list, e.g. "Word assistant on WORKSTATION-01". */
   deviceLabel: string;
   /** What the app says about itself on the approval page. */
   client: PairingClient;
