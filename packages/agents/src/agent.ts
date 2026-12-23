@@ -531,8 +531,8 @@ export class FadenstackAgent implements AgentSwitch {
   /**
    * The principal as the server named it: the profile's, with the user id the server gave rather than the one the SDK keeps
    * (`s.<key>.<id>`). What the server answers (a host tool check, a command) is compared with this one. Exact, because an
-   * earlier id that starts with `s.` is never kept in place (`earlierStores`).
-   * @internal
+   * earlier id that starts with `s.` is never kept in place (`earlierStores`). A host that keeps its own data per person uses it
+   * to name that person as the server does. Any other principal (the own AI's) comes back as the profile has it. Public since 0.3.4.
    */
   get serverPrincipal(): AgentPrincipal | undefined {
     const principal = this.profile.principal;
