@@ -406,6 +406,55 @@ describe("AgentChatViewModel", () => {
   });
 });
 
+describe("the starting note", () => {
+  async function unstarted(options: FakeGatewayOptions = {}, off = false) {
+    const gateway = new FakeGateway({ agents: [{ slug: "page", name: "Page assistant" }], ...options });
+    if (off) gateway.turnOff();
+    const { client, tokens } = FadenstackClient.forAgent({ serverUrl: gateway.serverUrl, agent: "page", fetch: gateway.fetch });
+    await tokens.signIn(await loginWithPassword({ apiUrl: gateway.serverUrl, email: "user@example.com", password: "secret", fetch: gateway.fetch }));
+    const approvals = new ApprovalBroker();
+    const agent = FadenstackAgent.createBuilder().useClient(client).useSessionStore(new MemorySessionStore()).useApprovals(approvals).build();
+    return new AgentChatViewModel(agent, approvals, { ...testServices(), scheduler: immediateScheduler });
+  }
+
+  it("is on while the chat starts and off once it is ready", async () => {
+    const vm = await unstarted();
+    expect(vm.isStarting).toBe(true);
+    expect(vm.canSend).toBe(false);
+    await vm.initialize();
+    expect(vm.isReady).toBe(true);
+    expect(vm.isStarting).toBe(false);
+  });
+
+  it("is off in the notify that ends the start", async () => {
+    const vm = await unstarted();
+    const seen: boolean[] = [];
+    vm.subscribe(() => { seen.push(vm.isStarting); });
+    await vm.initialize();
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.at(-1)).toBe(false);
+  });
+
+  it("is off after a failed start, which shows its error instead", async () => {
+    const gateway = new FakeGateway({ agents: [{ slug: "page" }] });
+    const { client } = FadenstackClient.forAgent({ serverUrl: gateway.serverUrl, agent: "page", fetch: gateway.fetch });
+    const agent = FadenstackAgent.createBuilder().useClient(client).useSessionStore(new MemorySessionStore()).build();
+    const vm = new AgentChatViewModel(agent, new ApprovalBroker(), { ...testServices(), scheduler: immediateScheduler });
+    expect(vm.isStarting).toBe(true);
+    await vm.initialize();
+    expect(vm.isReady).toBe(false);
+    expect(vm.error).toBeDefined();
+    expect(vm.isStarting).toBe(false);
+  });
+
+  it("is off when the agent is turned off", async () => {
+    const vm = await unstarted({}, true);
+    await vm.initialize();
+    expect(vm.isAgentOff).toBe(true);
+    expect(vm.isStarting).toBe(false);
+  });
+});
+
 describe("RenderBatcher", () => {
   it("merges text per target and keeps order, one flush per interval", () => {
     const pending: (() => void)[] = [];

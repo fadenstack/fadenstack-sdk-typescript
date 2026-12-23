@@ -49,6 +49,8 @@ before 1.0, a minor version may break the API, and this file says where it does.
   hash.
 - `FadenstackAgent.serverPrincipal`: the principal as the server named it, with the server's user id, not the
   `s.<key>.<id>` the SDK keeps. A host that keeps data per person can name that person as the server does.
+- While a chat starts, the React and Vue panels now show "Starting" beside the disabled Send button, also to screen
+  readers. A panel of your own can read `AgentChatViewModel.isStarting`.
 
 ### Fixed
 

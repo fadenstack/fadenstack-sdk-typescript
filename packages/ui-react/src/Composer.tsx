@@ -125,6 +125,7 @@ export function Composer({ chat, accessory, placeholder }: {
             <Icon name="send" />
           </button>
         )}
+        {chat.isStarting && <span className="fdn-composer-starting" role="status">{strings.toolsStateStarting}</span>}
         </div>
       </div>
     </div>

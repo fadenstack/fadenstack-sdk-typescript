@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
-import { h } from "vue";
+import { h, nextTick } from "vue";
 
+import { FadenstackClient, loginWithPassword } from "@fadenstack/client";
+import { FadenstackAgent, MemorySessionStore } from "@fadenstack/agents";
+import { AgentChatViewModel, ApprovalBroker, immediateScheduler } from "@fadenstack/ui";
+import { FakeGateway } from "@fadenstack/testing";
 import { ChatPanel } from "@fadenstack/ui-vue";
 
-import { chatWith } from "./helpers.js";
+import { chatWith, testServices } from "./helpers.js";
 
 // The header and the composer's bottom row (rc3): the header holds the title, the host's badge (`title-extra` slot), history, new chat, the
 // host's buttons and settings; the tool mode and the thinking pill are in the composer row. The React skin's test is the same list.
@@ -59,6 +63,25 @@ describe("the header and the composer's bottom row (Vue)", () => {
     expect(follows(badge, history)).toBe(true);
     expect(follows(history, header.querySelector(".host-stop")!)).toBe(true);
     expect(follows(header.querySelector(".host-stop")!, header.querySelector(`button[aria-label="${chat.strings.settings}"]`)!)).toBe(true);
+  });
+
+  it("says Starting beside the disabled Send button while the chat starts, and not once it is ready", async () => {
+    const gateway = new FakeGateway({ agents: [{ slug: "page", name: "Page assistant" }] });
+    const { client, tokens } = FadenstackClient.forAgent({ serverUrl: gateway.serverUrl, agent: "page", fetch: gateway.fetch });
+    await tokens.signIn(await loginWithPassword({ apiUrl: gateway.serverUrl, email: "user@example.com", password: "secret", fetch: gateway.fetch }));
+    const approvals = new ApprovalBroker();
+    const agent = FadenstackAgent.createBuilder().useClient(client).useSessionStore(new MemorySessionStore()).useApprovals(approvals).build();
+    const starting = new AgentChatViewModel(agent, approvals, { ...testServices(), scheduler: immediateScheduler, locale: "en-GB" });
+    const wrapper = mount(ChatPanel, { props: { chat: starting }, attachTo: document.body });
+    wrappers.push(wrapper);
+    const root = wrapper.element as HTMLElement;
+    const note = root.querySelector('.fdn-composer-bar [role="status"]')!;
+    expect(note.textContent).toBe("Starting");
+    expect(root.querySelector<HTMLButtonElement>(".fdn-send")!.disabled).toBe(true);
+    expect(follows(root.querySelector(".fdn-send")!, note)).toBe(true);
+    await starting.initialize();
+    await nextTick();
+    expect(root.querySelector('.fdn-composer-bar [role="status"]')).toBeNull();
   });
 
   it("takes no room for the badge slot when the host gives none", async () => {

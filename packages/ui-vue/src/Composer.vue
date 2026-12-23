@@ -132,6 +132,7 @@ function onDrop(e: DragEvent): void {
       <button v-else type="button" class="fdn-send" :aria-label="chat.strings.send" :title="chat.strings.send" :disabled="!chat.canSend" @click="send">
         <Icon name="send" />
       </button>
+      <span v-if="chat.isStarting" class="fdn-composer-starting" role="status">{{ chat.strings.toolsStateStarting }}</span>
       </div>
     </div>
   </div>

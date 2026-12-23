@@ -868,6 +868,14 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     return this.#ready;
   }
 
+  /**
+   * The panel is still starting: not ready, no start error and the agent is not off. The composer shows `toolsStateStarting`
+   * beside the disabled Send button, so a person knows why. It changes with `notify()`. .NET: `AgentChatViewModel.IsStarting`.
+   */
+  get isStarting(): boolean {
+    return !this.#ready && this.#error === undefined && !this.isAgentOff;
+  }
+
   /** A message is on its way: the host's `beforeSend` or its turn is running. */
   get isBusy(): boolean {
     return this.#busy;

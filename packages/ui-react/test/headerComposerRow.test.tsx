@@ -65,6 +65,22 @@ describe("the header and the composer's bottom row (React)", () => {
     expect(stop.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("says Starting beside the disabled Send button while the chat starts, and not once it is ready", async () => {
+    const gateway = new FakeGateway({ agents: [{ slug: "page", name: "Page assistant" }], model: () => ({ text: "ok" }) });
+    const { client, tokens } = FadenstackClient.forAgent({ serverUrl: gateway.serverUrl, agent: "page", fetch: gateway.fetch });
+    await tokens.signIn(await loginWithPassword({ apiUrl: gateway.serverUrl, email: "user@example.com", password: "secret", fetch: gateway.fetch }));
+    const approvals = new ApprovalBroker();
+    const agent = FadenstackAgent.createBuilder().useClient(client).useSessionStore(new MemorySessionStore()).useApprovals(approvals).build();
+    const chat = new AgentChatViewModel(agent, approvals, { ...testServices(), scheduler: immediateScheduler, automaticLanguage: "en" });
+    const { container } = render(<ChatPanel chat={chat} />);
+    const note = container.querySelector('.fdn-composer-bar [role="status"]')!;
+    expect(note.textContent).toBe("Starting");
+    expect(container.querySelector<HTMLButtonElement>(".fdn-send")!.disabled).toBe(true);
+    expect(container.querySelector(".fdn-send")!.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(() => chat.initialize());
+    expect(container.querySelector('.fdn-composer-bar [role="status"]')).toBeNull();
+  });
+
   it("takes no room for the badge slot when the host gives none", async () => {
     const { chat } = await panel();
     const { container } = render(<ChatPanel chat={chat} />);

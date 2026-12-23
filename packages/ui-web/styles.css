@@ -1829,6 +1829,12 @@
   gap: 6px;
 }
 
+.fdn-composer-starting {
+  color: var(--fdn-text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .fdn-composer-end > .fdn-menu-anchor {
   min-width: 0;
   display: flex;
