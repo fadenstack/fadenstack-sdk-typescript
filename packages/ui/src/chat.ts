@@ -259,7 +259,7 @@ export interface SessionItem {
  * the chat reaches it through this view. `@fadenstack/ui` pins `@fadenstack/agents` to its own version, so it is there.
  */
 interface StoppedHere {
-  onStoppedHere(listener: () => void): () => void;
+  onStoppedHere(listener: () => number | void): () => void;
 }
 
 /**
@@ -344,6 +344,10 @@ export class AgentChatViewModel extends Observable implements TurnHost {
   /** The chat the person picked last while it is read; a later pick ("new chat", another chat, deleting it) drops it. */
   #opening: { readonly id: string } | undefined;
   #waitingForSlot = false;
+  /** A send or command is on its way but has not started its turn yet: the host's `beforeSend` or the slot still holds it. */
+  #held = false;
+  /** The start failed: `isStarting` stays false although `openSession` clears the error line. */
+  #startFailed = false;
   readonly #turnGate: AgentChatOptions["turnGate"];
   #historyOpen = false;
   #modeMenuOpen = false;
@@ -416,9 +420,12 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     const unsubscribeOff = agent.onTurnedOffChange(() => this.notify());
     // "Stop everything": a send this chat still holds (waiting for the host's slot, or for its chat to start) ends as stopped, as with
     // this chat's own Stop, so it never goes out after the stop. An open Bypass question ends too, so Bypass cannot switch on after it.
+    // The held send counts as a stopped chat, so the result line does not say "Nothing was running."
     const unsubscribeStopped = (agent as unknown as StoppedHere).onStoppedHere(() => {
+      const held = this.#held && this.#stop !== undefined && !this.#stop.signal.aborted;
       this.#stop?.abort(abortError());
       this.#bypassAsk?.abort(abortError());
+      return held ? 1 : 0;
     });
     this.#unsubscribe = () => {
       unsubscribeApprovals();
@@ -876,7 +883,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
    * beside the disabled Send button, so a person knows why. It changes with `notify()`. .NET: `AgentChatViewModel.IsStarting`.
    */
   get isStarting(): boolean {
-    return !this.#ready && this.#error === undefined && !this.isAgentOff;
+    return !this.#ready && !this.#startFailed && this.#error === undefined && !this.isAgentOff;
   }
 
   /** A message is on its way: the host's `beforeSend` or its turn is running. */
@@ -1069,6 +1076,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
   async initialize(): Promise<void> {
     await this.#readPreferences();
     this.#error = undefined;
+    this.#startFailed = false;
     this.#signInRequired = false;
     this.notify();
     try {
@@ -1085,6 +1093,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     } catch (error) {
       if (error instanceof FadenstackSignInRequiredError) this.#signInRequired = true;
       this.#error = failureText(this.strings, error);
+      if (!this.#ready) this.#startFailed = true;
     }
     this.notify();
   }
@@ -1110,6 +1119,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     const outgoing: OutgoingMessage = { text: message };
     const stop = new AbortController();
     this.#stop = stop;
+    this.#held = true;
     this.#busy = true;
     this.#error = undefined;
     let turn: TurnViewModel | undefined;
@@ -1156,11 +1166,13 @@ export class AgentChatViewModel extends Observable implements TurnHost {
           turn.setWaitingForSlot(false);
         }
       }
+      this.#held = false;
       await this.#runTurn(turn, message, attached, skills, this.#mode, stop.signal);
       await this.#batcher.whenFlushed();
     } finally {
       releaseLease(lease);
       this.#current = undefined;
+      this.#held = false;
       this.#stop = undefined;
       this.#busy = false;
       if (turn) this.#touchSession(message);
@@ -1182,6 +1194,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     const command: OutgoingCommand = Object.freeze({ name, origin: options.origin ?? "user_command", ...(label ? { label: label.trim() } : {}) });
     const stop = new AbortController();
     this.#stop = stop;
+    this.#held = true;
     this.#busy = true;
     this.#error = undefined;
     let turn: TurnViewModel | undefined;
@@ -1196,7 +1209,9 @@ export class AgentChatViewModel extends Observable implements TurnHost {
       this.#current = turn;
       this.notify();
       if (!this.#session) this.#session = await this.#agent.startSession(this.#mode);
+      stop.signal.throwIfAborted();
       this.#session.toolMode = this.#mode;
+      this.#held = false;
       for await (const event of this.#session.streamTool(name, snapshot, { origin: command.origin, signal: stop.signal, ...(command.label ? { label: command.label } : {}) })) {
         this.#apply(turn, event);
         if (event.type === "tool_completed") result = { turnId: event.turnId, callId: event.callId, outcome: event.outcome, result: event.result };
@@ -1210,6 +1225,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     } finally {
       await this.#batcher.whenFlushed();
       this.#current = undefined;
+      this.#held = false;
       this.#stop = undefined;
       this.#busy = false;
       if (turn) this.#touchSession(command.label ?? name);

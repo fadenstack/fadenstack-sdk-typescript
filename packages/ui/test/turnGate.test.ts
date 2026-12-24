@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { FadenstackClient, loginWithPassword } from "@fadenstack/client";
 import { FadenstackAgent, MemorySessionStore, defineTool } from "@fadenstack/agents";
 import {
-  AgentChatViewModel, ApprovalBroker, ApprovalPart, immediateScheduler, type TurnLease, type TurnViewModel,
+  AgentChatViewModel, ApprovalBroker, ApprovalPart, describeStopResult, englishStrings, immediateScheduler, type TurnLease, type TurnViewModel,
 } from "@fadenstack/ui";
 import { FakeGateway, lastToolResults, type FakeModel } from "@fadenstack/testing";
 import { testServices } from "./services.js";
@@ -137,6 +137,48 @@ describe("turnGate", () => {
     await agent.stopAll();
     await sending;
     expect([chat.turns[0]!.state, chat.isWaitingForSlot, gateway.modelCalls.length]).toEqual(["stopped", false, 0]);
+  });
+
+  it("Stop everything that ends only a held send says it stopped a chat, not \"Nothing was running.\"", async () => {
+    let entered = false;
+    const { chat, agent } = await chatWith(says, signal => new Promise<TurnLease>((_, reject) => {
+      entered = true;
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    }));
+    const sending = chat.send("Go.");
+    await until(() => entered);
+    const result = await agent.stopAll();
+    await sending;
+    expect(result.turnsStopped).toBe(1);
+    expect(describeStopResult(result, englishStrings)).not.toBe(englishStrings.stopEverythingNothing);
+  });
+
+  it("Stop everything while a host's beforeSend holds the send counts it once", async () => {
+    let entered = false;
+    const { chat, agent } = await chatWith(says);
+    const held = new AgentChatViewModel(agent, new ApprovalBroker(), {
+      ...testServices(), scheduler: immediateScheduler,
+      beforeSend: (_message, signal) => new Promise<void>((_, reject) => {
+        entered = true;
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      }),
+    });
+    await held.initialize();
+    const sending = held.send("Go.");
+    await until(() => entered);
+    const result = await agent.stopAll();
+    await sending;
+    expect(result.turnsStopped).toBe(1);
+    expect(chat.isBusy).toBe(false);
+  });
+
+  it("Stop everything with a turn already running counts it once", async () => {
+    const { chat, agent } = await chatWith(stamp, async () => new Lease());
+    const sending = chat.send("Stamp it.");
+    await until(() => pendingCard(chat.turns[0]!) !== undefined); // the turn runs: it waits for an approval
+    const result = await agent.stopAll();
+    await sending;
+    expect([result.turnsStopped, chat.turns[0]!.state]).toEqual([1, "stopped"]);
   });
 
   it("a send after Stop everything runs as usual", async () => {

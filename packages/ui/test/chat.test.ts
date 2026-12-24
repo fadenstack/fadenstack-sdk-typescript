@@ -447,6 +447,25 @@ describe("the starting note", () => {
     expect(vm.isStarting).toBe(false);
   });
 
+  it("stays off after a failed start while a host opens a chat, which clears the error line", async () => {
+    const gateway = new FakeGateway({ agents: [{ slug: "page" }] });
+    const { client } = FadenstackClient.forAgent({ serverUrl: gateway.serverUrl, agent: "page", fetch: gateway.fetch });
+    const agent = FadenstackAgent.createBuilder().useClient(client).useSessionStore(new MemorySessionStore()).build();
+    const vm = new AgentChatViewModel(agent, new ApprovalBroker(), { ...testServices(), scheduler: immediateScheduler });
+    await vm.initialize();
+    expect(vm.isStarting).toBe(false);
+    const seen: boolean[] = [];
+    vm.subscribe(() => { seen.push(vm.isStarting); });
+
+    await vm.openSession("s-1");
+
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((starting) => !starting)).toBe(true);
+    expect(vm.isStarting).toBe(false);
+    await vm.initialize(); // a start that fails again leaves it off
+    expect(vm.isStarting).toBe(false);
+  });
+
   it("is off when the agent is turned off", async () => {
     const vm = await unstarted({}, true);
     await vm.initialize();

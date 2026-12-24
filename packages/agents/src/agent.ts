@@ -197,7 +197,7 @@ export class FadenstackAgent implements AgentSwitch {
 
   #turnedOff = false;
   readonly #offListeners = new Set<() => void>();
-  readonly #stoppedListeners = new Set<() => void>();
+  readonly #stoppedListeners = new Set<() => number | void>();
 
   /**
    * Whether the organisation has turned this agent off (core 0.7.1, the off-switch). True once the profile at start says
@@ -218,10 +218,10 @@ export class FadenstackAgent implements AgentSwitch {
   /**
    * @internal Calls `listener` when "Stop everything" has stopped the running turns and ended the grants, for what has not started a
    * turn yet: a chat panel ends the send it still holds (waiting for a slot, or for its chat to start), so nothing goes out after the
-   * stop. Not for the agent turned off: that refuses a new turn without a request anyway. Returns the way to stop listening.
-   * .NET: `StoppedHere`.
+   * stop. The listener gives how many such sends it ended; the result counts each as a stopped chat. Not for the agent turned off: that
+   * refuses a new turn without a request anyway. Returns the way to stop listening. .NET: `StoppedHere`.
    */
-  onStoppedHere(listener: () => void): () => void {
+  onStoppedHere(listener: () => number | void): () => void {
     this.#stoppedListeners.add(listener);
     return () => this.#stoppedListeners.delete(listener);
   }
@@ -297,17 +297,18 @@ export class FadenstackAgent implements AgentSwitch {
       if (forOff ? chat.stopForOff() : chat.stop()) turns++;
       chatApprovals += chat.endChatApprovals();
     }
-    const plan = { turns, chatApprovals, grants: this.grants.endAllHere() };
+    const grants = this.grants.endAllHere();
     if (!forOff) {
       for (const listener of [...this.#stoppedListeners]) {
         try {
-          listener();
+          const held = listener();
+          if (typeof held === "number" && Number.isInteger(held) && held > 0) turns += held; // a send still held counts as a stopped chat
         } catch {
           // a listener never breaks the stop
         }
       }
     }
-    return plan;
+    return { turns, chatApprovals, grants };
   }
 
   /** @internal How long a read of the server's grants may take when someone presses Stop, in milliseconds: the stop does not wait for a slow server; tests shorten it. */
