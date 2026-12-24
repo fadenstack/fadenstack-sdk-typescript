@@ -156,6 +156,11 @@ describe("reading", () => {
     expect(MachinePolicy.from({ standalone: 1 }).standalone).toBe(PolicyAccess.Forbidden);
     expect(MachinePolicy.from({ endpoints: "https://llm.example.test" }).endpoints).toEqual([]);
     expect(MachinePolicy.from({ endpoints: ["https://llm.example.test", 5, ""] }).endpoints).toEqual(["https://llm.example.test"]);
+    // an entry of spaces alone is left out and said, never kept as an empty entry; one with spaces around it is kept trimmed
+    const spaced = MachinePolicy.from({ endpoints: ["   ", " https://llm.example.test "], mcp: ["\t"] });
+    expect(spaced.endpoints).toEqual(["https://llm.example.test"]);
+    expect(spaced.mcp.items).toEqual([]);
+    expect(spaced.warnings.filter((w) => w.includes("not text"))).toHaveLength(2);
     expect(MachinePolicy.from({ server: "ftp://ai.example.test" }).server).toBeUndefined();
     expect(MachinePolicy.from({ server: "not a url" }).warnings).toContain("'server' is not an http(s) address: ignored.");
   });

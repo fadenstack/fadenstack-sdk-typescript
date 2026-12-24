@@ -365,7 +365,9 @@ function strings(value: unknown, key: string, warnings: string[]): string[] {
   }
   const items: string[] = [];
   for (const item of value) {
-    if (typeof item === "string" && item.length > 0) items.push(item.trim());
+    // Trimmed before the check: an entry of spaces alone is left out, not kept as an empty entry.
+    const text = typeof item === "string" ? item.trim() : "";
+    if (text.length > 0) items.push(text);
     else warnings.push(`'${key}' holds an entry that is not text: left out.`);
   }
   return items;
