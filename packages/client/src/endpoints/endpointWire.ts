@@ -43,6 +43,12 @@ export function endpointRequest(
       // No levels: a level sends no field, and the model thinks as it does by default.
     } else if (dialect.thinking === "ChatTemplateKwargs") {
       body["chat_template_kwargs"] = { enable_thinking: effort !== "none" };
+      // A level also goes as `reasoning_effort`, for a model that reads one (gpt-oss on vLLM and SGLang); a chat template that
+      // does not (Qwen3) ignores it. These servers know low, medium and high: minimal goes as low, xhigh as high. Off is the
+      // switch alone.
+      if (effort !== "none" && dialect.effortLevels !== false) {
+        body["reasoning_effort"] = effort === "minimal" ? "low" : effort === "xhigh" ? "high" : effort;
+      }
     }
   }
   if (Array.isArray(body["messages"])) {

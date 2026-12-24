@@ -327,6 +327,20 @@ describe("the dialects", () => {
     expect(vllm).not.toHaveProperty("reasoning_effort");
     const vllmOn = await bodyOf(EndpointDialect.vllm, options);
     expect(vllmOn["chat_template_kwargs"].enable_thinking).toBe(true);
+    expect(vllmOn["reasoning_effort"]).toBe("high"); // these servers know low, medium and high
+    for (const [level, sent] of [["minimal", "low"], ["low", "low"], ["medium", "medium"], ["high", "high"]] as const) {
+      for (const dialect of [EndpointDialect.vllm, EndpointDialect.sglang, EndpointDialect.llamaCpp]) {
+        const body = await bodyOf(dialect, { reasoningEffort: level });
+        expect(body["chat_template_kwargs"]).toEqual({ enable_thinking: true });
+        expect(body["reasoning_effort"]).toBe(sent);
+      }
+    }
+    const sglangOff = await bodyOf(EndpointDialect.sglang, { reasoningEffort: "none" });
+    expect(sglangOff["chat_template_kwargs"]).toEqual({ enable_thinking: false }); // Off: the switch alone, as before
+    expect(sglangOff).not.toHaveProperty("reasoning_effort");
+    const noLevels = await bodyOf({ ...EndpointDialect.vllm, effortLevels: false }, options);
+    expect(noLevels["chat_template_kwargs"]).toEqual({ enable_thinking: true });
+    expect(noLevels).not.toHaveProperty("reasoning_effort");
 
     const lmstudio = await bodyOf(EndpointDialect.lmStudio, options);
     expect(lmstudio).not.toHaveProperty("reasoning_effort");
