@@ -587,6 +587,13 @@
   color: var(--fdn-danger);
 }
 
+/* The line under an answer: what the last copy said and, for a refusal or a note, its Close button. */
+.fdn-copy-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .fdn-spinner {
   display: inline-block;
   flex: none;

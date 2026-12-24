@@ -1,9 +1,10 @@
-import { memo, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import type { Inline, MarkdownBlock, UiStrings } from "@fadenstack/ui";
 
-import { COPIED_MS, UNMARKED_NOTE_MS, headingTag } from "@fadenstack/ui-web";
+import { COPIED_MS, headingTag } from "@fadenstack/ui-web";
 
+import { CloseNote } from "./CloseNote.js";
 import { Icon } from "./icons.js";
 
 type TableBlock = Extract<MarkdownBlock, { kind: "table" }>;
@@ -83,23 +84,32 @@ function renderBlock(block: MarkdownBlock, strings: UiStrings, actions: BlockAct
 }
 
 /**
- * A copy button that shows a tick for a moment after copying. A copy the agent's policy refused (`onCopy` gives `"refused"`) shows
- * why instead, as long as a note, and a copy the clipboard did not take shows nothing.
+ * A copy button that shows a tick for a moment after copying. A copy the agent's policy refused (`onCopy` gives `"refused"`) shows why
+ * instead, and one copied without the mark shows its note; such a sentence stays until the person closes it or copies again. A copy that
+ * ends after a later one started shows nothing, and a copy the clipboard did not take shows nothing.
  */
 function CopyButton({ label, strings, onCopy }: { label: string; strings: UiStrings; onCopy: () => unknown }): ReactElement {
   const [state, setState] = useState<"copied" | "unmarked" | "unsigned" | "refused" | undefined>();
+  const latest = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
   return (
     <>
       <button
+        ref={button}
         type="button"
         className="fdn-icon-button fdn-small"
         aria-label={label}
         title={state === "copied" || state === "unmarked" || state === "unsigned" ? strings.copied : state === "refused" ? strings.copyRefused : label}
         onClick={() => {
+          const run = ++latest.current;
           void Promise.resolve(onCopy()).then((result) => {
-            if (result === "failed") return;
-            setState(result === "refused" || result === "unmarked" || result === "unsigned" ? result : "copied");
-            setTimeout(() => setState(undefined), result === "refused" || result === "unmarked" || result === "unsigned" ? UNMARKED_NOTE_MS : COPIED_MS);
+            if (result === "failed" || run !== latest.current) return;
+            const sentence = result === "refused" || result === "unmarked" || result === "unsigned";
+            setState(sentence ? result : "copied");
+            clearTimeout(timer.current);
+            if (!sentence) timer.current = setTimeout(() => setState(undefined), COPIED_MS);
           }, () => undefined);
         }}
       >
@@ -108,24 +118,28 @@ function CopyButton({ label, strings, onCopy }: { label: string; strings: UiStri
       {state === "refused" && <span className="fdn-copy-status fdn-refused" role="alert">{strings.copyRefused}</span>}
       {state === "unmarked" && <span className="fdn-copy-status" role="status">{strings.unmarkedNote}</span>}
       {state === "unsigned" && <span className="fdn-copy-status" role="status">{strings.unsignedNote}</span>}
+      {state !== undefined && state !== "copied" && <CloseNote strings={strings} onClose={() => { setState(undefined); button.current?.focus(); }} />}
     </>
   );
 }
 
 /**
- * "Download CSV": a download refused for want of its signed record says why, as long as a note (nothing was saved); one saved without the
- * mark, because the server adds none or the own AI's device could not sign it, shows its note.
+ * "Download CSV": a download refused for want of its signed record says why (nothing was saved); one saved without the mark, because the
+ * server adds none or the own AI's device could not sign it, shows its note. Such a sentence stays until the person closes it or downloads
+ * again; a download that ends after a later one started shows nothing.
  */
 function DownloadButton({ strings, onDownload }: { strings: UiStrings; onDownload: () => unknown }): ReactElement {
   const [outcome, setOutcome] = useState<"refused" | "unmarked" | "unsigned" | undefined>();
+  const latest = useRef(0);
+  const button = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <button type="button" className="fdn-icon-button fdn-small" aria-label={strings.downloadCsv} title={strings.downloadCsv}
+      <button ref={button} type="button" className="fdn-icon-button fdn-small" aria-label={strings.downloadCsv} title={strings.downloadCsv}
         onClick={() => {
+          const run = ++latest.current;
           void Promise.resolve(onDownload()).then((result) => {
-            const shown = result === "refused" || result === "unmarked" || result === "unsigned" ? result : undefined;
-            setOutcome(shown);
-            if (shown) setTimeout(() => setOutcome(undefined), UNMARKED_NOTE_MS);
+            if (run !== latest.current) return;
+            setOutcome(result === "refused" || result === "unmarked" || result === "unsigned" ? result : undefined);
           }, () => undefined);
         }}>
         <Icon name="download" size={14} />
@@ -133,6 +147,7 @@ function DownloadButton({ strings, onDownload }: { strings: UiStrings; onDownloa
       {outcome === "refused" && <span className="fdn-copy-status fdn-refused" role="alert">{strings.downloadRefused}</span>}
       {outcome === "unmarked" && <span className="fdn-copy-status" role="status">{strings.unmarkedNote}</span>}
       {outcome === "unsigned" && <span className="fdn-copy-status" role="status">{strings.csvUnsignedNote}</span>}
+      {outcome !== undefined && <CloseNote strings={strings} onClose={() => { setOutcome(undefined); button.current?.focus(); }} />}
     </>
   );
 }

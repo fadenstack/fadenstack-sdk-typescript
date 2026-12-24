@@ -18,10 +18,8 @@ import {
   type ResponsePart,
 } from "./parts.js";
 
-/** How long "Copied" (or why nothing was copied) stays under the answer. */
+/** How long "Copied" stays under the answer. A refusal or a note stays until the person closes it or copies again. */
 const COPY_STATUS_MS = 3000;
-/** How long the note after a copy without its AI mark stays: a sentence to read, not a tick. */
-const UNMARKED_NOTE_MS = 12_000;
 
 export type TurnState = "running" | "waiting_for_approval" | "completed" | "blocked" | "stopped" | "failed";
 
@@ -62,6 +60,7 @@ export class TurnViewModel extends Observable {
   #id: string | undefined;
   #copyStatus = "";
   #copyRefused = false;
+  #copyStays = false;
   #copyCount = 0;
   #parts: readonly ResponsePart[] = [];
   #text: MarkdownPart | undefined;
@@ -187,28 +186,29 @@ export class TurnViewModel extends Observable {
   get canEdit(): boolean { return this.#host !== undefined && !this.isRunning; }
 
   /**
-   * Copies the answer: its Markdown as text and as HTML, marked as AI-generated where the agent marks. `copyStatus` says how it went
-   * for a few seconds.
+   * Copies the answer: its Markdown as text and as HTML, marked as AI-generated where the agent marks. `copyStatus` says how it went:
+   * "Copied" for a few seconds; a refusal or a note stays until `closeCopyStatus()` or the next copy. A copy that ends after a later one
+   * started changes nothing: the later copy's result is the one shown.
    */
   async copy(): Promise<void> {
     if (!this.#host) return;
+    const count = ++this.#copyCount;
     const result = await this.#host.copy(this.answerText, this.#id);
-    if (result === "failed") return;
+    if (result === "failed" || count !== this.#copyCount) return;
     const strings = this.#context.strings;
     this.#copyStatus = result === "copied" ? strings.copied : result === "unmarked" ? strings.unmarkedNote
       : result === "unsigned" ? strings.unsignedNote : strings.copyRefused;
     this.#copyRefused = result === "refused";
-    const count = ++this.#copyCount;
+    this.#copyStays = result !== "copied"; // a refusal or a note is a sentence to read: no time limit (WCAG 2.2.1)
     this.notify();
+    if (this.#copyStays) return;
     setTimeout(() => {
       if (count !== this.#copyCount) return;
-      this.#copyStatus = "";
-      this.#copyRefused = false;
-      this.notify();
-    }, result === "copied" ? COPY_STATUS_MS : UNMARKED_NOTE_MS); // a refusal or a note is a sentence to read
+      this.#clearCopyStatus();
+    }, COPY_STATUS_MS);
   }
 
-  /** What the last copy said, for a few seconds: "Copied", or why nothing was copied; empty otherwise. */
+  /** What the last copy said: "Copied" for a few seconds, or a refusal or note until it is closed; empty otherwise. */
   get copyStatus(): string {
     return this.#copyStatus;
   }
@@ -216,6 +216,24 @@ export class TurnViewModel extends Observable {
   /** The last copy was refused by the agent's policy (`copyStatus` says why): a skin may show the line as a warning. */
   get copyRefused(): boolean {
     return this.#copyRefused;
+  }
+
+  /** `copyStatus` is a refusal or a note that stays until the person closes it: a skin shows a Close button (`strings.close`) beside it. */
+  get canCloseCopyStatus(): boolean {
+    return this.#copyStays && this.#copyStatus !== "";
+  }
+
+  /** Closes the refusal or note of the last copy. A copy still running when this is called shows its result when it ends. */
+  closeCopyStatus(): void {
+    if (this.#copyStatus === "") return;
+    this.#clearCopyStatus();
+  }
+
+  #clearCopyStatus(): void {
+    this.#copyStatus = "";
+    this.#copyRefused = false;
+    this.#copyStays = false;
+    this.notify();
   }
 
   /** The message can be kept as one of the user's prompts: the chat has a prompt store, and this is a message the person wrote. */

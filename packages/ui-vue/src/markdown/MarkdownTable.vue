@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from "vue";
+import { ref } from "vue";
 
 import type { MarkdownBlock, UiStrings } from "@fadenstack/ui";
-import { UNMARKED_NOTE_MS } from "@fadenstack/ui-web";
-
+import CloseNote from "../CloseNote.vue";
 import Icon from "../Icon.vue";
 import CopyButton from "./CopyButton.vue";
 import Inlines from "./Inlines.js";
@@ -20,18 +19,23 @@ const props = defineProps<{
 }>();
 const align = (i: number) => (props.block.align[i] ? { textAlign: props.block.align[i]! } : undefined);
 const copyThis = () => props.copy?.(props.block);
-// A download refused for want of its signed record says why, as long as a note (nothing was saved); one saved without the mark, because
-// the server adds none or the own AI's device could not sign it, shows its note.
+// A download refused for want of its signed record says why (nothing was saved); one saved without the mark, because the server adds none
+// or the own AI's device could not sign it, shows its note. Such a sentence stays until the person closes it or downloads again; a download
+// that ends after a later one started shows nothing.
 const outcome = ref<"refused" | "unmarked" | "unsigned" | undefined>();
-let timer: ReturnType<typeof setTimeout> | undefined;
+const downloadButton = ref<HTMLButtonElement | null>(null);
+let latest = 0;
 const downloadThis = () => {
+  const run = ++latest;
   void Promise.resolve(props.download?.(props.block)).then((result) => {
+    if (run !== latest) return;
     outcome.value = result === "refused" || result === "unmarked" || result === "unsigned" ? result : undefined;
-    clearTimeout(timer);
-    if (outcome.value) timer = setTimeout(() => (outcome.value = undefined), UNMARKED_NOTE_MS);
   }, () => undefined);
 };
-onBeforeUnmount(() => clearTimeout(timer));
+const closeOutcome = () => {
+  outcome.value = undefined;
+  downloadButton.value?.focus();
+};
 </script>
 
 <template>
@@ -52,12 +56,13 @@ onBeforeUnmount(() => clearTimeout(timer));
     </div>
     <div v-if="copy || download" class="fdn-md-table-bar">
       <CopyButton v-if="copy" :label="strings.copyTable" :strings="strings" :copy="copyThis" />
-      <button v-if="download" type="button" class="fdn-icon-button fdn-small" :aria-label="strings.downloadCsv" :title="strings.downloadCsv" @click="downloadThis">
+      <button v-if="download" ref="downloadButton" type="button" class="fdn-icon-button fdn-small" :aria-label="strings.downloadCsv" :title="strings.downloadCsv" @click="downloadThis">
         <Icon name="download" :size="14" />
       </button>
       <span v-if="outcome === 'refused'" class="fdn-copy-status fdn-refused" role="alert">{{ strings.downloadRefused }}</span>
       <span v-else-if="outcome === 'unmarked'" class="fdn-copy-status" role="status">{{ strings.unmarkedNote }}</span>
       <span v-else-if="outcome === 'unsigned'" class="fdn-copy-status" role="status">{{ strings.csvUnsignedNote }}</span>
+      <CloseNote v-if="outcome !== undefined" :strings="strings" @close="closeOutcome" />
     </div>
   </div>
 </template>

@@ -4,6 +4,7 @@ import type { TurnViewModel, UiStrings } from "@fadenstack/ui";
 import { COPIED_MS, turnMeta } from "@fadenstack/ui-web";
 
 import { useViewModel } from "./hooks.js";
+import { CloseNote } from "./CloseNote.js";
 import { Icon, Spinner } from "./icons.js";
 import { PartView, type PartRenderer } from "./Parts.js";
 
@@ -18,6 +19,7 @@ export const TurnView = memo(function TurnView({ turn, strings, renderers }: {
   // "Saved as a prompt" shows for a moment, as "Copied" does.
   const [saveNote, setSaveNote] = useState<{ saved: boolean; message: string } | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const copyButton = useRef<HTMLButtonElement>(null);
   useEffect(() => () => clearTimeout(timer.current), []);
   const savePrompt = () => {
     void turn.savePrompt().then((result) => {
@@ -63,7 +65,7 @@ export const TurnView = memo(function TurnView({ turn, strings, renderers }: {
           <>
           <div className="fdn-turn-actions">
             {turn.answerText && (
-              <button type="button" className="fdn-icon-button fdn-small" title={strings.copy} aria-label={strings.copy} onClick={() => void turn.copy()}>
+              <button ref={copyButton} type="button" className="fdn-icon-button fdn-small" title={strings.copy} aria-label={strings.copy} onClick={() => void turn.copy()}>
                 <Icon name="copy" size={14} />
               </button>
             )}
@@ -84,8 +86,11 @@ export const TurnView = memo(function TurnView({ turn, strings, renderers }: {
             {saveNote && <span className={saveNote.saved ? "fdn-muted" : "fdn-muted fdn-error-text"} role="status">{saveNote.message}</span>}
             <span className="fdn-muted">{turnMeta(turn)}</span>
           </div>
-          {/* What the last copy said: "Copied", or why nothing was copied (the agent's policy requires the AI mark). */}
-          <div className={turn.copyRefused ? "fdn-copy-status fdn-refused" : "fdn-copy-status"} aria-live="polite">{turn.copyStatus}</div>
+          {/* What the last copy said: "Copied", or why nothing was copied (the agent's policy requires the AI mark), until closed. */}
+          <div className="fdn-copy-line">
+            <div className={turn.copyRefused ? "fdn-copy-status fdn-refused" : "fdn-copy-status"} aria-live="polite">{turn.copyStatus}</div>
+            {turn.canCloseCopyStatus && <CloseNote strings={strings} onClose={() => { turn.closeCopyStatus(); copyButton.current?.focus(); }} />}
+          </div>
           </>
         )}
       </div>

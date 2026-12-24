@@ -6,6 +6,7 @@ import type { TurnViewModel, UiStrings } from "@fadenstack/ui";
 import { COPIED_MS, turnMeta } from "@fadenstack/ui-web";
 
 import { useViewModel } from "./composables.js";
+import CloseNote from "./CloseNote.vue";
 import Icon from "./Icon.vue";
 import PartView from "./PartView.js";
 import Spinner from "./Spinner.vue";
@@ -17,6 +18,12 @@ const turn = useViewModel(() => props.turn);
 const saveNote = ref<{ saved: boolean; message: string } | undefined>(undefined);
 let timer: ReturnType<typeof setTimeout> | undefined;
 onBeforeUnmount(() => clearTimeout(timer));
+const copyButton = ref<HTMLButtonElement | null>(null);
+
+function closeCopyStatus(): void {
+  props.turn.closeCopyStatus();
+  copyButton.value?.focus();
+}
 
 function savePrompt(): void {
   void props.turn.savePrompt().then((result) => {
@@ -53,7 +60,7 @@ function savePrompt(): void {
         <button v-if="turn.canReportProblem" type="button" class="fdn-link" aria-haspopup="dialog" @click="turn.reportProblem()">{{ strings.reportProblem }}</button>
       </div>
       <div v-if="!turn.isRunning && !turn.isPromptBlocked" class="fdn-turn-actions">
-        <button v-if="turn.answerText" type="button" class="fdn-icon-button fdn-small" :title="strings.copy" :aria-label="strings.copy" @click="turn.copy()">
+        <button v-if="turn.answerText" ref="copyButton" type="button" class="fdn-icon-button fdn-small" :title="strings.copy" :aria-label="strings.copy" @click="turn.copy()">
           <Icon name="copy" :size="14" />
         </button>
         <button v-if="turn.canRetry" type="button" class="fdn-icon-button fdn-small" :title="strings.retry" :aria-label="strings.retry" @click="turn.retry()">
@@ -75,8 +82,11 @@ function savePrompt(): void {
         <span v-if="saveNote" :class="saveNote.saved ? 'fdn-muted' : 'fdn-muted fdn-error-text'" role="status">{{ saveNote.message }}</span>
         <span class="fdn-muted">{{ turnMeta(turn) }}</span>
       </div>
-      <!-- What the last copy said: "Copied", or why nothing was copied (the agent's policy requires the AI mark). -->
-      <div v-if="!turn.isRunning && !turn.isPromptBlocked" :class="turn.copyRefused ? 'fdn-copy-status fdn-refused' : 'fdn-copy-status'" aria-live="polite">{{ turn.copyStatus }}</div>
+      <!-- What the last copy said: "Copied", or why nothing was copied (the agent's policy requires the AI mark), until closed. -->
+      <div v-if="!turn.isRunning && !turn.isPromptBlocked" class="fdn-copy-line">
+        <div :class="turn.copyRefused ? 'fdn-copy-status fdn-refused' : 'fdn-copy-status'" aria-live="polite">{{ turn.copyStatus }}</div>
+        <CloseNote v-if="turn.canCloseCopyStatus" :strings="strings" @close="closeCopyStatus" />
+      </div>
     </div>
   </article>
 </template>

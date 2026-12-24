@@ -22,9 +22,17 @@ class FakeMarker implements AnswerCopyMarker {
   off = false;
   /** The own AI's device could not sign it: copied as it is. */
   unsigned = false;
+  /** Holds the next marking until it is let go, then refuses it. */
+  hold: Promise<void> | undefined;
 
   async mark(copy: AnswerCopy): Promise<MarkedCopy> {
     this.seen.push(copy);
+    const hold = this.hold;
+    if (hold) {
+      this.hold = undefined;
+      await hold;
+      return { text: copy.text, marked: false, refused: true };
+    }
     if (this.fail) throw new Error("the marking failed");
     if (this.refuse) return { text: copy.text, marked: false, refused: true };
     if (this.off) return { text: copy.text, ...(copy.html && !copy.file ? { html: copy.html } : {}), marked: false, markingOff: true };
@@ -90,7 +98,7 @@ describe("copying an answer", () => {
     expect(turn.copyRefused).toBe(true);
   });
 
-  it("keeps a refused copy's message as long as a note (0.3.4)", async () => {
+  it("keeps a refused copy's message until the person closes it (0.3.4)", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     try {
       const marker = new FakeMarker();
@@ -104,15 +112,21 @@ describe("copying an answer", () => {
       vi.advanceTimersByTime(5000);
       expect(turn.copyStatus).toBe("Not copied: it could not be marked as AI-generated. Try again later."); // a sentence to read
       expect(turn.copyRefused).toBe(true);
-      vi.advanceTimersByTime(10_000);
+      vi.advanceTimersByTime(10 * 60_000); // no time limit (WCAG 2.2.1)
+      expect(turn.copyStatus).toBe("Not copied: it could not be marked as AI-generated. Try again later.");
+      expect(turn.canCloseCopyStatus).toBe(true);
+
+      turn.closeCopyStatus();
+
       expect(turn.copyStatus).toBe("");
       expect(turn.copyRefused).toBe(false);
+      expect(turn.canCloseCopyStatus).toBe(false);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("copies without the mark when the server adds none, and shows the note for longer (0.3.4)", async () => {
+  it("copies without the mark when the server adds none, and keeps the note until the next copy (0.3.4)", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     try {
       const marker = new FakeMarker();
@@ -126,9 +140,16 @@ describe("copying an answer", () => {
       expect(clipboard.lastText).toBe("Hello");
       expect(turn.copyStatus).toBe("No AI mark: your organisation's server adds no AI marks. Where you use the text, say that it is AI-generated.");
       expect(turn.copyRefused).toBe(false);
-      vi.advanceTimersByTime(5000);
-      expect(turn.copyStatus).not.toBe(""); // a sentence to read: longer than "Copied"
-      vi.advanceTimersByTime(10_000);
+      vi.advanceTimersByTime(10 * 60_000);
+      expect(turn.copyStatus).not.toBe(""); // a sentence to read: no time limit
+      expect(turn.canCloseCopyStatus).toBe(true);
+
+      marker.off = false;
+      await turn.copy();
+
+      expect(turn.copyStatus).toBe("Copied");
+      expect(turn.canCloseCopyStatus).toBe(false); // a tick, not a sentence: it goes by itself
+      vi.advanceTimersByTime(3000);
       expect(turn.copyStatus).toBe("");
     } finally {
       vi.useRealTimers();
@@ -151,6 +172,31 @@ describe("copying an answer", () => {
       expect(turn.copyRefused).toBe(false);
       vi.advanceTimersByTime(5000);
       expect(turn.copyStatus).not.toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the later copy's result when an earlier, slower copy ends after it", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const marker = new FakeMarker();
+      const { vm } = await chat(() => ({ text: "Hello" }), marker);
+      await vm.send("x");
+      const turn = vm.turns[0]!;
+      let letGo!: () => void;
+      marker.hold = new Promise<void>((resolve) => (letGo = resolve));
+
+      const slow = turn.copy(); // held, then refused
+      await turn.copy(); // copied
+
+      expect(turn.copyStatus).toBe("Copied");
+      letGo();
+      await slow;
+      expect(turn.copyStatus).toBe("Copied");
+      expect(turn.copyRefused).toBe(false);
+      vi.advanceTimersByTime(3000);
+      expect(turn.copyStatus).toBe("");
     } finally {
       vi.useRealTimers();
     }

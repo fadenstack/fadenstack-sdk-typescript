@@ -219,5 +219,8 @@ export async function readPicture(picture: Blob, options: { maxSide?: number; qu
 /** How long a copy button shows its tick. */
 export const COPIED_MS = 1500;
 
-/** How long a copy button's note after a copy without its AI mark stays (`unmarked`), and a refusal's message: a sentence to read. 0.3.4. */
+/**
+ * @deprecated Since 0.3.4 the SDK's panels keep a refusal or a note until the person closes it or acts again (WCAG 2.2.1), so they no
+ * longer use this time. Kept for apps that import it.
+ */
 export const UNMARKED_NOTE_MS = 12_000;

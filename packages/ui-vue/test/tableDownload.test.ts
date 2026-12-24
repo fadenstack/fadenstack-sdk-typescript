@@ -53,32 +53,93 @@ describe("a table's download and copy, when the mark cannot be made or the serve
   }
 });
 
-describe("a table's refusal stays as long as a note", () => {
-  const cases: [string, string][] = [
-    [englishStrings.downloadCsv, "Not downloaded: the AI record for this table could not be made. Try again later."],
-    [englishStrings.copyTable, "Not copied: it could not be marked as AI-generated. Try again later."],
+describe("a table's refusal or note stays until the person closes it (WCAG 2.2.1)", () => {
+  const cases: [string, string, string][] = [
+    ["refused", englishStrings.downloadCsv, "Not downloaded: the AI record for this table could not be made. Try again later."],
+    ["refused", englishStrings.copyTable, "Not copied: it could not be marked as AI-generated. Try again later."],
+    ["unmarked", englishStrings.downloadCsv, NOTE],
+    ["unsigned", englishStrings.copyTable, "No AI mark: it could not be signed. Where you use the text, say that it is AI-generated."],
   ];
-  for (const [button, refusal] of cases) {
-    it(`${button}: still said after 3.5 s, gone after 12 s`, async () => {
+  for (const [result, button, sentence] of cases) {
+    it(`${button}: ${result} still said after 10 minutes; Close removes it and puts the focus back on the button`, async () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {
-        const shown = await click("refused", button);
-        const after = async (ms: number) => {
+        const shown = await click(result, button);
+        await act(async () => {
+          vi.advanceTimersByTime(10 * 60_000);
+        });
+        await flushPromises();
+        for (const root of [shown.react, shown.vue]) {
+          expect(said(root).map(([, text]) => text)).toEqual([sentence]);
+          const close = root.querySelector<HTMLButtonElement>('.fdn-md-table-bar button[aria-label="Close"]')!;
+          expect(close.title).toBe("Close");
           await act(async () => {
-            vi.advanceTimersByTime(ms);
+            fireEvent.click(close);
           });
           await flushPromises();
-        };
-        await after(3500); // longer than "Copied": a sentence to read
-        expect(said(shown.react)).toEqual([["alert", refusal]]);
-        expect(said(shown.vue)).toEqual([["alert", refusal]]);
-        await after(9000);
-        expect(said(shown.react)).toEqual([]);
-        expect(said(shown.vue)).toEqual([]);
+          expect(said(root)).toEqual([]);
+          expect(root.querySelector('.fdn-md-table-bar button[aria-label="Close"]')).toBeNull();
+          expect(document.activeElement).toBe(root.querySelector(`button[aria-label="${button}"]`));
+        }
         shown.unmount();
       } finally {
         vi.useRealTimers();
       }
+    });
+  }
+
+  it("a tick has no Close button and goes by itself", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const shown = await click("copied", englishStrings.copyTable);
+      for (const root of [shown.react, shown.vue]) {
+        expect(root.querySelector(`button[aria-label="${englishStrings.copyTable}"]`)!.getAttribute("title")).toBe("Copied");
+        expect(root.querySelector('button[aria-label="Close"]')).toBeNull();
+      }
+      await act(async () => {
+        vi.advanceTimersByTime(2000);
+      });
+      await flushPromises();
+      for (const root of [shown.react, shown.vue]) {
+        expect(root.querySelector(`button[aria-label="${englishStrings.copyTable}"]`)!.getAttribute("title")).toBe(englishStrings.copyTable);
+      }
+      shown.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("a table's earlier, slower copy or download that ends after a later one changes nothing", () => {
+  const cases: [string, string][] = [[englishStrings.copyTable, "copied"], [englishStrings.downloadCsv, "saved"]];
+  for (const [button, later] of cases) {
+    it(`${button}: the later ${later} result stays`, async () => {
+      const lets: (() => void)[] = [];
+      const results = ["refused", later];
+      let call = 0;
+      const act1 = () => {
+        const result = results[call++ % 2]!;
+        return new Promise<string>((resolve) => lets.push(() => resolve(result)));
+      };
+      const react = render(createElement(ReactMarkdown, { blocks, strings: englishStrings, onDownloadTable: act1, onCopyTable: act1 }));
+      const vue = mount(VueMarkdown, { props: { blocks, strings: englishStrings, downloadTable: act1, copyTable: act1 }, attachTo: document.body });
+      for (const root of [react.container, vue.element as Element]) {
+        const target = root.querySelector<HTMLButtonElement>(`button[aria-label="${button}"]`)!;
+        await act(async () => {
+          fireEvent.click(target); // the slow one: refused
+          fireEvent.click(target); // the later one
+        });
+        await act(async () => {
+          lets[lets.length - 1]!(); // the later one ends first
+        });
+        await flushPromises();
+        await act(async () => {
+          lets[lets.length - 2]!(); // then the earlier, refused one
+        });
+        await flushPromises();
+        expect(said(root)).toEqual([]);
+      }
+      vue.unmount();
     });
   }
 });
