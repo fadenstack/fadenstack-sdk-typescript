@@ -374,7 +374,7 @@ export class ApprovalPart extends ResponsePart {
    * title stands on a row of its own (a narrow panel no longer breaks the name mid-word). .NET: `TitleInlines`.
    */
   get titleParts(): readonly { text: string; code: boolean }[] {
-    const MARK = "";
+    const MARK = "\u0001"; // a character no title has
     const parts = this.#context.strings.approvalTitle(MARK).split(MARK);
     const out: { text: string; code: boolean }[] = [];
     parts.forEach((text, i) => {
