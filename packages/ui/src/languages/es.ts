@@ -273,6 +273,7 @@ export const spanishStrings: UiStrings = {
   picturesUncheckedNamed: (name) => `Las imágenes no se revisan en busca de datos personales; por eso ${name} llegó al modelo tal cual.`,
   picturesUncheckedMany: (count) => `Las imágenes no se revisan en busca de datos personales; por eso ${count} imágenes llegaron al modelo tal cual.`,
   failureTooLong: "Este chat es demasiado largo para el modelo. Empiece un chat nuevo o envíe un mensaje más corto.",
+  failureChatNotFound: "El servidor respondió al chat con 404. Puede que ya no ofrezca este modelo o que la dirección sea incorrecta. Compruebe el modelo y la dirección.",
   failureServerError: (status) => `El servidor de IA no pudo responder (error ${status}). Inténtelo de nuevo.`,
   failureBrokeOff: "La respuesta se interrumpió. Inténtelo de nuevo.",
   failureGeneric: "Algo salió mal. Inténtelo de nuevo.",

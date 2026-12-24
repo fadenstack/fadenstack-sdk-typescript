@@ -273,6 +273,7 @@ export const germanStrings: UiStrings = {
   picturesUncheckedNamed: (name) => `Bilder werden nicht auf personenbezogene Daten geprüft; ${name} ging deshalb unverändert an das Modell.`,
   picturesUncheckedMany: (count) => `Bilder werden nicht auf personenbezogene Daten geprüft; ${count} Bilder gingen deshalb unverändert an das Modell.`,
   failureTooLong: "Dieser Chat ist für das Modell zu lang. Beginnen Sie einen neuen Chat oder senden Sie eine kürzere Nachricht.",
+  failureChatNotFound: "Der Server hat den Chat mit 404 beantwortet. Vielleicht bietet er dieses Modell nicht mehr an, oder die Adresse ist falsch. Prüfen Sie das Modell und die Adresse.",
   failureServerError: (status) => `Der KI-Server konnte nicht antworten (Fehler ${status}). Versuchen Sie es erneut.`,
   failureBrokeOff: "Die Antwort brach ab. Versuchen Sie es erneut.",
   failureGeneric: "Etwas ist schiefgelaufen. Versuchen Sie es erneut.",

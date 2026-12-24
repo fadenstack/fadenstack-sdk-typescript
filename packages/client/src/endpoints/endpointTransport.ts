@@ -284,10 +284,31 @@ function classifyEndpointError(response: Response, body: string, keySent: boolea
   if (isContextLength(said)) return new EndpointContextLengthError(status, `The request is longer than the model's context (${status})${detail}`, code);
   if (isModelNotFound(said, rawCode)) return new EndpointModelNotFoundError(status, `The endpoint does not have that model (${status})${detail}`, code);
   if (status === 404 || status === 405) {
-    return new EndpointNotCompatibleError(status,
+    const error = new EndpointNotCompatibleError(status,
       `No OpenAI-compatible chat API at this address (${status}): check the base, which includes /v1${detail}`, code);
+    if (status === 404 && hasOpenAiErrorObject(body)) openAiError404s.add(error);
+    return error;
   }
   return new FadenstackApiError(status, `The endpoint answered ${status}${detail}`, code === undefined ? {} : { code });
+}
+
+/**
+ * The 404s whose body was an OpenAI error object (`{"error": {"message": ...}}`): a server with the chat API that refused the request,
+ * such as OpenRouter for a model it retired ("... was deprecated on ..."). The connection check reads it after /models answered as an
+ * OpenAI list: such a 404 means the model, not the address. A 404 without one (empty, FastAPI's `{"detail":"Not Found"}`, HTML) stays
+ * "not compatible": an embeddings-only server lists models too. Internal. .NET: `EndpointTransport.OpenAiError404`.
+ */
+export const openAiError404s = new WeakSet<Error>();
+
+function hasOpenAiErrorObject(body: string): boolean {
+  try {
+    const json: unknown = JSON.parse(body);
+    if (typeof json !== "object" || json === null) return false;
+    const error = (json as Record<string, unknown>)["error"];
+    return typeof error === "object" && error !== null && typeof (error as Record<string, unknown>)["message"] === "string";
+  } catch {
+    return false;
+  }
 }
 
 const isContextLength = (said: string): boolean =>

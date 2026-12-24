@@ -1716,7 +1716,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
    * which can echo what was sent; a Fadenstack server's refusal keeps the server's own words.
    */
   #errorText(error: unknown): string {
-    return failureText(this.strings, error);
+    return failureText(this.strings, error, { turn: true });
   }
 
   /** Says that a file the user added could not be read as a picture (`error`). */
@@ -1860,7 +1860,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
       } else if (error instanceof FadenstackSignInRequiredError) {
         this.#batcher.enqueue(() => {
           this.#signInRequired = true;
-          turn.fail(failureText(this.strings, error), errorForReport(error));
+          turn.fail(this.#errorText(error), errorForReport(error));
           this.notify();
         });
       } else {

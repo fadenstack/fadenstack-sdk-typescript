@@ -307,6 +307,8 @@ export interface UiStrings {
   picturesUncheckedNamed(name: string): string;
   picturesUncheckedMany(count: string): string;
   failureTooLong: string;
+  /** A chat the model's server answered with 404: a model it no longer offers, or a wrong address (the connection check tells which). */
+  failureChatNotFound: string;
   failureServerError(status: string): string;
   failureBrokeOff: string;
   failureGeneric: string;
@@ -1315,6 +1317,7 @@ export const englishStrings: UiStrings = {
   picturesUncheckedNamed: (name) => `Pictures are not checked for personal data, so ${name} went to the model as it is.`,
   picturesUncheckedMany: (count) => `Pictures are not checked for personal data, so ${count} pictures went to the model as they are.`,
   failureTooLong: "This chat is too long for the model. Start a new chat, or send a shorter message.",
+  failureChatNotFound: "The server answered the chat with 404. It may no longer offer this model, or the address may be wrong. Check the model and the address.",
   failureServerError: (status) => `The AI server could not answer (error ${status}). Try again.`,
   failureBrokeOff: "The answer broke off. Try again.",
   failureGeneric: "Something went wrong. Try again.",

@@ -188,6 +188,54 @@ describe("the endpoint check", () => {
     expect(report.problems).toContain(EndpointProblem.ModelNotFound);
   });
 
+  describe("a chat answered 404 after /models answered as an OpenAI list", () => {
+    const retired = { error: { message: "Qwen3 8B was deprecated on Oct 9, 2026. Please use another model.", code: 404 } };
+
+    it("with an OpenAI error object (a retired model) names the model, not the address", async () => {
+      const { check, fake } = make("https://openrouter.example/api/v1", EndpointDialect.openAiCompatible, undefined, "qwen/qwen3-8b");
+      fake.models = ["qwen/qwen3-8b"]; // a list can lag behind the retirement
+      fake.intercept = (r) => (isChat(r) ? OpenAiFake.error(404, retired) : undefined);
+
+      const report = await check.run();
+
+      expect(report.chat).toBe(false);
+      expect(report.problems).toContain(EndpointProblem.ModelNotFound);
+      expect(report.problems).not.toContain(EndpointProblem.NotCompatible);
+    });
+
+    it.each([
+      ["FastAPI's detail", { detail: "Not Found" }],
+      ["an error that is only text", { error: "not found" }],
+    ])("without one (%s) stays not compatible", async (_, body) => {
+      const { check, fake } = make("https://embed.example/v1", EndpointDialect.openAiCompatible);
+      fake.intercept = (r) => (isChat(r) ? OpenAiFake.error(404, body) : undefined);
+
+      const report = await check.run();
+
+      expect(report.problems).toContain(EndpointProblem.NotCompatible);
+      expect(report.problems).not.toContain(EndpointProblem.ModelNotFound);
+    });
+
+    it("an empty 404 stays not compatible", async () => {
+      const { check, fake } = make("https://embed.example/v1", EndpointDialect.openAiCompatible);
+      fake.intercept = (r) => (isChat(r) ? new Response("", { status: 404 }) : undefined);
+
+      const report = await check.run();
+
+      expect(report.problems).toContain(EndpointProblem.NotCompatible);
+    });
+
+    it("without a model list the same 404 stays not compatible", async () => {
+      const { check, fake } = make("https://openrouter.example/api/v1", EndpointDialect.openAiCompatible, undefined, "qwen/qwen3-8b");
+      fake.intercept = (r) => (r.url.pathname.endsWith("/models") ? new Response("", { status: 404 }) : isChat(r) ? OpenAiFake.error(404, retired) : undefined);
+
+      const report = await check.run();
+
+      expect(report.problems).toContain(EndpointProblem.NotCompatible);
+      expect(report.problems).not.toContain(EndpointProblem.ModelNotFound);
+    });
+  });
+
   it("a stream without usage figures is said and a short context warned", async () => {
     const { check, fake } = make(undefined, EndpointDialect.openAiCompatible);
     fake.streamUsage = false;

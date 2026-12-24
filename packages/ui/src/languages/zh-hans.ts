@@ -269,6 +269,7 @@ export const chineseSimplifiedStrings: UiStrings = {
   picturesUncheckedNamed: (name) => `图片不会检查个人数据，因此 ${name} 已按原样发送给模型。`,
   picturesUncheckedMany: (count) => `图片不会检查个人数据，因此 ${count} 张图片已按原样发送给模型。`,
   failureTooLong: "此聊天对模型来说太长。请开始新的聊天，或发送更短的消息。",
+  failureChatNotFound: "服务器对聊天返回了 404。它可能不再提供此模型，或者地址有误。请检查模型和地址。",
   failureServerError: (status) => `AI 服务器无法回答（错误 ${status}）。请重试。`,
   failureBrokeOff: "回答中断了。请重试。",
   failureGeneric: "出了点问题。请重试。",

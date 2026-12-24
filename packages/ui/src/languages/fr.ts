@@ -274,6 +274,7 @@ export const frenchStrings: UiStrings = {
   picturesUncheckedNamed: (name) => `Les images ne sont pas vérifiées pour les données personnelles ; ${name} est donc parti tel quel au modèle.`,
   picturesUncheckedMany: (count) => `Les images ne sont pas vérifiées pour les données personnelles ; ${count} images sont donc parties telles quelles au modèle.`,
   failureTooLong: "Cette conversation est trop longue pour le modèle. Commencez une nouvelle conversation ou envoyez un message plus court.",
+  failureChatNotFound: "Le serveur a répondu 404 à la conversation. Il ne propose peut-être plus ce modèle, ou l'adresse est erronée. Vérifiez le modèle et l'adresse.",
   failureServerError: (status) => `Le serveur d'IA n'a pas pu répondre (erreur ${status}). Réessayez.`,
   failureBrokeOff: "La réponse s'est interrompue. Réessayez.",
   failureGeneric: "Un problème est survenu. Réessayez.",

@@ -4,6 +4,7 @@ import {
   EndpointContextLengthError,
   EndpointKeyRejectedError,
   EndpointModelNotFoundError,
+  EndpointNotCompatibleError,
   ErrorCodes,
   FadenstackApiError,
   FadenstackClient,
@@ -32,6 +33,14 @@ const fromEndpoint = <T extends Error & { fromEndpoint: boolean; endpointMessage
 };
 
 describe("failureText", () => {
+  it("says for a failed chat turn answered 404 that the model may be gone or the address wrong; elsewhere not compatible", () => {
+    const notFound = new EndpointNotCompatibleError(404, "x");
+    expect(failureText(englishStrings, notFound, { turn: true })).toBe(englishStrings.failureChatNotFound);
+    expect(failureText(german, notFound, { turn: true })).toBe(german.failureChatNotFound);
+    expect(failureText(englishStrings, notFound)).toBe(englishStrings.wizardProblem.NotCompatible);
+    expect(failureText(englishStrings, new EndpointNotCompatibleError(405, "x"), { turn: true })).toBe(englishStrings.wizardProblem.NotCompatible);
+  });
+
   it("gives each kind its sentence and never an app's own message", () => {
     expect(failureText(englishStrings, new Error("C:\\Users\\someone\\Offer for Mustermann.docx is locked"))).toBe(englishStrings.failureGeneric);
     expect(failureText(englishStrings, undefined)).toBe(englishStrings.failureGeneric);

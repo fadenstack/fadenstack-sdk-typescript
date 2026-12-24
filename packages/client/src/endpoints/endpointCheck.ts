@@ -11,7 +11,7 @@ import {
   EndpointUnreachableError,
   ServerCertificateError,
 } from "./endpointErrors.js";
-import { EndpointTransport, toEndpointError } from "./endpointTransport.js";
+import { EndpointTransport, openAiError404s, toEndpointError } from "./endpointTransport.js";
 import { hostScope } from "./hostScope.js";
 import { endpointModels, endpointRoot } from "./endpointUrl.js";
 import { TextWatermarks, type EndpointWatermarkStatus } from "./textWatermarks.js";
@@ -366,12 +366,12 @@ export class EndpointCheck {
           confirmed = probe.confirmed;
           report = { ...report, reachable: true, keyAccepted: true, chat: true, usage: probe.usage };
         } catch (again) {
-          const stop = stopOf(again, problems);
+          const stop = stopOf(modelGone(again, listing), problems);
           if (!stop) throw again;
           return finish({ ...report, reachable: stop.reachable, keyAccepted: stop.keyAccepted, chat: false }, problems, version, watermarkRequested, confirmed);
         }
       } else {
-        const stop = stopOf(e, problems);
+        const stop = stopOf(modelGone(e, listing), problems);
         if (!stop) throw e;
         return finish({ ...report, reachable: stop.reachable, keyAccepted: stop.keyAccepted, chat: false }, problems, version, watermarkRequested, confirmed);
       }
@@ -438,6 +438,18 @@ function finish(report: EndpointReportData, problems: EndpointProblem[], version
     problems: [...new Set(problems)],
     pictures: false, // standalone has no pictures until D17 (owner, 14 Nov)
   });
+}
+
+/**
+ * A chat 404 with an OpenAI error object, from a server whose /models answered as an OpenAI list: the model is gone (a retired one, or
+ * one the list does not show), not the address. Any other error stays as it is.
+ */
+function modelGone(e: unknown, listing: Json | undefined): unknown {
+  if (listing === undefined || !(e instanceof EndpointNotCompatibleError) || !openAiError404s.has(e)) return e;
+  const gone = new EndpointModelNotFoundError(e.status, "The endpoint does not have that model (404)", e.code);
+  gone.fromEndpoint = e.fromEndpoint;
+  gone.endpointMessage = e.endpointMessage;
+  return gone;
 }
 
 /** The problem an error means, and whether the check goes on; undefined for an error the check does not know. */
