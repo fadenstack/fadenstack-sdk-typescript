@@ -176,6 +176,27 @@ describe("AgentChatViewModel", () => {
     expect(turn.canRetry).toBe(true);
   });
 
+  it("gives a limit's code with its notice, keeps the English line, and has the code in a chat opened again", async () => {
+    const { vm, agent } = await chat({ model: () => ({ rateLimit: { code: "shared_ai_busy", message: "The shared AI is busy." } }) });
+    await vm.send("Hi");
+    const live = vm.turns[0]!.parts.find((p) => p instanceof NoticePart) as NoticePart;
+    expect(live).toMatchObject({ outcome: "rate_limited", code: "shared_ai_busy", message: "The shared AI is busy." });
+    const reopened = new AgentChatViewModel(agent, new ApprovalBroker(), { ...testServices(), scheduler: immediateScheduler });
+    await reopened.initialize();
+    await reopened.openSession(vm.currentSessionId!);
+    expect(reopened.turns[0]!.parts.find((p) => p instanceof NoticePart)).toMatchObject({
+      outcome: "rate_limited", code: "shared_ai_busy", message: "The shared AI is busy.",
+    });
+  });
+
+  it("leaves out a limit's code that is not a plain token", async () => {
+    const { vm } = await chat({ model: () => ({ rateLimit: { code: "busy <b>now</b>", message: "Busy." } }) });
+    await vm.send("Hi");
+    const notice = vm.turns[0]!.parts.find((p) => p instanceof NoticePart) as NoticePart;
+    expect(notice.outcome).toBe("rate_limited");
+    expect(notice.code).toBeUndefined();
+  });
+
   it("keeps an answer's receipt out of the answer: no notice for it", async () => {
     const { vm } = await chat({ model: () => ({ text: "The reply." }), provenance: { receipts: true } });
     await vm.send("Write the reply.");

@@ -391,6 +391,14 @@ describe("refusals are outcomes", () => {
     expect(result).toMatchObject({ outcome: "rate_limited", notices: [{ outcome: "rate_limited", retryAfterMs: 30_000 }] });
   });
 
+  it("a rate limit's notice carries the limit's code, in the history and on AG-UI too, and its message unchanged", async () => {
+    const s = await setup({ model: () => ({ rateLimit: { code: "shared_ai_busy_self", message: "Your earlier request still runs." } }) });
+    const session = await s.agent.startSession();
+    const result = await session.send("hi");
+    expect(result.notices).toEqual([{ outcome: "rate_limited", message: "Your earlier request still runs.", code: "shared_ai_busy_self" }]);
+    expect(session.transcript.find((e) => e.type === EntryTypes.governanceNotice)?.data).toMatchObject({ outcome: "rate_limited", code: "shared_ai_busy_self" });
+  });
+
   it("a client tool the gateway refused is not run", async () => {
     const s = await setup({
       model: (r) => (lastToolResults(r).size ? { text: "ok" }

@@ -28,6 +28,12 @@ export interface GovernanceNotice {
   requestId?: string;
   /** For a limit (429): when to try again. */
   retryAfterMs?: number;
+  /**
+   * For a limit (429): which limit applied, the server's or the endpoint's own code (`shared_ai_busy`, `rate_limit_exceeded`, ...),
+   * only when it is a plain token (`A-Za-z0-9_.:-`, at most 64 characters). An app can say it in the person's language; `message` stays
+   * the SDK's English line. Kept in the chat's history, so a reopened chat has it too. .NET: `GovernanceNotice.Code`.
+   */
+  code?: string;
 }
 
 /** A notice from the gateway's `governance` object (snake_case on the wire). */

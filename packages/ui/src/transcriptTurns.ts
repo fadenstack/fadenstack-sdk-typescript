@@ -103,6 +103,8 @@ export function buildTurn(entries: readonly TranscriptEntry[], context: PartCont
         if (decisionId) notice.decisionId = decisionId;
         const category = str(d, "category"); // an empty answer's `length` picks its message
         if (category) notice.category = category;
+        const code = str(d, "code"); // a limit's code (429): an app says it in the person's language
+        if (code) notice.code = code;
         turn.addRestoredNotice(notice);
         break;
       }

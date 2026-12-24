@@ -578,6 +578,8 @@ export class NoticePart extends ResponsePart {
   #fixed: NoticeTexts;
   #texts: ((strings: UiStrings) => NoticeTexts) | undefined;
   #context: PartContext | undefined;
+  #outcome: string | undefined;
+  #code: string | undefined;
 
   /** A notice with its own texts (a module's: in the module's words). */
   constructor(severity: NoticeSeverity, title: string, message: string, detail?: string) {
@@ -607,12 +609,25 @@ export class NoticePart extends ResponsePart {
     return this.#current().detail;
   }
 
+  /** A turn's notice: its outcome (`rate_limited`, `prompt_blocked`, ...). Undefined for a module's own notice. */
+  get outcome(): string | undefined {
+    return this.#outcome;
+  }
+
+  /**
+   * For a limit (429): which limit applied (`GovernanceNotice.code`, such as `shared_ai_busy`), so an app can say it in the person's
+   * language; also on a reopened chat. `message` stays the SDK's English line. .NET: `NoticePart.Code`.
+   */
+  get code(): string | undefined {
+    return this.#code;
+  }
+
   /** @internal */
   static from(notice: GovernanceNotice, context: PartContext): NoticePart {
     const severity: NoticeSeverity = notice.outcome === "prompt_blocked" || notice.outcome === "response_blocked" ? "blocked"
       : notice.outcome === "tool_denied" || notice.outcome === "rate_limited" || notice.outcome === "empty_answer" || notice.outcome === "images_disabled" || notice.outcome === "agent_disabled" ? "warning"
       : "info";
-    return NoticePart.localized(context, severity, (strings) => ({
+    const part = NoticePart.localized(context, severity, (strings) => ({
       title: strings.noticeTitles[notice.outcome] ?? strings.noticeFallback,
       // An empty answer is the SDK's own notice, not a policy's: no admin's message to show, the panel's words instead.
       message: notice.outcome === "empty_answer" ? (notice.category === "length" ? strings.emptyAnswerLength : strings.emptyAnswer)
@@ -628,6 +643,9 @@ export class NoticePart extends ResponsePart {
         : notice.message,
       detail: notice.decisionId ? strings.decision(notice.decisionId) : undefined,
     }));
+    part.#outcome = notice.outcome;
+    part.#code = notice.code;
+    return part;
   }
 
   #current(): NoticeTexts {

@@ -268,6 +268,7 @@ function noticeValue(notice: GovernanceNotice): Record<string, unknown> {
   if (notice.decisionId !== undefined) value.decisionId = notice.decisionId;
   if (notice.requestId !== undefined) value.requestId = notice.requestId;
   if (notice.retryAfterMs !== undefined) value.retryAfterMs = Math.trunc(notice.retryAfterMs);
+  if (notice.code !== undefined) value.code = notice.code;
   return value;
 }
 

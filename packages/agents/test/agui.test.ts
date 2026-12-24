@@ -143,6 +143,12 @@ describe("AG-UI events", () => {
     ]));
   });
 
+  it("a limit's notice keeps its wait and its code", async () => {
+    const out = await run([started, { type: "notice", turnId: T, notice: { outcome: "rate_limited", message: "Busy.", retryAfterMs: 5000, code: "shared_ai_busy" } }]);
+    const notice = out.split("\n").filter(Boolean).map((l) => JSON.parse(l) as { name?: string; value?: unknown }).find((e) => e.name === "faden.notice");
+    expect(notice?.value).toEqual({ outcome: "rate_limited", message: "Busy.", retryAfterMs: 5000, code: "shared_ai_busy" });
+  });
+
   it("an abort is thrown on, not turned into RUN_ERROR", async () => {
     const abort = Object.assign(new Error("aborted"), { name: "AbortError" });
     await expect(run([started], abort)).rejects.toThrow("aborted");

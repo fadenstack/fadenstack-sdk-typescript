@@ -959,6 +959,8 @@ class Turn {
       if (error instanceof FadenstackRateLimitedError) {
         const notice: GovernanceNotice = { outcome: "rate_limited", message: error.message };
         if (error.retryAfterMs !== undefined) notice.retryAfterMs = error.retryAfterMs;
+        const code = noticeCode(error.code);
+        if (code !== undefined) notice.code = code;
         await this.#notice(notice);
         await this.#end(TurnStatus.error, "rate_limited");
         return;
@@ -2043,9 +2045,10 @@ class Turn {
     if (notice.category) data["category"] = notice.category;
     if (notice.decisionId) data["decision_id"] = notice.decisionId;
     if (notice.retryAfterMs !== undefined) data["retry_after_ms"] = notice.retryAfterMs;
+    if (notice.code !== undefined) data["code"] = notice.code;
     await this.#access.append(EntryTypes.governanceNotice, this.#id, data);
     writeLog(this.#agent.settings.logger, AgentLog.notice, { Outcome: notice.outcome, Stage: notice.stage ?? null, Category: notice.category ?? null,
-      Code: null, DecisionId: notice.decisionId ?? null }, this.#scope);
+      Code: notice.code ?? null, DecisionId: notice.decisionId ?? null }, this.#scope);
     this.#emit({ type: "notice", turnId: this.#id, notice });
   }
 
@@ -2284,4 +2287,9 @@ const IDEMPOTENT_APPROVALS = "approvals.idempotent";
 function unanswered(error: unknown): boolean {
   if (error instanceof FadenstackApiError) return error.status === 502 || error.status === 503 || error.status === 504;
   return error instanceof FadenstackError; // unreachable, or no answer within the transport's time
+}
+
+/** A limit's code for its notice: a plain token only (`A-Za-z0-9_.:-`, at most 64 characters), as the client keeps an endpoint's. */
+function noticeCode(code: string | undefined): string | undefined {
+  return code !== undefined && /^[A-Za-z0-9_.:-]{1,64}$/.test(code) ? code : undefined;
 }
