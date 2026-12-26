@@ -70,6 +70,7 @@ export interface MachinePolicyInit {
   skills?: PolicyRule;
   webSearch?: PolicyAccess;
   builtinSkills?: PolicyAccess;
+  acceptCertificates?: PolicyAccess;
   timestamping?: TimestampingPolicy;
   chatRetention?: ChatRetentionChoice | undefined;
   contentLogging?: PolicyAccess;
@@ -79,7 +80,7 @@ export interface MachinePolicyInit {
   warnings?: readonly string[];
 }
 
-const KEYS: readonly string[] = Object.freeze(["server", "standalone", "endpoints", "plainHttp", "mcp", "skills", "webSearch", "timestamping", "chatRetention", "contentLogging", "auditRetentionDays", "supportEmail", "builtinSkills"]);
+const KEYS: readonly string[] = Object.freeze(["server", "standalone", "endpoints", "plainHttp", "mcp", "skills", "webSearch", "timestamping", "chatRetention", "contentLogging", "auditRetentionDays", "supportEmail", "builtinSkills", "acceptCertificates"]);
 
 /**
  * What IT set for this machine (sdk/51 F09, D6, R3-8): one vocabulary for every app, read from the app's managed location
@@ -127,6 +128,13 @@ export class MachinePolicy {
    * with a server, as built-in skills are on by default; `forbidden` keeps them out of every turn. .NET: `BuiltinSkills`.
    */
   readonly builtinSkills: PolicyAccess;
+  /**
+   * Trusting a server certificate from an unknown authority in an app's connection step (`acceptCertificates`, sdk 0.3.5;
+   * the .NET wizard's "Trust this server"): allowed when the policy does not say; `forbidden` leaves only the CA IT sets up, and
+   * so does a value the SDK does not know. A browser decides TLS itself, so the TypeScript wizard offers no such step; the key
+   * is read so one policy file serves every app. .NET: `AcceptCertificates`.
+   */
+  readonly acceptCertificates: PolicyAccess;
   /** RFC 3161 time-stamps for records signed on the device (only a hash leaves the device; F10): on, off, or an own server. */
   readonly timestamping: TimestampingPolicy;
   /**
@@ -164,6 +172,7 @@ export class MachinePolicy {
     this.skills = init.skills ?? PolicyRule.allowed;
     this.webSearch = init.webSearch ?? PolicyAccess.Allowed;
     this.builtinSkills = init.builtinSkills ?? PolicyAccess.Allowed;
+    this.acceptCertificates = init.acceptCertificates ?? PolicyAccess.Allowed;
     this.timestamping = init.timestamping ?? TimestampingPolicy.on;
     this.chatRetention = init.chatRetention;
     this.contentLogging = init.contentLogging ?? PolicyAccess.Allowed;
@@ -205,11 +214,11 @@ export class MachinePolicy {
   static #closed(why: string): MachinePolicy {
     return new MachinePolicy({
       standalone: PolicyAccess.Forbidden, plainHttp: PolicyAccess.Forbidden, mcp: PolicyRule.forbidden, skills: PolicyRule.forbidden,
-      webSearch: PolicyAccess.Forbidden, builtinSkills: PolicyAccess.Forbidden, timestamping: TimestampingPolicy.off, contentLogging: PolicyAccess.Forbidden,
+      webSearch: PolicyAccess.Forbidden, builtinSkills: PolicyAccess.Forbidden, acceptCertificates: PolicyAccess.Forbidden, timestamping: TimestampingPolicy.off, contentLogging: PolicyAccess.Forbidden,
       chatRetention: DEFAULT_CHAT_RETENTION, // old chats are deleted as by default; the person cannot turn it off
       auditRetentionDays: AuditRetention.defaultDays,
       locked: KEYS.filter((k) => k !== "server"),
-      warnings: [`${why}: standalone, local MCP, local skills, built-in skills, web search and plain http are forbidden; time-stamps are off.`],
+      warnings: [`${why}: standalone, local MCP, local skills, built-in skills, web search, plain http and trusting a server certificate in the wizard are forbidden; time-stamps are off.`],
     });
   }
 
@@ -251,6 +260,7 @@ export class MachinePolicy {
       skills: rule(values, "skills", byDefaultRule, warnings),
       webSearch: access(values, "webSearch", byDefault, warnings),
       builtinSkills: access(values, "builtinSkills", PolicyAccess.Allowed, warnings),
+      acceptCertificates: access(values, "acceptCertificates", PolicyAccess.Allowed, warnings),
       timestamping: timestamps(values, warnings),
       chatRetention: values.has("chatRetention") ? retention(values.get("chatRetention"), warnings) : undefined,
       contentLogging: access(values, "contentLogging", PolicyAccess.Allowed, warnings),

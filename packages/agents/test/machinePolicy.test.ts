@@ -36,12 +36,22 @@ function standalone(policy: MachinePolicy, baseUrl = "http://localhost:11434/v1"
 }
 
 describe("reading", () => {
+  it("trusting a server certificate in a connection step is allowed unless the policy forbids it", () => {
+    expect(MachinePolicy.fromJson("{}").acceptCertificates).toBe(PolicyAccess.Allowed);
+    expect(MachinePolicy.fromJson('{"server":"https://ai.example.test"}').acceptCertificates).toBe(PolicyAccess.Allowed);
+    expect(MachinePolicy.fromJson('{"acceptCertificates":"forbidden"}').acceptCertificates).toBe(PolicyAccess.Forbidden);
+    const odd = MachinePolicy.fromJson('{"acceptCertificates":"sometimes"}');
+    expect(odd.acceptCertificates).toBe(PolicyAccess.Forbidden);
+    expect(odd.warnings).toHaveLength(1);
+  });
+
   it("each key is read and locked", () => {
     const policy = MachinePolicy.fromJson(`
       {"server":"https://ai.example.test","standalone":"allowed","endpoints":["http://localhost:11434","https://llm.example.test/v1"],
        "plainHttp":"forbidden","mcp":["notes-db"],"skills":"allowed","webSearch":"forbidden","timestamping":"off",
-       "chatRetention":{"autoDelete":false,"maxAgeDays":30,"maxSessions":100},"contentLogging":"forbidden","auditRetentionDays":90,"supportEmail":"it-help@corp.example","builtinSkills":"forbidden"}`);
+       "chatRetention":{"autoDelete":false,"maxAgeDays":30,"maxSessions":100},"contentLogging":"forbidden","auditRetentionDays":90,"supportEmail":"it-help@corp.example","builtinSkills":"forbidden","acceptCertificates":"forbidden"}`);
     expect(policy.supportEmail).toBe("it-help@corp.example");
+    expect(policy.acceptCertificates).toBe(PolicyAccess.Forbidden);
 
     expect(policy.contentLogging).toBe(PolicyAccess.Forbidden);
     expect(policy.server?.href).toBe("https://ai.example.test/");
@@ -214,7 +224,7 @@ describe("reading", () => {
     expect(policy.server).toBeUndefined();
     expect([...policy.locked].sort()).toEqual(MachinePolicy.keys.filter((k) => k !== "server").sort());
     expect(policy.warnings).toEqual([
-      "The machine policy could not be read: standalone, local MCP, local skills, built-in skills, web search and plain http are forbidden; time-stamps are off.",
+      "The machine policy could not be read: standalone, local MCP, local skills, built-in skills, web search, plain http and trusting a server certificate in the wizard are forbidden; time-stamps are off.",
     ]);
     expect(Object.isFrozen(policy)).toBe(true);
   });
