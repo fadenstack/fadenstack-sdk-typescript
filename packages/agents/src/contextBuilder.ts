@@ -218,7 +218,7 @@ function turnStatuses(entries: readonly TranscriptEntry[]): (turnId: string) => 
 
 /**
  * The turns that ended early, with the note the model gets on each one's message: a cancelled turn (an older one without an end counts
- * as cancelled) and a failed one. A host command's turn is not among them. .NET: `ContextBuilder.StoppedTurns`.
+ * as cancelled) and a failed one. A host command's turn is not among them. .NET: `ContextBuilder.Stopped`, `StoppedNote`, `FailedNote`.
  */
 export function stoppedTurns(entries: readonly TranscriptEntry[]): Map<string, string> {
   const commands = new Set(entries.filter((e) => e.type === EntryTypes.userCommand && e.turnId).map((e) => e.turnId));
@@ -236,6 +236,7 @@ export function stoppedTurns(entries: readonly TranscriptEntry[]): Map<string, s
 /**
  * The refusals the gateway gave in each turn (its `governance.notice` entries): `prompt_blocked` wins over `response_blocked`. A turn
  * that was stopped or failed after a refusal is judged as the refusal says, so a refused text never reaches the model.
+ * .NET: `ContextBuilder.BlockedTurns`.
  */
 function refusalsByTurn(entries: readonly TranscriptEntry[]): Map<string, "prompt_blocked" | "response_blocked"> {
   const out = new Map<string, "prompt_blocked" | "response_blocked">();
