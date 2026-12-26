@@ -220,7 +220,7 @@ export async function readPicture(picture: Blob, options: { maxSide?: number; qu
 export const COPIED_MS = 1500;
 
 /**
- * @deprecated Since 0.3.4 the SDK's panels keep a refusal or a note until the person closes it or acts again (WCAG 2.2.1), so they no
+ * @deprecated Since 0.3.5 the SDK's panels keep a refusal or a note until the person closes it or acts again (WCAG 2.2.1), so they no
  * longer use this time. Kept for apps that import it.
  */
 export const UNMARKED_NOTE_MS = 12_000;
