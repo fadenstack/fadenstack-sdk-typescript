@@ -789,4 +789,14 @@ describe("a stopped or failed turn in the history", () => {
     expect(texts(messages)[0]).toBe("user:Working.");
     expect(messages[1]!.role === "assistant" && messages[1]!.tool_calls?.length).toBe(1);
   });
+
+  it("keeps only the question of a stopped turn whose answer was refused, and nothing of one whose prompt was refused", () => {
+    const notice = (turn: string, outcome: string): TranscriptEntry => entry(EntryTypes.governanceNotice, turn, { outcome, message: "Refused." });
+    const answerRefused = builder.build([...stoppedAt(entry(EntryTypes.assistantMessage, "s1", { text: "Refused text", tool_calls: [], origin: "model" }),
+      notice("s1", "response_blocked")), ...next()]);
+    expect(texts(answerRefused)).toEqual([`user:${stoppedNote}\n\nAre you there?`]);
+    const promptRefused = builder.build([entry(EntryTypes.userMessage, "p1", { text: "Refused prompt." }), notice("p1", "prompt_blocked"),
+      entry(EntryTypes.turnEnd, "p1", {}, TurnStatus.error), ...next()]);
+    expect(texts(promptRefused)).toEqual(["user:Are you there?"]);
+  });
 });

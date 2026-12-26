@@ -234,15 +234,31 @@ export function stoppedTurns(entries: readonly TranscriptEntry[]): Map<string, s
 }
 
 /**
+ * The refusals the gateway gave in each turn (its `governance.notice` entries): `prompt_blocked` wins over `response_blocked`. A turn
+ * that was stopped or failed after a refusal is judged as the refusal says, so a refused text never reaches the model.
+ */
+function refusalsByTurn(entries: readonly TranscriptEntry[]): Map<string, "prompt_blocked" | "response_blocked"> {
+  const out = new Map<string, "prompt_blocked" | "response_blocked">();
+  for (const e of entries) {
+    if (e.type !== EntryTypes.governanceNotice || !e.turnId) continue;
+    const outcome = e.data["outcome"];
+    if (outcome === "prompt_blocked") out.set(e.turnId, "prompt_blocked");
+    else if (outcome === "response_blocked" && out.get(e.turnId) !== "prompt_blocked") out.set(e.turnId, "response_blocked");
+  }
+  return out;
+}
+
+/**
  * The session rule as a test of one entry: what of the transcript may reach the model at all. A host command's turn is left out whole,
  * as is a refused prompt; of a refused answer only the question stays; of a failed or cancelled turn and an older turn without an end
  * the question and the assistant entries stay (the history drops those entries' tool calls, see `stoppedTurns`), and every tool result
- * goes, so no call goes without its result. The history and `read_result` both follow it, so a read-back never reaches what the history
+ * goes, so no call goes without its result; a refusal notice in such a turn holds as in a refused one (`refusalsByTurn`). The history and `read_result` both follow it, so a read-back never reaches what the history
  * never carried. .NET: `ContextBuilder.Inclusion`.
  */
 export function inclusion(entries: readonly TranscriptEntry[]): (entry: TranscriptEntry) => boolean {
   const commands = new Set(entries.filter((e) => e.type === EntryTypes.userCommand && e.turnId).map((e) => e.turnId));
   const statusOf = turnStatuses(entries);
+  const refusals = refusalsByTurn(entries);
   return (entry) => {
     // UI commands are local tool activity, not model turns. Replaying their results
     // would disclose content without a prompt and create orphan tool messages.
@@ -251,7 +267,10 @@ export function inclusion(entries: readonly TranscriptEntry[]): (entry: Transcri
     const turnStatus = statusOf(entry.turnId);
     if (turnStatus === TurnStatus.promptBlocked) return false;
     if (turnStatus === TurnStatus.error || turnStatus === TurnStatus.cancelled) {
-      return entry.type === EntryTypes.userMessage || entry.type === EntryTypes.assistantMessage;
+      // A refusal the gateway gave before the stop holds: a refused prompt goes whole, of a refused answer only the question stays.
+      const refusal = refusals.get(entry.turnId);
+      if (refusal === "prompt_blocked") return false;
+      return entry.type === EntryTypes.userMessage || (entry.type === EntryTypes.assistantMessage && refusal === undefined);
     }
     return turnStatus !== TurnStatus.responseBlocked || entry.type === EntryTypes.userMessage;
   };
