@@ -26,7 +26,7 @@ const quoted = (text: string): string => text.replace(/\r\n?/g, "\n").split("\n"
 /**
  * A chat as one Markdown document: the title, the date, then each turn in order -- the person's message under their label,
  * the titles (never the content) of the skills and attachments that went with it, and the agent's answer under its name,
- * with one line for every tool call. Reasoning and approval cards are left out.
+ * with one line for every tool call, and one italic line under a turn that was stopped or failed. Reasoning and approval cards are left out.
  */
 export function chatToMarkdown(input: ChatExportInput): string {
   const { strings: s, turns } = input;
@@ -44,6 +44,11 @@ export function chatToMarkdown(input: ChatExportInput): string {
       } else if (part instanceof ToolCallPart) {
         body.push(`- ${oneLine(part.title)}`);
       }
+    }
+    // A stopped or failed turn says so after what it did answer (or alone): the turn's own status line, in the texts' language.
+    if (turn.state === "stopped" || turn.state === "failed") {
+      const status = oneLine(turn.statusText);
+      if (status) body.push(`_${status}_`);
     }
     if (body.length > 0) lines.push(`## ${oneLine(input.agent) || s.exportChatTitle}`, "", ...joinBlocks(body), "");
   }

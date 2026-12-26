@@ -96,6 +96,32 @@ describe("exporting a chat as Markdown", () => {
     expect(md).not.toContain("## You");
   });
 
+  it("says so under a turn that was stopped: after the text said so far", async () => {
+    const { chat: vm } = await chat(() => ({ text: "a slow answer, word by word", delayMs: 15 }));
+    const sending = vm.send("Go");
+    await new Promise((r) => setTimeout(r, 40));
+    vm.stop();
+    await sending;
+    expect(vm.turns[0]!.state).toBe("stopped");
+    const md = vm.exportMarkdown();
+    expect(md).toContain("> Go\n\n## Page assistant\n\n");
+    expect(md.trimEnd().endsWith("\n\n_Stopped_")).toBe(true);
+    expect(md.indexOf("a slow")).toBeLessThan(md.indexOf("_Stopped_"));
+  });
+
+  it("says so alone under a turn that failed without an answer", async () => {
+    const { chat: vm } = await chat(() => { throw new Error("model exploded"); });
+    await vm.send("Go");
+    expect(vm.turns[0]!.state).toBe("failed");
+    expect(vm.exportMarkdown()).toContain("## Page assistant\n\n_Something went wrong_\n");
+  });
+
+  it("adds no status line under a finished turn", async () => {
+    const { chat: vm } = await chat(() => ({ text: "Done." }));
+    await vm.send("Go");
+    expect(vm.exportMarkdown()).not.toMatch(/_Stopped_|_Something went wrong_/);
+  });
+
   it("saves through saveFile as text/markdown with a file name made from the title", async () => {
     const { chat: vm, saved } = await chat(() => ({ text: "Hi" }));
     await vm.send("Was ist das Wetter? Über 20°C!");
