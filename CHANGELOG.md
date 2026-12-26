@@ -4,13 +4,29 @@ All notable changes to the Fadenstack TypeScript SDK (every `@fadenstack/*` pack
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the packages follow [Semantic Versioning](https://semver.org/):
 before 1.0, a minor version may break the API, and this file says where it does.
 
-## [Unreleased]
+## [0.3.5] - 2026-12-26
 
-### Added
+### New
 
 - **Machine policy `acceptCertificates`.** The SDK reads the key, so one policy file serves every app. Default
   `allowed`, but `forbidden` where the policy names a `server`. An unknown value or an unreadable policy means
   `forbidden`.
+- A rate limit's notice (429) now has the server's or the endpoint's own `code` and an `outcome`, in `NoticePart` and
+  in the AG-UI notice.
+- The composer's tool-mode and thinking buttons carry `data-mode` and `data-level` (React and Vue), so an app can
+  style icon-only pickers.
+
+### Fixed
+
+- After Stop, the next request keeps the question and the text so far. The stopped turn's tool calls and results stay
+  out. The chat export marks the answer "Stopped".
+- Low, Medium and High thinking on vLLM, SGLang and llama.cpp now also send `reasoning_effort`, for models that read it,
+  such as gpt-oss.
+- The connection check and the chat panel now say when a 404 may mean a retired model.
+- Stop everything now also ends an open Bypass question. Before, the question stayed open, but Bypass still needed the
+  person's own Allow click.
+- A refused copy or download, and the note after a copy without the AI mark, now stay until the person closes them
+  or acts again.
 
 ## [0.3.4] - 2026-12-24
 
