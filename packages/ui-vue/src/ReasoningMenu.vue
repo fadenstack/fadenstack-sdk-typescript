@@ -46,6 +46,7 @@ function pick(level: Parameters<AgentChatViewModel["selectReasoning"]>[0]): void
       class="fdn-mode-button fdn-reasoning-button"
       aria-haspopup="menu"
       :aria-expanded="chat.isReasoningMenuOpen"
+      :data-level="chat.selectedReasoning?.level"
       :aria-label="chat.reasoningAutomationName"
       :title="chat.reasoningToolTip"
       :disabled="!chat.isReady"

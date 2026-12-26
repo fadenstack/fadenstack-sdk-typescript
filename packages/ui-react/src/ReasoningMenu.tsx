@@ -33,7 +33,7 @@ export function ReasoningMenu({ chat }: { chat: AgentChatViewModel }): ReactElem
   return (
     <div className="fdn-menu-anchor" ref={anchor}>
       <button ref={pill} type="button" className="fdn-mode-button fdn-reasoning-button" aria-haspopup="menu" aria-expanded={open}
-        aria-label={chat.reasoningAutomationName} title={chat.reasoningToolTip} disabled={!chat.isReady}
+        data-level={chat.selectedReasoning?.level} aria-label={chat.reasoningAutomationName} title={chat.reasoningToolTip} disabled={!chat.isReady}
         onClick={() => chat.setReasoningMenuOpen(!open)}>
         <Icon name="brain" size={14} />
         <span>{chat.reasoningPillText}</span>

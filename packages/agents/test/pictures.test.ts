@@ -77,7 +77,7 @@ describe("pictures in the history", () => {
     });
   });
 
-  it("are left out with a turn the app closed on (no end), unless it is the one running", () => {
+  it("go with a turn the app closed on (no end) as with any other message; its call stays out, the turn running keeps it", () => {
     const cut = [
       entry(EntryTypes.userMessage, "t1", { text: "compare", attachments: [{ title: "P", content: picture(1), media_type: "image/png" }] }),
       entry(EntryTypes.assistantMessage, "t1", { text: "", tool_calls: [{ id: "c1", name: "read_context", arguments: "{}" }], origin: "model" }),
@@ -85,15 +85,23 @@ describe("pictures in the history", () => {
     const running = new ContextBuilder().build(cut);
     expect(running.map((m) => m.role)).toEqual(["user", "assistant"]);
     const later = new ContextBuilder().build([...cut, entry(EntryTypes.userMessage, "t2", { text: "again" })]);
-    expect(later).toEqual([{ role: "user", content: "again" }]);
+    expect(later.map((m) => m.role)).toEqual(["user"]);
+    const parts = later[0]!.content as { type: string; text?: string }[];
+    expect(parts.some((p) => p.type === "image_url")).toBe(true);
+    expect(parts.map((p) => p.text ?? "").join("")).toContain("compare");
+    expect(parts.map((p) => p.text ?? "").join("")).toContain("again");
   });
 
-  it("are left out of a message whose turn failed, with the rest of it", () => {
+  it("are named, not sent, in a stopped turn's message once newer pictures have taken their place", () => {
     const entries = [
       entry(EntryTypes.userMessage, "t1", { text: "broken", attachments: [{ title: "P", content: picture(1), media_type: "image/png" }] }),
-      entry(EntryTypes.turnEnd, "t1", {}, TurnStatus.error),
-      ...turn("t2", "next"),
+      entry(EntryTypes.assistantMessage, "t1", { text: "Looking.", tool_calls: [], origin: "model" }),
+      entry(EntryTypes.turnEnd, "t1", {}, TurnStatus.cancelled),
+      ...turn("t2", "next", Array.from({ length: MAX_HISTORY_PICTURES }, (_, i) => i + 2)),
     ];
-    expect(new ContextBuilder().build(entries).every((m) => typeof m.content === "string")).toBe(true);
+    const [broken] = new ContextBuilder().build(entries);
+    expect(typeof broken!.content).toBe("string");
+    expect(broken!.content).toContain("it is not sent again");
+    expect(broken!.content).toContain("broken");
   });
 });

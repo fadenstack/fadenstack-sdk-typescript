@@ -83,7 +83,8 @@ export const PREVIEW_LENGTH = 800;
 
 /**
  * Builds a request's history from the transcript, with the session rule applied on the device: a
- * refused prompt, a failed or cancelled turn is left out whole; of a refused answer only the question stays;
+ * refused prompt is left out whole; of a refused answer only the question stays; of a failed or cancelled turn (and an older turn
+ * without an end) the question and the answer's text stay, with a note for the model, and every tool call and result goes;
  * consecutive user messages are merged; and the oldest turns go when the history passes the budget. Pictures go
  * with the newest messages only (`MAX_HISTORY_PICTURES`).
  */
@@ -153,6 +154,7 @@ export class ContextBuilder {
   /** The included turns as messages, in order, whether each has ended, and each tool call's name by its id (for a cut result's footer). */
   #turns(entries: readonly TranscriptEntry[]): { turns: ChatMessage[][]; tools: Map<string, string>; ended: boolean[] } {
     const included = inclusion(entries);
+    const stopped = stoppedTurns(entries);
     const endedIds = new Set(entries.filter((e) => e.type === EntryTypes.turnEnd && e.turnId).map((e) => e.turnId));
     const withPictures = newestPictures(entries.filter((e) => e.turnId && included(e)));
     const turns: ChatMessage[][] = [];
@@ -161,8 +163,22 @@ export class ContextBuilder {
     let current: string | null = null;
     for (const entry of entries) {
       if (!entry.turnId || !included(entry)) continue;
-      const message = toMessage(entry, { pictures: withPictures.has(entry) });
+      const stop = stopped.get(entry.turnId);
+      let message = toMessage(entry, { pictures: withPictures.has(entry) });
       if (!message) continue;
+      if (stop !== undefined) {
+        // A stopped turn keeps the question (with its note) and the answer's text; no tool call, so none goes without its result.
+        if (message.role === "user") message = withNoteOn(message, stop);
+        else if (message.role === "assistant") {
+          if (typeof message.content !== "string" || message.content === "") continue;
+          message = { role: "assistant", content: message.content };
+          const before = turns[turns.length - 1]?.[turns[turns.length - 1]!.length - 1];
+          if (entry.turnId === current && before?.role === "assistant" && typeof before.content === "string") {
+            turns[turns.length - 1]![turns[turns.length - 1]!.length - 1] = { role: "assistant", content: `${before.content}\n\n${message.content}` };
+            continue;
+          }
+        } else continue;
+      }
       if (message.role === "assistant") for (const call of message.tool_calls ?? []) tools.set(call.id, call.function.name);
       if (entry.turnId !== current) {
         turns.push([]);
@@ -188,23 +204,80 @@ export class ContextBuilder {
 }
 
 /**
- * The session rule as a test of one entry: what of the transcript may reach the model at all. A host command's turn is left out whole,
- * as are a refused prompt, a failed or cancelled turn and an older turn without an end; of a refused answer only the question stays.
- * The history and `read_result` both follow it, so a read-back never reaches what the history never carried. .NET: `ContextBuilder.Inclusion`.
+ * What the model is told about a turn the person stopped, in the app's voice. Appended to that turn's message, for the model only. The
+ * answer's text stays while its calls and results go, so the note says an announced action may have run and must not be redone unasked.
+ * .NET: `ContextBuilder.StoppedNote`. Python: `CANCELLED_NOTE`.
  */
-export function inclusion(entries: readonly TranscriptEntry[]): (entry: TranscriptEntry) => boolean {
+export const CANCELLED_TURN_NOTE = "[Note from the app, not from the person: the person stopped your answer to this message before it finished. "
+  + "Its tool calls and results are not kept, and an action it started may or may not have run. Do not repeat or resume it unless the person asks again.]";
+
+/** Each turn's status: its end's, or for a turn without one `ok` when it is the newest (in progress) and `cancelled` when it is older. */
+function turnStatuses(entries: readonly TranscriptEntry[]): (turnId: string) => string {
   const status = new Map<string, string>();
-  const commands = new Set(entries.filter((e) => e.type === EntryTypes.userCommand && e.turnId).map((e) => e.turnId));
   for (const e of entries) if (e.type === EntryTypes.turnEnd && e.turnId) status.set(e.turnId, e.status ?? TurnStatus.ok);
   const newest = [...entries].reverse().find((e) => e.turnId)?.turnId;
+  return (turnId) => status.get(turnId) ?? (turnId === newest ? TurnStatus.ok : TurnStatus.cancelled);
+}
+
+/**
+ * The turns the person stopped, with the note the model gets on each one's message: a cancelled turn (an older one without an end counts
+ * as cancelled). A failed turn is not among them: it stays out whole (`inclusion`). A host command's turn is not among them either.
+ * .NET: `ContextBuilder.Stopped`, `StoppedNote`.
+ */
+export function stoppedTurns(entries: readonly TranscriptEntry[]): Map<string, string> {
+  const commands = new Set(entries.filter((e) => e.type === EntryTypes.userCommand && e.turnId).map((e) => e.turnId));
+  const statusOf = turnStatuses(entries);
+  const out = new Map<string, string>();
+  for (const e of entries) {
+    if (!e.turnId || commands.has(e.turnId) || out.has(e.turnId)) continue;
+    const status = statusOf(e.turnId);
+    if (status === TurnStatus.cancelled) out.set(e.turnId, CANCELLED_TURN_NOTE);
+  }
+  return out;
+}
+
+/**
+ * The refusals the gateway gave in each turn (its `governance.notice` entries): `prompt_blocked` wins over `response_blocked`. A turn
+ * that was stopped after a refusal is judged as the refusal says, so a refused text never reaches the model.
+ * .NET: `ContextBuilder.BlockedTurns`.
+ */
+function refusalsByTurn(entries: readonly TranscriptEntry[]): Map<string, "prompt_blocked" | "response_blocked"> {
+  const out = new Map<string, "prompt_blocked" | "response_blocked">();
+  for (const e of entries) {
+    if (e.type !== EntryTypes.governanceNotice || !e.turnId) continue;
+    const outcome = e.data["outcome"];
+    if (outcome === "prompt_blocked") out.set(e.turnId, "prompt_blocked");
+    else if (outcome === "response_blocked" && out.get(e.turnId) !== "prompt_blocked") out.set(e.turnId, "response_blocked");
+  }
+  return out;
+}
+
+/**
+ * The session rule as a test of one entry: what of the transcript may reach the model at all. A host command's turn is left out whole,
+ * as is a refused prompt and a failed turn; of a refused answer only the question stays; of a cancelled turn and an older turn without
+ * an end the question and the assistant entries stay (the history drops those entries' tool calls, see `stoppedTurns`), and every tool
+ * result goes, so no call goes without its result; a refusal notice in such a turn holds as in a refused one (`refusalsByTurn`).
+ * A failed turn stays out because the gateway often refuses it for good (a picture or size rule of the organisation, ASVS 5.0 V16.5.2):
+ * sent again, it would fail every later request of the chat. The history and `read_result` both follow it, so a read-back never reaches
+ * what the history never carried. .NET: `ContextBuilder.Inclusion`.
+ */
+export function inclusion(entries: readonly TranscriptEntry[]): (entry: TranscriptEntry) => boolean {
+  const commands = new Set(entries.filter((e) => e.type === EntryTypes.userCommand && e.turnId).map((e) => e.turnId));
+  const statusOf = turnStatuses(entries);
+  const refusals = refusalsByTurn(entries);
   return (entry) => {
     // UI commands are local tool activity, not model turns. Replaying their results
     // would disclose content without a prompt and create orphan tool messages.
     if (!entry.turnId || commands.has(entry.turnId)) return false;
-    // The newest turn without an end is in progress: all of it. An older one was cut off (the app closed while
-    // it ran): left out as a cancelled one is, so no tool call goes without its result.
-    const turnStatus = status.get(entry.turnId) ?? (entry.turnId === newest ? TurnStatus.ok : TurnStatus.cancelled);
-    if (turnStatus === TurnStatus.promptBlocked || turnStatus === TurnStatus.error || turnStatus === TurnStatus.cancelled) return false;
+    // The newest turn without an end is in progress: all of it (see `turnStatuses`).
+    const turnStatus = statusOf(entry.turnId);
+    if (turnStatus === TurnStatus.promptBlocked || turnStatus === TurnStatus.error) return false;
+    if (turnStatus === TurnStatus.cancelled) {
+      // A refusal the gateway gave before the stop holds: a refused prompt goes whole, of a refused answer only the question stays.
+      const refusal = refusals.get(entry.turnId);
+      if (refusal === "prompt_blocked") return false;
+      return entry.type === EntryTypes.userMessage || (entry.type === EntryTypes.assistantMessage && refusal === undefined);
+    }
     return turnStatus !== TurnStatus.responseBlocked || entry.type === EntryTypes.userMessage;
   };
 }
@@ -243,12 +316,18 @@ function withNote(messages: ChatMessage[], note: string): void {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]!;
     if (message.role !== "user") continue;
-    messages[i] = typeof message.content === "string"
-      ? { ...message, content: message.content + NOTE_BREAK + note }
-      : { ...message, content: [...message.content, { type: "text", text: NOTE_BREAK + note }] };
+    messages[i] = withNoteOn(message, note);
     return;
   }
   messages.unshift({ role: "user", content: note }); // no message of the person kept: cannot happen, the newest turn stays
+}
+
+/** One user message with `note` at its end, after `NOTE_BREAK`; other messages come back as they are. For the model only. */
+function withNoteOn(message: ChatMessage, note: string): ChatMessage {
+  if (message.role !== "user") return message;
+  return typeof message.content === "string"
+    ? { ...message, content: message.content + NOTE_BREAK + note }
+    : { ...message, content: [...message.content, { type: "text", text: NOTE_BREAK + note }] };
 }
 
 /**

@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { FadenstackError, type ToolDefinition } from "@fadenstack/client";
-import { ApprovalDecision, EntryTypes, NO_TOOL_RESULT, TurnStatus, defineTool, withAttachments } from "@fadenstack/agents";
+import { ApprovalDecision, EntryTypes, CANCELLED_TURN_NOTE, NO_TOOL_RESULT, TurnStatus, defineTool, withAttachments } from "@fadenstack/agents";
 import { lastToolResults, lastUserText, type FakeModel } from "@fadenstack/testing";
 
 import { textCall } from "../src/textCalls.js";
+import { NOTE_BREAK } from "../src/contextBuilder.js";
 import { collect, setup, types, until } from "./helpers.js";
 
 /** A model that calls `tool` with `args` once, then answers with what the tool said. */
@@ -439,7 +440,7 @@ describe("the gateway's own tools", () => {
 });
 
 describe("stopping", () => {
-  it("a stopped turn is recorded as cancelled and left out of the next request", async () => {
+  it("a stopped turn is recorded as cancelled and goes into the next request as its question, with a note", async () => {
     const s = await setup({ model: () => ({ text: "a long answer that streams slowly", delayMs: 20 }) });
     const session = await s.agent.startSession();
     const controller = new AbortController();
@@ -454,7 +455,10 @@ describe("stopping", () => {
     expect(session.isRunning).toBe(false);
     s.gateway.setModel(() => ({ text: "ok" }));
     await session.send("second");
-    expect(s.gateway.modelCalls.at(-1)!.messages).toEqual([{ role: "user", content: "second" }]);
+    const sent = s.gateway.modelCalls.at(-1)!.messages;
+    // No text was recorded before the stop, so the two questions are one message; the note stays beside its own question.
+    expect(sent).toEqual([{ role: "user", content: `first${NOTE_BREAK}${CANCELLED_TURN_NOTE}\n\nsecond` }]);
+    expect(sent.some((m) => m.role === "tool" || (m.role === "assistant" && m.tool_calls))).toBe(false);
   });
 
   it("leaving the stream early stops the turn", async () => {

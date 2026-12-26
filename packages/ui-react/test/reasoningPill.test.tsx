@@ -45,6 +45,9 @@ describe("the thinking pill (React)", () => {
     const mode = button.closest(".fdn-composer-bar")!.querySelector(".fdn-mode-button")!;
     expect(mode.getAttribute("aria-label")).toMatch(/^Tool mode: /);
     expect(mode.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The state as data, for a skin that shows the buttons as icons only.
+    expect(button.getAttribute("data-level")).toBe("auto");
+    expect(mode.getAttribute("data-mode")).toMatch(/^(off|read_only|ask|auto|bypass)$/);
     expect(button.closest(".fdn-header")).toBeNull();
     expect(screen.queryByRole("menu", { name: "How long it thinks" })).toBeNull();
   });

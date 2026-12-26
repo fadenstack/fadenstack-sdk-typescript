@@ -49,7 +49,7 @@ export function ModeMenu({ chat }: { chat: AgentChatViewModel }): ReactElement {
   const current = chat.toolModes.find((o) => o.mode === chat.toolMode);
   return (
     <div className="fdn-menu-anchor" ref={ref}>
-      <button type="button" className="fdn-mode-button" aria-haspopup="menu" aria-expanded={chat.isModeMenuOpen}
+      <button type="button" className="fdn-mode-button" aria-haspopup="menu" aria-expanded={chat.isModeMenuOpen} data-mode={chat.toolMode}
         aria-label={`${chat.strings.toolMode}: ${current?.label ?? ""}`}
         title={`${chat.strings.toolMode}: ${chat.toolModeHint}`} disabled={!chat.isReady}
         onClick={() => chat.setModeMenuOpen(!chat.isModeMenuOpen)}>

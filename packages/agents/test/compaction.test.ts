@@ -4,7 +4,7 @@ import { FadenstackApiError, type ChatMessage } from "@fadenstack/client";
 import { EntryTypes, StageOrder, TurnStatus, defineTool, type AgentBuilder, type AgentEvent, type TranscriptEntry } from "@fadenstack/agents";
 import { lastToolResults, type FakeModel } from "@fadenstack/testing";
 
-import { ContextBuilder, NOTE_BREAK, cutResult, cutResultReadBack, droppedMarker, droppedMarkerReadBack, droppedTurns, fencedSlice, keptForCut, marksSentence, preview, PREVIEW_END, previewTail, tokens, withoutReadBack, type ContextBudget } from "../src/contextBuilder.js";
+import { CANCELLED_TURN_NOTE, ContextBuilder, NOTE_BREAK, cutResult, cutResultReadBack, droppedMarker, droppedMarkerReadBack, droppedTurns, fencedSlice, keptForCut, marksSentence, preview, PREVIEW_END, previewTail, tokens, withoutReadBack, type ContextBudget } from "../src/contextBuilder.js";
 import { fenceText } from "../src/untrustedContent.js";
 import { READ_RESULT_MAX_LENGTH, readFromTranscript } from "../src/readResult.js";
 import { collect, setup } from "./helpers.js";
@@ -722,5 +722,88 @@ describe("read_result gives a fenced result's parts back inside their fence", ()
     expect(page).toContain(`]\n${OPEN}[Page 3] `);
     expect(page).toContain(`\n${CLOSE}`);
     expect(page).not.toContain("[Page 4]");
+  });
+});
+
+describe("a stopped or failed turn in the history", () => {
+  const builder = new ContextBuilder();
+  const call = (id: string): TranscriptEntry => entry(EntryTypes.assistantMessage, "s1", { text: "", tool_calls: [{ id, name: "nc_read_file", arguments: "{}" }], origin: "model" });
+  const stoppedAt = (...body: TranscriptEntry[]): TranscriptEntry[] => [
+    entry(EntryTypes.userMessage, "s1", { text: "Read the plan." }), ...body, entry(EntryTypes.turnEnd, "s1", {}, TurnStatus.cancelled),
+  ];
+  const next = (): TranscriptEntry[] => [entry(EntryTypes.userMessage, "s2", { text: "Are you there?" })];
+  const stoppedNote = `Read the plan.${NOTE_BREAK}${CANCELLED_TURN_NOTE}`;
+
+  it("keeps the question with a note and the text said so far, when stopped mid-text", () => {
+    const messages = builder.build([...stoppedAt(entry(EntryTypes.assistantMessage, "s1", { text: "The plan says", tool_calls: [], origin: "model" })), ...next()]);
+    expect(texts(messages)).toEqual([`user:${stoppedNote}`, "assistant:The plan says", "user:Are you there?"]);
+  });
+
+  it("drops a call that has no result", () => {
+    const messages = builder.build([...stoppedAt(entry(EntryTypes.assistantMessage, "s1", { text: "Let me look.", tool_calls: [{ id: "c1", name: "nc_read_file", arguments: "{}" }], origin: "model" })), ...next()]);
+    expect(texts(messages)).toEqual([`user:${stoppedNote}`, "assistant:Let me look.", "user:Are you there?"]);
+    expect(messages.some((m) => m.role === "assistant" && m.tool_calls)).toBe(false);
+  });
+
+  it("drops a call and its result, and read_result cannot reach the result", () => {
+    const entries = [...stoppedAt(call("c1"), entry(EntryTypes.toolComplete, "s1", { call_id: "c1", result: "the file text" }),
+      entry(EntryTypes.assistantMessage, "s1", { text: "Partly read.", tool_calls: [], origin: "model" })), ...next()];
+    const messages = builder.build(entries);
+    expect(texts(messages)).toEqual([`user:${stoppedNote}`, "assistant:Partly read.", "user:Are you there?"]);
+    expect(readFromTranscript(entries, { id: "c1" })).toMatch(/^No earlier result/);
+    expect(readFromTranscript(entries, { find: "the file text" })).toContain("is nowhere in this conversation");
+  });
+
+  it("merges a stopped turn without an answer into the next question, the note beside its own message", () => {
+    const messages = builder.build([...stoppedAt(), ...next()]);
+    expect(texts(messages)).toEqual([`user:${stoppedNote}\n\nAre you there?`]);
+  });
+
+  it("treats an older turn without an end as stopped", () => {
+    const messages = builder.build([entry(EntryTypes.userMessage, "s1", { text: "Read the plan." }), call("c1"), ...next()]);
+    expect(texts(messages)).toEqual([`user:${stoppedNote}\n\nAre you there?`]);
+  });
+
+  it("leaves a failed turn out whole, so a picture the organisation refused is not sent again with the next message", () => {
+    const user = entry(EntryTypes.userMessage, "s1", { text: "Look.", attachments: [{ title: "p.png", media_type: "image/png", content: "data:image/png;base64,AAAA" }] });
+    const entries = [user, entry(EntryTypes.assistantMessage, "s1", { text: "Looking", tool_calls: [], origin: "model" }),
+      entry(EntryTypes.turnEnd, "s1", {}, TurnStatus.error), ...next()];
+    const messages = builder.build(entries);
+    expect(messages).toEqual([{ role: "user", content: "Are you there?" }]);
+  });
+
+  it("tells the model in the app's voice not to redo an action of the stopped answer", () => {
+    expect(CANCELLED_TURN_NOTE).toMatch(/^\[Note from the app, not from the person: .*Do not repeat or resume it unless the person asks again\.\]$/);
+  });
+
+  it("puts the note after the parts of a message with a picture", () => {
+    const user = entry(EntryTypes.userMessage, "s1", { text: "Look.", attachments: [{ title: "p.png", media_type: "image/png", content: "data:image/png;base64,AAAA" }] });
+    const messages = builder.build([user, entry(EntryTypes.turnEnd, "s1", {}, TurnStatus.cancelled), ...next()]);
+    const first = messages[0]!;
+    expect(first.role).toBe("user");
+    const parts = (first as { content: { type: string; text?: string }[] }).content;
+    expect(parts[0]!.type).toBe("image_url");
+    expect(parts[parts.length - 1]!.text).toBe(`${NOTE_BREAK}${CANCELLED_TURN_NOTE}\n\nAre you there?`);
+    expect(parts[parts.length - 2]!.text).toBe("Look.");
+  });
+
+  it("keeps the newest turn without an end whole, and leaves a refused prompt out", () => {
+    const messages = builder.build([
+      entry(EntryTypes.userMessage, "p1", { text: "Refused." }), entry(EntryTypes.turnEnd, "p1", {}, TurnStatus.promptBlocked),
+      entry(EntryTypes.userMessage, "s1", { text: "Working." }), call("c1"), entry(EntryTypes.toolComplete, "s1", { call_id: "c1", result: "the file text" }),
+    ]);
+    expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "tool"]);
+    expect(texts(messages)[0]).toBe("user:Working.");
+    expect(messages[1]!.role === "assistant" && messages[1]!.tool_calls?.length).toBe(1);
+  });
+
+  it("keeps only the question of a stopped turn whose answer was refused, and nothing of one whose prompt was refused", () => {
+    const notice = (turn: string, outcome: string): TranscriptEntry => entry(EntryTypes.governanceNotice, turn, { outcome, message: "Refused." });
+    const answerRefused = builder.build([...stoppedAt(entry(EntryTypes.assistantMessage, "s1", { text: "Refused text", tool_calls: [], origin: "model" }),
+      notice("s1", "response_blocked")), ...next()]);
+    expect(texts(answerRefused)).toEqual([`user:${stoppedNote}\n\nAre you there?`]);
+    const promptRefused = builder.build([entry(EntryTypes.userMessage, "p1", { text: "Refused prompt." }), notice("p1", "prompt_blocked"),
+      entry(EntryTypes.turnEnd, "p1", {}, TurnStatus.cancelled), ...next()]);
+    expect(texts(promptRefused)).toEqual(["user:Are you there?"]);
   });
 });

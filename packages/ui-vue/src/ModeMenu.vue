@@ -21,6 +21,7 @@ const current = computed(() => chat.value.toolModes.find((o) => o.mode === chat.
       class="fdn-mode-button"
       aria-haspopup="menu"
       :aria-expanded="chat.isModeMenuOpen"
+      :data-mode="chat.toolMode"
       :aria-label="`${chat.strings.toolMode}: ${current?.label ?? ''}`"
       :title="`${chat.strings.toolMode}: ${chat.toolModeHint}`"
       :disabled="!chat.isReady"
