@@ -167,7 +167,7 @@ export class ContextBuilder {
       let message = toMessage(entry, { pictures: withPictures.has(entry) });
       if (!message) continue;
       if (stop !== undefined) {
-        // A stopped or failed turn keeps the question (with its note) and the answer's text; no tool call, so none goes without its result.
+        // A stopped turn keeps the question (with its note) and the answer's text; no tool call, so none goes without its result.
         if (message.role === "user") message = withNoteOn(message, stop);
         else if (message.role === "assistant") {
           if (typeof message.content !== "string" || message.content === "") continue;
@@ -203,10 +203,13 @@ export class ContextBuilder {
   }
 }
 
-/** What the model is told about a turn the person stopped. Appended to that turn's message, for the model only. */
-export const CANCELLED_TURN_NOTE = "The person stopped your answer to this message before it finished; its tool calls and results are not kept.";
-/** What the model is told about a turn that failed. Appended to that turn's message, for the model only. */
-export const FAILED_TURN_NOTE = "Your answer to this message failed before it finished; its tool calls and results are not kept.";
+/**
+ * What the model is told about a turn the person stopped, in the app's voice. Appended to that turn's message, for the model only. The
+ * answer's text stays while its calls and results go, so the note says an announced action may have run and must not be redone unasked.
+ * .NET: `ContextBuilder.StoppedNote`. Python: `CANCELLED_NOTE`.
+ */
+export const CANCELLED_TURN_NOTE = "[Note from the app, not from the person: the person stopped your answer to this message before it finished. "
+  + "Its tool calls and results are not kept, and an action it started may or may not have run. Do not repeat or resume it unless the person asks again.]";
 
 /** Each turn's status: its end's, or for a turn without one `ok` when it is the newest (in progress) and `cancelled` when it is older. */
 function turnStatuses(entries: readonly TranscriptEntry[]): (turnId: string) => string {
@@ -217,8 +220,9 @@ function turnStatuses(entries: readonly TranscriptEntry[]): (turnId: string) => 
 }
 
 /**
- * The turns that ended early, with the note the model gets on each one's message: a cancelled turn (an older one without an end counts
- * as cancelled) and a failed one. A host command's turn is not among them. .NET: `ContextBuilder.Stopped`, `StoppedNote`, `FailedNote`.
+ * The turns the person stopped, with the note the model gets on each one's message: a cancelled turn (an older one without an end counts
+ * as cancelled). A failed turn is not among them: it stays out whole (`inclusion`). A host command's turn is not among them either.
+ * .NET: `ContextBuilder.Stopped`, `StoppedNote`.
  */
 export function stoppedTurns(entries: readonly TranscriptEntry[]): Map<string, string> {
   const commands = new Set(entries.filter((e) => e.type === EntryTypes.userCommand && e.turnId).map((e) => e.turnId));
@@ -228,14 +232,13 @@ export function stoppedTurns(entries: readonly TranscriptEntry[]): Map<string, s
     if (!e.turnId || commands.has(e.turnId) || out.has(e.turnId)) continue;
     const status = statusOf(e.turnId);
     if (status === TurnStatus.cancelled) out.set(e.turnId, CANCELLED_TURN_NOTE);
-    else if (status === TurnStatus.error) out.set(e.turnId, FAILED_TURN_NOTE);
   }
   return out;
 }
 
 /**
  * The refusals the gateway gave in each turn (its `governance.notice` entries): `prompt_blocked` wins over `response_blocked`. A turn
- * that was stopped or failed after a refusal is judged as the refusal says, so a refused text never reaches the model.
+ * that was stopped after a refusal is judged as the refusal says, so a refused text never reaches the model.
  * .NET: `ContextBuilder.BlockedTurns`.
  */
 function refusalsByTurn(entries: readonly TranscriptEntry[]): Map<string, "prompt_blocked" | "response_blocked"> {
@@ -251,10 +254,12 @@ function refusalsByTurn(entries: readonly TranscriptEntry[]): Map<string, "promp
 
 /**
  * The session rule as a test of one entry: what of the transcript may reach the model at all. A host command's turn is left out whole,
- * as is a refused prompt; of a refused answer only the question stays; of a failed or cancelled turn and an older turn without an end
- * the question and the assistant entries stay (the history drops those entries' tool calls, see `stoppedTurns`), and every tool result
- * goes, so no call goes without its result; a refusal notice in such a turn holds as in a refused one (`refusalsByTurn`). The history and `read_result` both follow it, so a read-back never reaches what the history
- * never carried. .NET: `ContextBuilder.Inclusion`.
+ * as is a refused prompt and a failed turn; of a refused answer only the question stays; of a cancelled turn and an older turn without
+ * an end the question and the assistant entries stay (the history drops those entries' tool calls, see `stoppedTurns`), and every tool
+ * result goes, so no call goes without its result; a refusal notice in such a turn holds as in a refused one (`refusalsByTurn`).
+ * A failed turn stays out because the gateway often refuses it for good (a picture or size rule of the organisation, ASVS 5.0 V16.5.2):
+ * sent again, it would fail every later request of the chat. The history and `read_result` both follow it, so a read-back never reaches
+ * what the history never carried. .NET: `ContextBuilder.Inclusion`.
  */
 export function inclusion(entries: readonly TranscriptEntry[]): (entry: TranscriptEntry) => boolean {
   const commands = new Set(entries.filter((e) => e.type === EntryTypes.userCommand && e.turnId).map((e) => e.turnId));
@@ -266,8 +271,8 @@ export function inclusion(entries: readonly TranscriptEntry[]): (entry: Transcri
     if (!entry.turnId || commands.has(entry.turnId)) return false;
     // The newest turn without an end is in progress: all of it (see `turnStatuses`).
     const turnStatus = statusOf(entry.turnId);
-    if (turnStatus === TurnStatus.promptBlocked) return false;
-    if (turnStatus === TurnStatus.error || turnStatus === TurnStatus.cancelled) {
+    if (turnStatus === TurnStatus.promptBlocked || turnStatus === TurnStatus.error) return false;
+    if (turnStatus === TurnStatus.cancelled) {
       // A refusal the gateway gave before the stop holds: a refused prompt goes whole, of a refused answer only the question stays.
       const refusal = refusals.get(entry.turnId);
       if (refusal === "prompt_blocked") return false;

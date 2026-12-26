@@ -139,7 +139,7 @@ export {
 } from "./hooks.js";
 export { attachmentData, checkPicture, isPicture, pictureTypeOf, type CheckedPicture, type MessageAttachment, type PictureType, type RefusedPicture } from "./attachments.js";
 export { READ_RESULT_NAME } from "./readResult.js";
-export { CANCELLED_TURN_NOTE, ContextBuilder, FAILED_TURN_NOTE, MAX_HISTORY_PICTURES, NO_TOOL_RESULT, toMessage, withAttachments } from "./contextBuilder.js";
+export { CANCELLED_TURN_NOTE, ContextBuilder, MAX_HISTORY_PICTURES, NO_TOOL_RESULT, toMessage, withAttachments } from "./contextBuilder.js";
 export {
   EntryTypes,
   TurnStatus,

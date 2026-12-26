@@ -4,7 +4,7 @@ import { FadenstackApiError, type ChatMessage } from "@fadenstack/client";
 import { EntryTypes, StageOrder, TurnStatus, defineTool, type AgentBuilder, type AgentEvent, type TranscriptEntry } from "@fadenstack/agents";
 import { lastToolResults, type FakeModel } from "@fadenstack/testing";
 
-import { CANCELLED_TURN_NOTE, ContextBuilder, FAILED_TURN_NOTE, NOTE_BREAK, cutResult, cutResultReadBack, droppedMarker, droppedMarkerReadBack, droppedTurns, fencedSlice, keptForCut, marksSentence, preview, PREVIEW_END, previewTail, tokens, withoutReadBack, type ContextBudget } from "../src/contextBuilder.js";
+import { CANCELLED_TURN_NOTE, ContextBuilder, NOTE_BREAK, cutResult, cutResultReadBack, droppedMarker, droppedMarkerReadBack, droppedTurns, fencedSlice, keptForCut, marksSentence, preview, PREVIEW_END, previewTail, tokens, withoutReadBack, type ContextBudget } from "../src/contextBuilder.js";
 import { fenceText } from "../src/untrustedContent.js";
 import { READ_RESULT_MAX_LENGTH, readFromTranscript } from "../src/readResult.js";
 import { collect, setup } from "./helpers.js";
@@ -764,9 +764,16 @@ describe("a stopped or failed turn in the history", () => {
     expect(texts(messages)).toEqual([`user:${stoppedNote}\n\nAre you there?`]);
   });
 
-  it("tells the model a failed turn failed", () => {
-    const entries = [entry(EntryTypes.userMessage, "s1", { text: "Read the plan." }), entry(EntryTypes.turnEnd, "s1", {}, TurnStatus.error), ...next()];
-    expect(texts(builder.build(entries))).toEqual([`user:Read the plan.${NOTE_BREAK}${FAILED_TURN_NOTE}\n\nAre you there?`]);
+  it("leaves a failed turn out whole, so a picture the organisation refused is not sent again with the next message", () => {
+    const user = entry(EntryTypes.userMessage, "s1", { text: "Look.", attachments: [{ title: "p.png", media_type: "image/png", content: "data:image/png;base64,AAAA" }] });
+    const entries = [user, entry(EntryTypes.assistantMessage, "s1", { text: "Looking", tool_calls: [], origin: "model" }),
+      entry(EntryTypes.turnEnd, "s1", {}, TurnStatus.error), ...next()];
+    const messages = builder.build(entries);
+    expect(messages).toEqual([{ role: "user", content: "Are you there?" }]);
+  });
+
+  it("tells the model in the app's voice not to redo an action of the stopped answer", () => {
+    expect(CANCELLED_TURN_NOTE).toMatch(/^\[Note from the app, not from the person: .*Do not repeat or resume it unless the person asks again\.\]$/);
   });
 
   it("puts the note after the parts of a message with a picture", () => {
@@ -796,7 +803,7 @@ describe("a stopped or failed turn in the history", () => {
       notice("s1", "response_blocked")), ...next()]);
     expect(texts(answerRefused)).toEqual([`user:${stoppedNote}\n\nAre you there?`]);
     const promptRefused = builder.build([entry(EntryTypes.userMessage, "p1", { text: "Refused prompt." }), notice("p1", "prompt_blocked"),
-      entry(EntryTypes.turnEnd, "p1", {}, TurnStatus.error), ...next()]);
+      entry(EntryTypes.turnEnd, "p1", {}, TurnStatus.cancelled), ...next()]);
     expect(texts(promptRefused)).toEqual(["user:Are you there?"]);
   });
 });

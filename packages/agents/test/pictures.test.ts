@@ -92,11 +92,11 @@ describe("pictures in the history", () => {
     expect(parts.map((p) => p.text ?? "").join("")).toContain("again");
   });
 
-  it("are named, not sent, in a failed turn's message once newer pictures have taken their place", () => {
+  it("are named, not sent, in a stopped turn's message once newer pictures have taken their place", () => {
     const entries = [
       entry(EntryTypes.userMessage, "t1", { text: "broken", attachments: [{ title: "P", content: picture(1), media_type: "image/png" }] }),
       entry(EntryTypes.assistantMessage, "t1", { text: "Looking.", tool_calls: [], origin: "model" }),
-      entry(EntryTypes.turnEnd, "t1", {}, TurnStatus.error),
+      entry(EntryTypes.turnEnd, "t1", {}, TurnStatus.cancelled),
       ...turn("t2", "next", Array.from({ length: MAX_HISTORY_PICTURES }, (_, i) => i + 2)),
     ];
     const [broken] = new ContextBuilder().build(entries);
