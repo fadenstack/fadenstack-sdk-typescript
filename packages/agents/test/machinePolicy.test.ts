@@ -36,9 +36,10 @@ function standalone(policy: MachinePolicy, baseUrl = "http://localhost:11434/v1"
 }
 
 describe("reading", () => {
-  it("trusting a server certificate in a connection step is allowed unless the policy forbids it", () => {
+  it("trusting a server certificate in a connection step is allowed unless the policy forbids it or names a server", () => {
     expect(MachinePolicy.fromJson("{}").acceptCertificates).toBe(PolicyAccess.Allowed);
-    expect(MachinePolicy.fromJson('{"server":"https://ai.example.test"}').acceptCertificates).toBe(PolicyAccess.Allowed);
+    expect(MachinePolicy.fromJson('{"server":"https://ai.example.test"}').acceptCertificates).toBe(PolicyAccess.Forbidden);
+    expect(MachinePolicy.fromJson('{"server":"https://ai.example.test","acceptCertificates":"allowed"}').acceptCertificates).toBe(PolicyAccess.Allowed);
     expect(MachinePolicy.fromJson('{"acceptCertificates":"forbidden"}').acceptCertificates).toBe(PolicyAccess.Forbidden);
     const odd = MachinePolicy.fromJson('{"acceptCertificates":"sometimes"}');
     expect(odd.acceptCertificates).toBe(PolicyAccess.Forbidden);

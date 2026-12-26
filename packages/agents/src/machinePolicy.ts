@@ -130,8 +130,9 @@ export class MachinePolicy {
   readonly builtinSkills: PolicyAccess;
   /**
    * Trusting a server certificate from an unknown authority in an app's connection step (`acceptCertificates`, sdk 0.3.5;
-   * the .NET wizard's "Trust this server"): allowed when the policy does not say; `forbidden` leaves only the CA IT sets up, and
-   * so does a value the SDK does not know. A browser decides TLS itself, so the TypeScript wizard offers no such step; the key
+   * the .NET wizard's "Trust this server"): allowed when the policy does not say, forbidden by default where it names a server
+   * (IT's CA counts there unless IT allows the step); `forbidden` leaves only the CA IT sets up, and so does a value the SDK does
+   * not know. A browser decides TLS itself, so the TypeScript wizard offers no such step; the key
    * is read so one policy file serves every app. .NET: `AcceptCertificates`.
    */
   readonly acceptCertificates: PolicyAccess;
@@ -260,7 +261,7 @@ export class MachinePolicy {
       skills: rule(values, "skills", byDefaultRule, warnings),
       webSearch: access(values, "webSearch", byDefault, warnings),
       builtinSkills: access(values, "builtinSkills", PolicyAccess.Allowed, warnings),
-      acceptCertificates: access(values, "acceptCertificates", PolicyAccess.Allowed, warnings),
+      acceptCertificates: access(values, "acceptCertificates", byDefault, warnings),
       timestamping: timestamps(values, warnings),
       chatRetention: values.has("chatRetention") ? retention(values.get("chatRetention"), warnings) : undefined,
       contentLogging: access(values, "contentLogging", PolicyAccess.Allowed, warnings),
