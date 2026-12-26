@@ -4,6 +4,14 @@ All notable changes to the Fadenstack TypeScript SDK (every `@fadenstack/*` pack
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the packages follow [Semantic Versioning](https://semver.org/):
 before 1.0, a minor version may break the API, and this file says where it does.
 
+## [Unreleased]
+
+### Added
+
+- **Machine policy `acceptCertificates`.** The SDK reads the key, so one policy file serves every app. Default
+  `allowed`, but `forbidden` where the policy names a `server`. An unknown value or an unreadable policy means
+  `forbidden`.
+
 ## [0.3.4] - 2026-12-24
 
 ### Security fixes

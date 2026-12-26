@@ -26,6 +26,7 @@ const agent = FadenstackAgent.createBuilder()
 | `standalone` | `allowed`, `forbidden` | `forbidden` when `server` is set, else `allowed` |
 | `endpoints` | a list of allowed bases or origins (`https://llm.example`, `http://localhost:11434`) | any |
 | `plainHttp` | `allowed`, `forbidden`: plain http in the local network (this computer stays allowed) | `allowed` |
+| `acceptCertificates` | `allowed`, `forbidden`: whether an app's connection wizard may offer to trust a server's certificate. The SDK only reads it (`policy.acceptCertificates`), so one policy file serves every app. In a browser, the browser decides TLS itself. | `forbidden` when `server` is set, else `allowed` |
 | `mcp` | `allowed`, `forbidden`, or a list of allowed local MCP sources | like `standalone` |
 | `skills` | `allowed`, `forbidden`, or a list of allowed skill folders | like `standalone` |
 | `webSearch` | `allowed`, `forbidden` | like `standalone` |
@@ -39,15 +40,17 @@ const agent = FadenstackAgent.createBuilder()
 ## Rules
 
 - **Unknown keys and values.** An unknown key is ignored and reported in `policy.warnings`. An unknown value of
-  `standalone`, `plainHttp`, `mcp`, `skills`, `webSearch`, `builtinSkills` or `contentLogging` narrows to `forbidden`.
+  `standalone`, `plainHttp`, `mcp`, `skills`, `webSearch`, `builtinSkills`, `contentLogging` or `acceptCertificates`
+  narrows to `forbidden`.
 - **A `server` that is not an http(s) address** is not used, and `policy.warnings` reports it. The defaults stay as with a
-  valid `server`: `standalone`, `mcp`, `skills` and `webSearch` are `forbidden`, unless the policy sets them.
+  valid `server`: `standalone`, `mcp`, `skills`, `webSearch` and `acceptCertificates` are `forbidden`, unless the
+  policy sets them.
 - **An `endpoints` value that is not a list** is read as an empty list and reported in `policy.warnings`. Then no
   endpoint is allowed, and `build()` refuses a standalone agent with `MachinePolicyError`.
 - **List entries.** In `endpoints`, `mcp` and `skills`, an entry that is not text, or is empty, is left out and reported.
   An `endpoints` entry that is not an address matches no endpoint, without a warning.
 - **A policy that is not an object** forbids standalone, local MCP, local skills, built-in skills, web search and plain
-  http. It also turns time-stamps off.
+  http. It also forbids trusting a server's certificate in the wizard and turns time-stamps off.
 - **Text that is not JSON:** `MachinePolicy.fromJson` throws a `SyntaxError`. Forbid in that case too.
 - **Check `policy.warnings` after loading a policy.** A warning names the key, never the value.
 - **A source that fails:** where the app cannot read its managed location at all (`chrome.storage.managed.get()` throws or
