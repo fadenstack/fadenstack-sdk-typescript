@@ -2,7 +2,7 @@
 /**
  * Context waiting in the composer. The text is plain content; the buttons after it act: an explicit chip has x (remove); an implicit chip
  * (the page, the open file) has x (leave out of the next message) or + (include it again), and, when the host offers it, + to keep it as a
- * chip of its own.
+ * chip of its own. The x or + says what it does, so it has no pressed state: a label that changed with aria-pressed would be read twice.
  */
 import { computed } from "vue";
 
@@ -42,7 +42,6 @@ const pinned = computed(() => {
       <button
         type="button"
         class="fdn-chip-action fdn-chip-include"
-        :aria-pressed="attachment.included"
         :aria-label="`${attachment.included ? strings.excludeAttachment : strings.includeAttachment} ${attachment.title}`"
         :title="attachment.included ? strings.excludeAttachment : strings.includeAttachment"
         @click="attachment.toggle()"

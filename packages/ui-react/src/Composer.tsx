@@ -228,6 +228,7 @@ function ChipMark({ attachment }: { attachment: AttachmentViewModel }): ReactEle
 /**
  * A chip in the composer. The text is plain content; the buttons after it act: an explicit chip has x (remove); an implicit chip has
  * x (leave out of the next message) or + (include it again), and, when the host offers it, + to keep it as a chip of its own.
+ * The x or + says what it does, so it has no pressed state: a label that changed with aria-pressed would be read twice.
  */
 function AttachmentChipView({ attachment, chat, strings }: { attachment: AttachmentViewModel; chat: AgentChatViewModel; strings: UiStrings }): ReactElement {
   useViewModel(attachment);
@@ -246,7 +247,7 @@ function AttachmentChipView({ attachment, chat, strings }: { attachment: Attachm
               <Icon name="plus" size={12} />
             </button>
           )}
-          <button type="button" className="fdn-chip-action fdn-chip-include" aria-pressed={included}
+          <button type="button" className="fdn-chip-action fdn-chip-include"
             aria-label={`${includeLabel} ${attachment.title}`} title={includeLabel} onClick={() => attachment.toggle()}>
             <Icon name={included ? "close" : "plus"} size={12} />
           </button>

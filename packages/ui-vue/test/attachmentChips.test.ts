@@ -75,7 +75,7 @@ describe("an implicit chip (Vue)", () => {
     expect(pin!.getAttribute("aria-label")).toBe("Keep attached Email A");
     expect(pin!.getAttribute("title")).toBe("Keep attached");
     expect(pathOf(pin!)).toBe(iconPaths.plus);
-    expect(include!.getAttribute("aria-pressed")).toBe("true");
+    expect(include!.hasAttribute("aria-pressed")).toBe(false); // the label says the action
     expect(include!.getAttribute("aria-label")).toBe("Leave out of the next message Email A");
     expect(include!.getAttribute("title")).toBe("Leave out of the next message");
     expect(pathOf(include!)).toBe(iconPaths.close);
@@ -97,7 +97,7 @@ describe("an implicit chip (Vue)", () => {
     expect(chip.classList.contains("fdn-chip-off")).toBe(true);
     expect(chip.querySelector(".fdn-chip-pin")).toBeNull();
     const include = chip.querySelector(".fdn-chip-include")!;
-    expect(include.getAttribute("aria-pressed")).toBe("false");
+    expect(include.hasAttribute("aria-pressed")).toBe(false);
     expect(include.getAttribute("aria-label")).toBe("Include in the next message Email A");
     expect(include.getAttribute("title")).toBe("Include in the next message");
     expect(pathOf(include)).toBe(iconPaths.plus);
