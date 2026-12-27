@@ -4,6 +4,26 @@ All notable changes to the Fadenstack TypeScript SDK (every `@fadenstack/*` pack
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the packages follow [Semantic Versioning](https://semver.org/):
 before 1.0, a minor version may break the API, and this file says where it does.
 
+## [0.3.6] - 2026-12-29
+
+### New
+
+- Implicit chips (`ui-react`, `ui-vue`, `ui-web`) now have buttons after their text. "x" leaves the chip out of the
+  next message, and "+" includes it again. Before, a click on the chip itself switched it.
+- **Keep attached.** A person can now keep chips, to collect several items for one message. Set `pinnable: true` on an
+  implicit chip. While it is included, a second "+" calls `chat.pinAttachment(chip)`. See
+  [The chat panel](docs/chat-panel.md#context-chips).
+- `AttachmentOptions.id` is the item's key. Keeping an item twice adds nothing, and the live chip is not sent beside its
+  kept copy. `update(title, subtitle, id)` takes the new key. Also new: `chat.isPinned(chip)` and
+  `AttachmentViewModel.fromContent(content, face)`.
+- The `ui-web` styles give the chip buttons a 24 × 24 px click area (WCAG 2.2, 2.5.8). In the composer, many chips wrap
+  to three rows, then scroll, so the text box keeps its height.
+
+### Fixed
+
+- A chip that is left out is no longer faded to 55 %. It now shows a dashed edge and a struck-through title. Its text
+  keeps WCAG AA contrast.
+
 ## [0.3.5] - 2026-12-26
 
 ### New
