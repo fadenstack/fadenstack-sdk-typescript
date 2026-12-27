@@ -252,6 +252,8 @@ export const frenchStrings: UiStrings = {
   aiNotice: "Les réponses sont générées par une IA et peuvent être erronées. Vérifiez l'essentiel.",
   removeAttachment: "Retirer",
   includeAttachment: "Joindre au prochain message",
+  pinAttachment: "Garder en pièce jointe",
+  excludeAttachment: "Ne pas joindre au prochain message",
   arguments: "Entrée",
   result: "Sortie",
   image: "image",

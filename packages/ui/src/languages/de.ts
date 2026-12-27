@@ -251,6 +251,8 @@ export const germanStrings: UiStrings = {
   aiNotice: "Antworten werden von einer KI erzeugt und können falsch sein. Prüfen Sie Wichtiges.",
   removeAttachment: "Entfernen",
   includeAttachment: "Mit der nächsten Nachricht senden",
+  pinAttachment: "Angehängt lassen",
+  excludeAttachment: "Nicht mit der nächsten Nachricht senden",
   arguments: "Eingabe",
   result: "Ausgabe",
   image: "Bild",

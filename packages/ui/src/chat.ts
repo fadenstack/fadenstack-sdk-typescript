@@ -7,7 +7,7 @@ import { failureText, hostErrorText } from "./failureText.js";
 
 import { aboutView, footerLink, helpLink, refSource, sdkName, serverAddress, type AboutView, type PanelLink } from "./about.js";
 import type { ApprovalBroker, PendingApproval } from "./approvalBroker.js";
-import { AttachmentViewModel, type AttachmentChip } from "./attachments.js";
+import { AttachmentViewModel, type AttachmentChip, type AttachmentFace } from "./attachments.js";
 import { chatFileName, chatToMarkdown } from "./export.js";
 import type { FileToSave, SaveFile } from "./files.js";
 import { RenderBatcher } from "./batcher.js";
@@ -1137,7 +1137,9 @@ export class AgentChatViewModel extends Observable implements TurnHost {
       }
       if (message === this.#input.trim()) this.#input = "";
       this.skillPicker.close();
-      const attached = this.#attachments.filter((a) => a.sends);
+      // A live chip whose item is also kept goes once, as the kept chip.
+      const keptIds = new Set(this.#attachments.filter((a) => !a.implicit && a.id).map((a) => a.id));
+      const attached = this.#attachments.filter((a) => a.sends && !(a.implicit && a.id && keptIds.has(a.id)));
       this.#attachments = this.#attachments.filter((a) => a.implicit);
       const skills = this.#skills;
       this.#skills = [];
@@ -1249,6 +1251,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     this.#history = [];
     this.#loadedFrom = 0;
     this.#turns = [];
+    this.#stopReads(); // a keep still reading would add its chip to the new chat
     this.#attachments = this.#attachments.filter((a) => a.implicit);
     this.#skills = [];
     this.#mode = this.#startMode();
@@ -1647,6 +1650,67 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     this.notify();
   }
 
+  /** Whether a kept (explicit) chip for the same item is in the composer: one with the same non-empty `id`. The views hide "Keep attached" then. */
+  isPinned(attachment: AttachmentViewModel): boolean {
+    return this.#keptCopy(attachment.id) !== undefined;
+  }
+
+  #keptCopy(id: string | undefined): AttachmentViewModel | undefined {
+    return id ? this.#attachments.find((a) => !a.implicit && a.id === id) : undefined;
+  }
+
+  /**
+   * Keeps what an implicit chip stands for now: reads its content at this moment and adds it as a chip of its own (explicit,
+   * with the live chip's title, subtitle, picture and `id`), so it stays when the host moves the live chip to another item and
+   * the person can collect several. Kept chips come in the order they were kept, before the live (implicit) chips, and go
+   * with the next message like any explicit chip. Nothing happens, and it returns undefined, for a chip that is not implicit
+   * and `pinnable`, or is being kept already. A chip of the same item (same non-empty `id`) already kept is returned, and
+   * nothing is added. When the content cannot be read (the read fails or returns nothing, or the chat is disposed or reset
+   * meanwhile) nothing is added, and the live chip stays as it was. `attachment.pinning` is true while it reads.
+   * .NET: `PinAttachmentAsync`.
+   */
+  async pinAttachment(attachment: AttachmentViewModel): Promise<AttachmentViewModel | undefined> {
+    if (!attachment.implicit || !attachment.pinnable || attachment.pinning) return undefined;
+    const already = this.#keptCopy(attachment.id);
+    if (already) return already;
+    // What the chip says now goes with the content read now, even when the host moves the chip while the read runs.
+    const face: AttachmentFace = { title: attachment.title };
+    if (attachment.subtitle !== undefined) face.subtitle = attachment.subtitle;
+    if (attachment.image) face.image = attachment.image;
+    if (attachment.id) face.id = attachment.id;
+    const read = new AbortController();
+    this.#reads.add(read);
+    attachment.setPinning(true);
+    try {
+      let content: MessageAttachment | undefined;
+      try {
+        content = await attachment.resolve(read.signal);
+      } catch {
+        return undefined; // nothing about the content in a log or a message
+      }
+      if (!content || read.signal.aborted) return undefined;
+      const twin = this.#keptCopy(face.id); // kept meanwhile, by another chip of the same item
+      if (twin) return twin;
+      const kept = AttachmentViewModel.fromContent(content, face);
+      const firstLive = this.#attachments.findIndex((a) => a.implicit);
+      this.#attachments = firstLive < 0
+        ? [...this.#attachments, kept]
+        : [...this.#attachments.slice(0, firstLive), kept, ...this.#attachments.slice(firstLive)];
+      this.notify();
+      return kept;
+    } finally {
+      this.#reads.delete(read);
+      attachment.setPinning(false);
+    }
+  }
+
+  /** The reads of `pinAttachment` still running: stopped when the chat is disposed or reset. */
+  readonly #reads = new Set<AbortController>();
+
+  #stopReads(): void {
+    for (const read of [...this.#reads]) read.abort(abortError());
+  }
+
   /** @internal The forced profile re-read a refused picture started (`attachPicture`); done when there is none. Tests await it. */
   pictureSupportCheck: Promise<void> = Promise.resolve();
 
@@ -1771,6 +1835,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     this.grants.dispose();
     this.contentLogging.dispose();
     this.#stop?.abort(abortError());
+    this.#stopReads();
   }
 
   // -- TurnHost ---------------------------------------------------------------------------------------

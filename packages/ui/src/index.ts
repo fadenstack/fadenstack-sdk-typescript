@@ -132,7 +132,7 @@ export {
   type GrantsHost,
 } from "./grants.js";
 export { evidenceLevel, grantMay, period, shortPlace } from "./period.js";
-export { AttachmentViewModel, type AttachmentChip, type AttachmentOptions } from "./attachments.js";
+export { AttachmentViewModel, type AttachmentChip, type AttachmentFace, type AttachmentOptions } from "./attachments.js";
 export { citationsRenderer, fallbackRenderer, piiRenderer, picturesUncheckedRenderer, unmarkedRenderer, type AgentEventRenderer } from "./renderers.js";
 export { buildTurn, groupTurns } from "./transcriptTurns.js";
 export { RenderBatcher } from "./batcher.js";

@@ -247,6 +247,8 @@ export const chineseSimplifiedStrings: UiStrings = {
   aiNotice: "回答由人工智能生成，可能有误。请核实重要信息。",
   removeAttachment: "移除",
   includeAttachment: "随下一条消息发送",
+  pinAttachment: "保留附件",
+  excludeAttachment: "不随下一条消息发送",
   arguments: "输入",
   result: "输出",
   image: "图片",

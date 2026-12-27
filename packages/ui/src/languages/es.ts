@@ -251,6 +251,8 @@ export const spanishStrings: UiStrings = {
   aiNotice: "Las respuestas las genera una IA y pueden contener errores. Compruebe lo importante.",
   removeAttachment: "Quitar",
   includeAttachment: "Incluir en el próximo mensaje",
+  pinAttachment: "Mantener adjunto",
+  excludeAttachment: "No incluir en el próximo mensaje",
   arguments: "Entrada",
   result: "Salida",
   image: "imagen",
