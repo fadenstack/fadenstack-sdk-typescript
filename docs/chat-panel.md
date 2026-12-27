@@ -284,6 +284,25 @@ An implicit chip is one your application offers, like the current page. It stays
 switch it off and on. Change what it says with `page.update(title, subtitle)`, and remove it with
 `chat.removeAttachment(page)`. Other chips go with the next message and are then cleared.
 
+An implicit chip shows an "x" button to leave it out of the next message, and a "+" button to include it again. Set `pinnable: true` and
+`id` to let the user keep the item as well. The + on the chip then calls `chat.pinAttachment(page)`. It reads the
+content at that moment and adds a chip of its own, with the same title, subtitle and picture. The kept chip stays when
+your application moves the live chip to another item, so the user can collect several. It is kept in memory only. It goes
+with the next message once and is then cleared, like any other chip.
+
+```ts
+const mail = new AttachmentViewModel({
+  title: subject, subtitle: "Email", implicit: true, pinnable: true, id: messageId,
+  resolve: async () => ({ title: subject, kind: "email", content: await readMail(messageId) }),
+});
+// The user clicks another email: say which one the chip stands for now.
+mail.update(otherSubject, "Email", otherMessageId);
+```
+
+`id` is the key of the item: a message id, or a document URL with its range. Keeping an item that is already kept adds
+nothing, and the live chip is not sent twice beside its kept copy. `update` replaces the key, and a key left out is
+cleared. A kept chip is a snapshot. If the item changes later, the chip still holds what it held when it was kept.
+
 ## Views for parts
 
 A module can add parts of its own to an answer, and your application can show any part its own way. A part renderer

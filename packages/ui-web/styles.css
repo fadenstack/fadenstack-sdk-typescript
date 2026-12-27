@@ -1895,6 +1895,13 @@
   margin-bottom: 6px;
 }
 
+/* In the composer, many chips wrap to about three rows and then scroll, so the text box keeps its height in a 360-420 px panel. */
+.fdn-composer .fdn-chips {
+  max-height: calc(3 * 24px + 2 * 4px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
 .fdn-user-bubble .fdn-chips {
   margin: 6px 0 0;
 }
@@ -1919,25 +1926,19 @@
   background: var(--fdn-bg);
 }
 
+/* Left out of the next message: a dashed line and a struck title, in full-strength colours (not faded: the text keeps 4.5:1 in the
+   light, dark and high-contrast palettes; the muted colour is 8:1 on the chip's surface). */
 .fdn-chip-off {
-  opacity: 0.55;
   border-style: dashed;
+  border-color: var(--fdn-control-border);
 }
 
 .fdn-chip-off .fdn-chip-title {
   text-decoration: line-through;
 }
 
-.fdn-chip-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding-block: 0;
-  padding-inline: 0 4px;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
+.fdn-chip-off .fdn-chip-sub {
+  color: var(--fdn-text-muted);
 }
 
 .fdn-chip-title {
@@ -1956,8 +1957,13 @@
   white-space: nowrap;
 }
 
-.fdn-chip-remove {
+/* The buttons on a chip: remove (x), leave out or include (x or +), keep (+). 18 px to look at; the hit area is 24 x 24 px
+   (WCAG 2.2, 2.5.8), grown by the pseudo-element so the chip keeps its height. */
+.fdn-chip-remove,
+.fdn-chip-action {
+  position: relative;
   display: grid;
+  flex: none;
   place-items: center;
   width: 18px;
   height: 18px;
@@ -1968,8 +1974,39 @@
   cursor: pointer;
 }
 
-.fdn-chip-remove:hover {
+.fdn-chip-remove::after,
+.fdn-chip-action::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+}
+
+/* Two buttons side by side: their 24 px hit areas meet, they do not overlap. */
+.fdn-chip-action + .fdn-chip-action {
+  margin-inline-start: 2px;
+}
+
+.fdn-chip-remove:hover,
+.fdn-chip-action:hover:not(:disabled) {
   background: var(--fdn-surface-hover);
+}
+
+.fdn-chip-action:disabled {
+  color: var(--fdn-text-faint);
+  cursor: default;
+}
+
+/* The ring stays inside the chip (the chips of the composer scroll, which would cut a ring outside them). */
+.fdn-chip-remove:focus-visible,
+.fdn-chip-action:focus-visible {
+  outline-offset: 0;
+}
+
+@media (forced-colors: active) {
+  .fdn-chip-remove:hover,
+  .fdn-chip-action:hover:not(:disabled) {
+    outline: 1px solid Highlight;
+  }
 }
 
 /* A picture on its chip: small, cut to a square. */

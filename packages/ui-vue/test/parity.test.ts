@@ -62,6 +62,15 @@ describe("the Vue panel draws what the React panel draws", () => {
     await panels.same();
     page.toggle();
     await panels.same();
+    // An email the host offers to keep: its + and x, then the kept chip beside it, and the chip moved on to the next email.
+    const mail = new AttachmentViewModel({ title: "Email A", subtitle: "Thunderbird", implicit: true, pinnable: true, id: "a",
+      resolve: () => Promise.resolve({ title: "Email A", content: "Body of email A", kind: "email" }) });
+    chat.addAttachment(mail);
+    await panels.same();
+    await chat.pinAttachment(mail);
+    await panels.same();
+    mail.update("Email B", "Thunderbird", "b");
+    await panels.same();
   });
 
   it("for the skill picker, a picked skill and a picture, in the composer and in the sent message", async () => {

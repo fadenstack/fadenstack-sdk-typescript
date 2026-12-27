@@ -225,27 +225,37 @@ function ChipMark({ attachment }: { attachment: AttachmentViewModel }): ReactEle
   return attachment.image ? <img className="fdn-chip-image" src={attachment.image} alt="" /> : <Icon name="page" size={12} />;
 }
 
+/**
+ * A chip in the composer. The text is plain content; the buttons after it act: an explicit chip has x (remove); an implicit chip has
+ * x (leave out of the next message) or + (include it again), and, when the host offers it, + to keep it as a chip of its own.
+ */
 function AttachmentChipView({ attachment, chat, strings }: { attachment: AttachmentViewModel; chat: AgentChatViewModel; strings: UiStrings }): ReactElement {
   useViewModel(attachment);
+  const included = attachment.included;
+  const includeLabel = included ? strings.excludeAttachment : strings.includeAttachment;
   return (
-    <span className={`fdn-chip${attachment.implicit && !attachment.included ? " fdn-chip-off" : ""}`}>
+    <span className={`fdn-chip${attachment.implicit && !included ? " fdn-chip-off" : ""}`}>
+      <ChipMark attachment={attachment} />
+      <span className="fdn-chip-title" dir="auto">{attachment.title}</span>
+      {attachment.subtitle && <span className="fdn-chip-sub">{attachment.subtitle}</span>}
       {attachment.implicit ? (
-        <button type="button" className="fdn-chip-toggle" aria-pressed={attachment.included} title={strings.includeAttachment}
-          onClick={() => attachment.toggle()}>
-          <ChipMark attachment={attachment} />
-          <span className="fdn-chip-title" dir="auto">{attachment.title}</span>
-          {attachment.subtitle && <span className="fdn-chip-sub">{attachment.subtitle}</span>}
-        </button>
-      ) : (
         <>
-          <ChipMark attachment={attachment} />
-          <span className="fdn-chip-title" dir="auto">{attachment.title}</span>
-          {attachment.subtitle && <span className="fdn-chip-sub">{attachment.subtitle}</span>}
-          <button type="button" className="fdn-chip-remove" aria-label={`${strings.removeAttachment} ${attachment.title}`}
-            onClick={() => chat.removeAttachment(attachment)}>
-            <Icon name="close" size={12} />
+          {included && attachment.pinnable && !chat.isPinned(attachment) && (
+            <button type="button" className="fdn-chip-action fdn-chip-pin" aria-label={`${strings.pinAttachment} ${attachment.title}`}
+              title={strings.pinAttachment} disabled={attachment.pinning} onClick={() => void chat.pinAttachment(attachment)}>
+              <Icon name="plus" size={12} />
+            </button>
+          )}
+          <button type="button" className="fdn-chip-action fdn-chip-include" aria-pressed={included}
+            aria-label={`${includeLabel} ${attachment.title}`} title={includeLabel} onClick={() => attachment.toggle()}>
+            <Icon name={included ? "close" : "plus"} size={12} />
           </button>
         </>
+      ) : (
+        <button type="button" className="fdn-chip-remove" aria-label={`${strings.removeAttachment} ${attachment.title}`}
+          onClick={() => chat.removeAttachment(attachment)}>
+          <Icon name="close" size={12} />
+        </button>
       )}
     </span>
   );
