@@ -36,7 +36,7 @@ async function chat(model: FakeModel) {
   const gateway = new FakeGateway({
     agents: [{
       slug: "page", name: "Page assistant",
-      contract: [{ name: "add_comment", risk: "write" }, { name: "delete_page", risk: "destructive" }],
+      contract: [{ name: "add_comment", risk: "write" }, { name: "delete_page", risk: "destructive" }, { name: "read_page", risk: "read" }],
     }],
     model,
   });
@@ -50,6 +50,7 @@ async function chat(model: FakeModel) {
     .addTools(
       defineTool({ name: "add_comment", toolClass: "write", describe: () => "page 2 of Manual.pdf", run: () => "added" }),
       defineTool({ name: "delete_page", toolClass: "destructive", run: () => "deleted" }),
+      defineTool({ name: "read_page", toolClass: "read", run: () => "page 1" }),
     )
     .build();
   const open = async () => {
@@ -219,6 +220,74 @@ describe("an answered approval card folds into its tool's line", () => {
 
     expect(lineOf(turn).approval).toBe(card);
     expect([card.isFolded, lineOf(turn).decision]).toEqual([true, "Allowed"]);
+  });
+
+  // A server tool the gateway holds, asked for under one call id in two rounds of a turn.
+  const searchesTwice: FakeModel = (r) => {
+    const gatewayTool = { callId: "call_0", name: "web_search", approval: { message: "Searching needs your OK.", toolClass: "read" } };
+    return lastToolResults(r).size ? { gatewayTool, text: "Done." } : { gatewayTool, toolCalls: [{ name: "read_page", arguments: {} }] };
+  };
+
+  it.each([
+    ["allowed", "declined", true, false],
+    ["declined", "allowed", false, true],
+    ["allowed", "allowed", true, true],
+  ])("keeps each answer with its own call under a repeated id: %s, then %s, live and reopened", async (_a, _b, first, second) => {
+    const { vm, open } = await chat(searchesTwice);
+    const searchLines = (turn: TurnViewModel) => turn.parts.filter((p): p is ToolCallPart => p instanceof ToolCallPart && p.name === "web_search");
+    const answers = (turn: TurnViewModel) => turn.parts.filter((p): p is ApprovalPart => p instanceof ApprovalPart)
+      .map((c) => [c.stateText, c.isFolded]);
+    const answer = (card: ApprovalPart, allow: boolean) => (allow ? card.allow() : card.deny());
+    const expected = [first, second].map((allowed) => [allowed ? "Allowed" : "Denied", allowed]);
+
+    const sending = vm.send("Search twice.");
+    const one = await pendingCard(() => vm.turns[0]);
+    answer(one, first);
+    const two = await pendingCard(() => vm.turns[0]);
+    const turn = vm.turns[0]!;
+    // While the second call waits it has a card of its own, and the first call's line stays as it was.
+    expect([two.isFolded, searchLines(turn).map((l) => [l.state, l.decision])]).toEqual([false, first ? [["succeeded", "Allowed"]] : []]);
+    answer(two, second);
+    await sending;
+
+    const again = await open();
+    await again.openSession(vm.currentSessionId!);
+    const allowedLines = [first, second].filter(Boolean).map(() => ["succeeded", "Allowed"]);
+    for (const shown of [turn, again.turns[0]!]) {
+      expect(answers(shown)).toEqual(expected); // a declined call keeps its card, for it has no line
+      expect(searchLines(shown).map((l) => [l.state, l.decision])).toEqual(allowedLines);
+    }
+  });
+
+  it("gives each call its own card where the line comes before the card", () => {
+    const { turn, card, line } = answered("approved");
+    turn.toolCompleted({ type: "tool_completed", turnId: "turn-1", callId: "call-1", name: "add_comment", source: "host", outcome: "ok", result: "added", durationMs: 1 });
+    turn.toolStarted(started("call-1"));
+    const later = new ApprovalPart(context(), request("call-1"), "denied");
+    turn.addApprovalPart(later);
+
+    const [, second] = turn.parts.filter((p): p is ToolCallPart => p instanceof ToolCallPart);
+    expect([line.approval, line.decision, card.isFolded]).toEqual([card, "Allowed", true]);
+    expect([second!.approval, second!.decision, later.isFolded]).toEqual([later, "Denied", true]);
+  });
+
+  it("takes the allowed card when a line finds more than one without a line, and shows a card its line gave up", () => {
+    const texts = context();
+    const turn = new TurnViewModel(texts, undefined, "Go.", new Date());
+    const allowed = new ApprovalPart(texts, request("call-1"), "approved");
+    const declined = new ApprovalPart(texts, request("call-1"), "denied");
+    turn.addApprovalPart(allowed);
+    turn.addApprovalPart(declined);
+    turn.toolStarted(started("call-1"));
+    const line = lineOf(turn);
+    expect([line.approval, allowed.isFolded, declined.isFolded]).toEqual([allowed, true, false]);
+
+    let redrawn = 0;
+    const stop = allowed.subscribe(() => redrawn++);
+    line.setApproval(declined);
+    declined.setTool(line);
+    stop();
+    expect([allowed.isFolded, declined.isFolded, redrawn]).toEqual([false, true, 1]);
   });
 
   it("says the answer in the next language too", () => {

@@ -317,14 +317,18 @@ export class TurnViewModel extends Observable {
   /** @internal */
   addApproval(pending: PendingApproval): void {
     this.#closeText();
-    this.addApprovalPart(new ApprovalPart(this.#context, pending.request, "pending", pending));
-    this.#tools.get(key(pending.request.callId, pending.request.toolName))?.setState("waiting_for_approval");
+    const card = new ApprovalPart(this.#context, pending.request, "pending", pending);
+    this.addApprovalPart(card);
+    card.tool?.setState("waiting_for_approval");
     this.#setState("waiting_for_approval");
   }
 
   /** @internal The card goes above its tool's row, so the turn reads in order: asked, allowed, ran. */
   addApprovalPart(card: ApprovalPart): void {
-    const tool = this.#tools.get(key(card.request.callId, card.toolName));
+    // Only a line of its own: one with no card yet that has not finished. A call id can come again in a later round, and the
+    // line found under it is then an earlier call's: the card waits for its own line (`#linkCard`).
+    const found = this.#tools.get(key(card.request.callId, card.toolName));
+    const tool = found && found.approval === undefined && found.isRunning ? found : undefined;
     const at = tool ? this.#parts.indexOf(tool) : -1;
     this.#parts = at >= 0 ? [...this.#parts.slice(0, at), card, ...this.#parts.slice(at)] : [...this.#parts, card];
     if (tool && at >= 0) this.#link(tool, card);
@@ -336,14 +340,18 @@ export class TurnViewModel extends Observable {
    * host that reads the cards still finds it; a skin hides it while `isFolded`.
    */
   #link(tool: ToolCallPart, card: ApprovalPart): void {
+    tool.setApproval(card); // first: the card is folded once its line holds it
     card.setTool(tool);
-    tool.setApproval(card);
   }
 
-  /** A line that comes after its card (a reopened chat, a call the turn had no line for yet) takes the card. */
+  /**
+   * A line that comes after its card (a reopened chat, a call the turn had no line for yet) takes the card: the newest one
+   * without a line that was allowed, as a server tool starts only then, else the newest one without a line.
+   */
   #linkCard(tool: ToolCallPart): void {
-    const card = [...this.#parts].reverse().find((p): p is ApprovalPart =>
-      p instanceof ApprovalPart && p.tool === undefined && p.request.callId === tool.callId && p.toolName === tool.name);
+    const free = this.#parts.filter((p): p is ApprovalPart =>
+      p instanceof ApprovalPart && p.tool === undefined && p.request.callId === tool.callId && p.toolName === tool.name).reverse();
+    const card = free.find((p) => p.state.startsWith("approved")) ?? free[0];
     if (card) this.#link(tool, card);
   }
 

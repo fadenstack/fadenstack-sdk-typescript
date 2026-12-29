@@ -339,10 +339,12 @@ export class ToolCallPart extends ResponsePart {
   setApproval(card: ApprovalPart): void {
     if (this.#approval === card) return;
     this.#unwatchApproval?.();
+    const earlier = this.#approval;
     this.#approval = card;
     this.#unwatchApproval = card.subscribe(() => {
       if (card.isFolded) this.notify(); // a waiting card shows nothing on the line (typing a reason redraws the card only)
     });
+    earlier?.setTool(undefined); // a line holds one card: an earlier one shows as a card again
     this.notify();
   }
 
@@ -525,17 +527,17 @@ export class ApprovalPart extends ResponsePart {
   get isUnsettled(): boolean { return this.isPending || this.#state === "confirming"; }
 
   /**
-   * Answered, and its call has a line: a skin hides the card, and the line says the decision (`ToolCallPart.decision`) and,
+   * Answered, and its call's line holds it: a skin hides the card, and the line says the decision (`ToolCallPart.decision`) and,
    * opened, what the card said (0.3.7). A card that waits, or one without a line, stays a card. The card stays in
    * `TurnViewModel.parts`, so a host that reads the cards still finds it. .NET: `IsFolded`.
    */
-  get isFolded(): boolean { return this.#tool !== undefined && !this.isUnsettled; }
+  get isFolded(): boolean { return this.#tool?.approval === this && !this.isUnsettled; }
 
   /** @internal The line of the call this card asks about, when the turn shows one. */
   get tool(): ToolCallPart | undefined { return this.#tool; }
 
   /** @internal */
-  setTool(tool: ToolCallPart): void {
+  setTool(tool: ToolCallPart | undefined): void {
     if (this.#tool === tool) return;
     this.#tool = tool;
     this.notify();
