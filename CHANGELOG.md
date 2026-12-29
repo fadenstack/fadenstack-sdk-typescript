@@ -12,14 +12,16 @@ before 1.0, a minor version may break the API, and this file says where it does.
   it after the current step: the turn ends there, and the message goes next.
 - The person can also send a waiting message when the answer is finished, or stop the turn and send it at once. A
   plain Stop puts waiting messages back into the composer, with the draft.
-- New API: `ChatSession.requestYield()`, `yieldRequested`, `AgentResult.yielded`. In `ui`: `submit`, `steer`, `queue`,
-  `stopAndSend`, `removePending`, `canSteer`, `pending`, `hasPending`, and the types `PendingMessageViewModel` and
+- A waiting message takes only what its `beforeSend` adds, through the new `OutgoingMessage.attach`. Chips added
+  meanwhile stay for the next message. A message the host sends from `afterSend` goes before them.
+- New API in `agents`: `ChatSession.requestYield()`, `yieldRequested`, `AgentResult.yielded`. In `ui`: `submit`,
+  `steer`, `queue`, `stopAndSend`, `removePending`, `canSteer`, `pending`, `hasPending`, `PendingMessageViewModel` and
   `PendingKind`. Nothing is sent after `dispose()`.
 - **Answered approval cards fold into their tool's line** (`ui`, `ui-web`, `ui-react`, `ui-vue`). The line shows the
-  answer in the card's own words, such as "Allowed" or "Denied". Cards that still wait stay full.
-- For hosts: a folded card stays in the turn's parts, marked `ApprovalPart.isFolded`. A custom `PartRenderer` for
-  approval cards must check `isFolded` itself. `ToolCallPart` gains `approval`, `decision`, `hasDecision`,
-  `isDecisionRefused`, `whyAsked`, `target`, `declinedReasonText` and `accessibleName`.
+  answer in the card's own words. Opened, it keeps what the card showed. Cards that still wait stay full.
+- For hosts: a folded card stays in the turn's parts, marked `ApprovalPart.isFolded`. A custom `PartRenderer` must
+  check it. `ToolCallPart` gains `approval`, `decision`, `whyAsked`, `target`, `declinedReasonText`, `sourceLine`,
+  `dangerLabel` and `argumentsNote`, and ui-web `toolDangerBadge`.
 - **Sources card** (`ui`, `ui-web`, `ui-react`, `ui-vue`). Sources with web addresses show as one card. Each row opens
   its page under the same rule as links in answers. Hosts: `Citation.address`, `Citation.chunk`, `CitationsPart.rows`,
   `hasSites`, `siteCount`, `SourceRow`.
@@ -29,7 +31,8 @@ before 1.0, a minor version may break the API, and this file says where it does.
 
 ### Fixed
 
-- In `agents`, a Stop during the last tool step at the round limit no longer starts one more model call.
+- With Core 0.7.5, every turn ended as "tool denied", with a notice about client tools its rules took out. Now the
+  notice shows once per session, and the turn completes. Those tools stay refused.
 
 ## [0.3.6] - 2026-12-29
 

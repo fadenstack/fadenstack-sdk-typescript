@@ -136,8 +136,8 @@ Call `chat.dispose()` when you remove the panel. It stops a running turn and sto
   for a tool from a local MCP server, where it comes from ("From Files, an MCP server on this computer") with the
   server's own hint (only reads, may delete or overwrite). Once answered, a card folds into its tool's line, which says the answer in the card's own words ("Allowed",
   "Allowed for this chat", "Denied"). Opened, the line shows why the card asked, the target and the reason for a
-  decline. It also keeps the card's badge for a destructive or unclassified tool, the MCP server it came from, and a
-  server tool's arguments. A card that waits, or one with no tool line, stays a card. In the view model:
+  decline. It also keeps the card's badge for a destructive or unclassified tool, the local MCP server the tool came
+  from, and a server tool's arguments. A card that waits, or one with no tool line, stays a card. In the view model:
   `ApprovalPart.titleParts`, `sourceLine`, `hasSourceLine`, `reason` and `isFolded`. A host's own `PartRenderer` for
   approval cards must check `isFolded` itself.
 - **Refusals and limits are notices.** A refused prompt is marked "Not sent", with Edit and resend.
@@ -211,8 +211,8 @@ const chat = new AgentChatViewModel(agent, approvals, {
 While `beforeSend` runs, the chat is busy and the composer shows Stop, which aborts `signal`. If it throws, nothing
 is sent: the text stays in the composer and `chat.error` shows the message. Add what belongs to this message with
 `message.attach`. If the message waited during a turn, a chip that `chat.attach` adds after an `await` stays in the
-composer. `afterSend` runs once after every send, however it ended: its turn finished, failed or was stopped, or
-`beforeSend` threw. If `afterSend` sends a message, the waiting messages go after it.
+composer for the next message. `afterSend` runs once after every send, however it ended: its turn finished, failed
+or was stopped, or `beforeSend` threw. If `afterSend` sends a message, the waiting messages go after it.
 
 ## View model options
 
