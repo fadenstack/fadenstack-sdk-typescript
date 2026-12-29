@@ -15,6 +15,7 @@ import { formatNumber, formatWhen } from "./format.js";
 import { markdownToHtml } from "./markdown/serialize.js";
 import { Observable } from "./observable.js";
 import { NoticePart, type CopyContent, type CopyResult, type PartContext, type SaveResult } from "./parts.js";
+import { PendingMessageViewModel, readNow, type PendingKind } from "./pending.js";
 import { citationsRenderer, fallbackRenderer, piiRenderer, picturesUncheckedRenderer, unmarkedRenderer, type AgentEventRenderer } from "./renderers.js";
 import { timeoutScheduler, writeClipboard, type Clipboard, type UiScheduler } from "./services.js";
 import { builtInStrings, stringsFor } from "./languages/index.js";
@@ -349,6 +350,17 @@ export class AgentChatViewModel extends Observable implements TurnHost {
   /** The start failed: `isStarting` stays false although `openSession` clears the error line. */
   #startFailed = false;
   readonly #turnGate: AgentChatOptions["turnGate"];
+  // Steering (sdk 0.3.7): what the person sent while the chat was busy, and how the send that runs ends.
+  #pending: readonly PendingMessageViewModel[] = [];
+  /** The person stopped what runs: what waits goes back into the composer, unless "Stop and send now" asked for the stop. */
+  #stoppedByPerson = false;
+  #sendAfterStop = false;
+  #beforeSendFailed = false;
+  /** Until the composer's own text is taken (after `beforeSend`), a second Enter must not keep the same text as a waiting message. */
+  #composerHeld = false;
+  /** Counts the chats shown here: a new or opened chat is another one. */
+  #chat = 0;
+  #disposed = false;
   #historyOpen = false;
   #modeMenuOpen = false;
   #reasoningMenuOpen = false;
@@ -423,6 +435,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     // The held send counts as a stopped chat, so the result line does not say "Nothing was running."
     const unsubscribeStopped = (agent as unknown as StoppedHere).onStoppedHere(() => {
       const held = this.#held && this.#stop !== undefined && !this.#stop.signal.aborted;
+      this.#stoppedByPerson = true; // as this chat's own Stop: waiting messages go back into the composer, never out after the stop
       this.#stop?.abort(abortError());
       this.#bypassAsk?.abort(abortError());
       return held ? 1 : 0;
@@ -812,6 +825,27 @@ export class AgentChatViewModel extends Observable implements TurnHost {
   }
 
   /**
+   * Whether the composer's message can be sent while a turn runs (steering, sdk 0.3.7, after VS Code Copilot): after the turn's
+   * current step (`steer`, what Enter does then), when the answer is finished (`queue`), or at once after a stop (`stopAndSend`).
+   */
+  get canSteer(): boolean {
+    return this.#ready && this.#busy && !this.#composerHeld && !this.#opening && !this.isAgentOff && this.#input.trim().length > 0;
+  }
+
+  /**
+   * The messages sent while the chat was busy, in the order they go out: those for after the current step first, then those for
+   * when the answer is finished. When the turn ends they are sent. After a plain Stop they go back into the composer instead, so
+   * nothing the person stopped runs on, and nothing they wrote is lost.
+   */
+  get pending(): readonly PendingMessageViewModel[] {
+    return this.#pending;
+  }
+
+  get hasPending(): boolean {
+    return this.#pending.length > 0;
+  }
+
+  /**
    * The organisation turned this agent off (`FadenstackAgent.turnedOff`): the chat shows `agentOffText` with "Check again"
    * (`checkAgain()`), and the composer is disabled. .NET: `AgentChatViewModel.IsAgentOff`.
    */
@@ -1113,12 +1147,51 @@ export class AgentChatViewModel extends Observable implements TurnHost {
    * ended and been shown. A new message clears the last `error`. Nothing is sent while a chat opens: the message stays in
    * the composer until the chat it goes to is shown.
    */
-  async send(text: string = this.#input): Promise<void> {
+  send(text: string = this.#input): Promise<void> {
+    return this.#send(text);
+  }
+
+  /** Enter in the composer: sends the message when the chat is idle, and while a turn runs sends it after the current step. */
+  async submit(): Promise<void> {
+    if (this.#busy) this.steer();
+    else if (this.canSend) await this.send();
+  }
+
+  /** While a turn runs: the composer's message goes after the turn's current step, which ends the turn there. */
+  steer(): boolean {
+    return this.#addPending("steer");
+  }
+
+  /** While a turn runs: the composer's message goes when the turn has ended by itself. */
+  queue(): boolean {
+    return this.#addPending("queue");
+  }
+
+  /** While a turn runs: stops it and sends the composer's message at once. */
+  stopAndSend(): boolean {
+    if (!this.#addPending("steer", true)) return false;
+    this.#sendAfterStop = true;
+    this.stop();
+    return true;
+  }
+
+  /** Takes a waiting message out of `pending`: it is not sent. */
+  removePending(message: PendingMessageViewModel): void {
+    if (!this.#pending.includes(message)) return;
+    this.#pending = this.#pending.filter((p) => p !== message);
+    this.notify();
+  }
+
+  // A waiting message (`taken`) brings its own attachments, context and skills; the composer's stay for the next message.
+  async #send(text: string, taken?: PendingMessageViewModel): Promise<void> {
     const message = text.trim();
     if (!message || !this.#ready || this.#busy || this.#opening) return;
     const outgoing: OutgoingMessage = { text: message };
     const stop = new AbortController();
     this.#stop = stop;
+    this.#resetSteering();
+    this.#composerHeld = !taken && message === this.#input.trim();
+    const before = taken ? new Set(this.#attachments) : undefined;
     this.#held = true;
     this.#busy = true;
     this.#error = undefined;
@@ -1131,18 +1204,35 @@ export class AgentChatViewModel extends Observable implements TurnHost {
           await this.#beforeSend(outgoing, stop.signal);
           stop.signal.throwIfAborted();
         } catch (error) {
-          if (!stop.signal.aborted) this.#error = hostErrorText(this.strings, error);
+          if (!stop.signal.aborted) {
+            this.#error = hostErrorText(this.strings, error);
+            this.#beforeSendFailed = true; // nothing else that waits goes either
+          }
+          // A waiting message is not sent: after a stop it goes back now; after the host's error, with all that waits (`#afterTurn`).
+          if (taken && stop.signal.aborted) this.#restore([taken]);
+          else if (taken) this.#pending = [taken, ...this.#pending];
           return;
         }
       }
-      if (message === this.#input.trim()) this.#input = "";
-      this.skillPicker.close();
-      // A live chip whose item is also kept goes once, as the kept chip.
-      const keptIds = new Set(this.#attachments.filter((a) => !a.implicit && a.id).map((a) => a.id));
-      const attached = this.#attachments.filter((a) => a.sends && !(a.implicit && a.id && keptIds.has(a.id)));
-      this.#attachments = this.#attachments.filter((a) => a.implicit);
-      const skills = this.#skills;
-      this.#skills = [];
+      let attached: readonly AttachmentViewModel[];
+      let skills: readonly SkillOption[];
+      if (!taken) {
+        if (message === this.#input.trim()) this.#input = "";
+        this.skillPicker.close();
+        // A live chip whose item is also kept goes once, as the kept chip.
+        const keptIds = new Set(this.#attachments.filter((a) => !a.implicit && a.id).map((a) => a.id));
+        attached = this.#attachments.filter((a) => a.sends && !(a.implicit && a.id && keptIds.has(a.id)));
+        this.#attachments = this.#attachments.filter((a) => a.implicit);
+        skills = this.#skills;
+        this.#skills = [];
+      } else {
+        // What the host's `beforeSend` attached goes with this message, as documented; the rest of the composer stays.
+        const added = this.#attachments.filter((a) => !a.implicit && !before!.has(a));
+        this.#attachments = this.#attachments.filter((a) => !added.includes(a));
+        attached = [...taken.took.attachments, ...added, ...taken.took.context];
+        skills = taken.took.skills;
+      }
+      this.#composerHeld = false;
       const chips: AttachmentChip[] = [
         ...skills.map((s): AttachmentChip => ({ title: s.name, subtitle: undefined, skill: true })),
         ...attached.map((a): AttachmentChip => (a.image ? { title: a.title, subtitle: a.subtitle, image: a.image } : { title: a.title, subtitle: a.subtitle })),
@@ -1176,9 +1266,11 @@ export class AgentChatViewModel extends Observable implements TurnHost {
       this.#current = undefined;
       this.#held = false;
       this.#stop = undefined;
+      this.#composerHeld = false;
       this.#busy = false;
       if (turn) this.#touchSession(message);
       this.#runAfterSend(outgoing);
+      this.#afterTurn();
       this.notify();
     }
   }
@@ -1196,6 +1288,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     const command: OutgoingCommand = Object.freeze({ name, origin: options.origin ?? "user_command", ...(label ? { label: label.trim() } : {}) });
     const stop = new AbortController();
     this.#stop = stop;
+    this.#resetSteering();
     this.#held = true;
     this.#busy = true;
     this.#error = undefined;
@@ -1219,6 +1312,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
         if (event.type === "tool_completed") result = { turnId: event.turnId, callId: event.callId, outcome: event.outcome, result: event.result };
       }
     } catch (error) {
+      if (this.#choseToStop(stop.signal, error)) this.#stoppedByPerson = true;
       if (turn) {
         const active = turn;
         this.#batcher.enqueue(() => this.#choseToStop(stop.signal, error) ? active.stop() : active.fail(this.#errorText(error), errorForReport(error), refusedByRule(error)));
@@ -1232,14 +1326,97 @@ export class AgentChatViewModel extends Observable implements TurnHost {
       this.#busy = false;
       if (turn) this.#touchSession(command.label ?? name);
       try { this.#afterCommand?.(command); } catch (error) { this.#error = hostErrorText(this.strings, error); }
+      this.#afterTurn(); // a message sent while the command ran goes now
       this.notify();
     }
     return result;
   }
 
-  /** Stops the running turn (Esc). */
+  /** Stops the running turn (Esc). What waits in `pending` goes back into the composer, with the draft, and nothing is sent. */
   stop(): void {
+    this.#stoppedByPerson = true;
+    if (!this.#sendAfterStop) this.#returnPending(); // at once: what the person sees in the composer is all that is left
     this.#stop?.abort(abortError());
+  }
+
+  #resetSteering(): void {
+    this.#stoppedByPerson = false; // a stop belongs to the send it ended
+    this.#sendAfterStop = false;
+    this.#beforeSendFailed = false;
+  }
+
+  // The composer's message waits in `pending`; a steer also asks the running turn to end after its step.
+  #addPending(kind: PendingKind, first = false): boolean {
+    const text = this.#input.trim();
+    if (!this.canSteer) return false;
+    // It takes what the composer holds now: the attachments and skills, and the context read now (not when it goes out).
+    const attachments = this.#attachments.filter((a) => !a.implicit);
+    const keptIds = new Set(attachments.filter((a) => a.id).map((a) => a.id));
+    const context = this.#attachments.filter((a) => a.implicit && a.sends && !(a.id && keptIds.has(a.id))).map(readNow);
+    this.#attachments = this.#attachments.filter((a) => a.implicit);
+    const skills = this.#skills;
+    this.#skills = [];
+    const message = new PendingMessageViewModel(text, kind, () => this.strings, { attachments, context, skills, chat: this.#chat });
+    // Steers go ahead of queued messages, in the order they came.
+    const at = first ? 0 : kind === "steer" ? this.#pending.filter((p) => p.kind === "steer").length : this.#pending.length;
+    this.#pending = [...this.#pending.slice(0, at), message, ...this.#pending.slice(at)];
+    this.#input = "";
+    this.skillPicker.close();
+    // Refused while the turn waits for its slot or the host: the message then goes when the turn ends.
+    if (kind === "steer") this.#session?.requestYield();
+    this.notify();
+    return true;
+  }
+
+  // After a send or command ended: the waiting messages go now, the steers first and as one message (joined by a blank line, as
+  // VS Code joins them), then one queued message per turn. After a plain Stop, or when the chat cannot send, they go back into the
+  // composer.
+  #afterTurn(): void {
+    const stopped = this.#stoppedByPerson && !this.#sendAfterStop;
+    const failed = this.#beforeSendFailed;
+    this.#resetSteering();
+    const waiting = this.#pending;
+    if (waiting.length === 0) return;
+    if (stopped || failed || this.#disposed || !this.#ready || this.isAgentOff || this.#opening
+      || waiting.some((p) => p.took.chat !== this.#chat)) {
+      this.#returnPending(); // never into another chat (a host's `afterSend` may open one)
+      return;
+    }
+    let steers = 0;
+    while (waiting[steers]?.kind === "steer") steers++;
+    const taken = waiting.slice(0, Math.max(1, steers));
+    this.#pending = waiting.slice(taken.length);
+    const text = taken.map((p) => p.text).join("\n\n");
+    const skills = taken.flatMap((p) => p.took.skills);
+    const message = new PendingMessageViewModel(text, taken[0]!.kind, () => this.strings, {
+      attachments: taken.flatMap((p) => p.took.attachments),
+      context: taken[taken.length - 1]!.took.context, // the newest reading
+      skills: skills.filter((s, i) => skills.findIndex((x) => x.slug === s.slug) === i),
+      chat: this.#chat,
+    });
+    // Started at once: `#send` is busy before its first await, so no other send can come in between.
+    void this.#send(text, message);
+  }
+
+  #returnPending(): void {
+    const waiting = this.#pending;
+    if (waiting.length === 0) return;
+    this.#pending = [];
+    this.#restore(waiting);
+  }
+
+  // Waiting messages that do not go: their texts into the composer, before the draft, and their attachments and skills back.
+  #restore(waiting: readonly PendingMessageViewModel[]): void {
+    const draft = this.#input.trim();
+    this.#input = [...waiting.map((p) => p.text), ...(draft ? [draft] : [])].join("\n\n");
+    for (const a of waiting.flatMap((p) => p.took.attachments)) {
+      // Its item may have been kept again while the message waited.
+      if (!this.#attachments.includes(a) && !this.#keptCopy(a.id)) this.#attachments = [...this.#attachments, a];
+    }
+    for (const skill of waiting.flatMap((p) => p.took.skills)) {
+      if (!this.#skills.some((s) => s.slug === skill.slug)) this.#skills = [...this.#skills, skill];
+    }
+    this.notify();
   }
 
   /** Starts a new chat; the session is created with its first message. */
@@ -1247,6 +1424,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     if (this.#busy) return;
     this.#opening = undefined; // picked last: a chat still opening is dropped
     this.#leaveBypass();
+    this.#chat++;
     this.#session = undefined;
     this.#history = [];
     this.#loadedFrom = 0;
@@ -1276,6 +1454,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
       this.#leaveBypass();
       const grouped = groupTurns(session.transcript);
       const from = Math.max(0, grouped.length - this.#initialTurns);
+      this.#chat++;
       this.#session = session;
       this.#history = grouped;
       this.#loadedFrom = from;
@@ -1830,6 +2009,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
   }
 
   dispose(): void {
+    this.#disposed = true;
     this.#unsubscribe();
     this.#bypassAsk?.abort(abortError());
     this.grants.dispose();
@@ -1919,6 +2099,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
       for await (const event of this.#session.stream(text, { attachments, skills: picked, signal })) this.#apply(turn, event);
     } catch (error) {
       if (this.#choseToStop(signal, error)) {
+        this.#stoppedByPerson = true; // a stop from outside too (`ChatSession.stop()`): what waits goes back into the composer
         // A stop the person chose ends as stopped, never as "Something went wrong": Stop, Esc, or "Stop everything" (which stops the
         // session without this chat's signal) alike.
         this.#batcher.enqueue(() => turn.stop());

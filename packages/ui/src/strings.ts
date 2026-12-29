@@ -239,6 +239,18 @@ export interface UiStrings {
   // the skin's controls
   send: string;
   stop: string;
+  /** Steering (sdk 0.3.7): the Send button while a turn runs. The message goes after the turn's current step. */
+  sendAfterStep: string;
+  sendAfterStepTip: string;
+  /** The name of the menu button beside it, with the other ways to send while a turn runs. */
+  sendChoices: string;
+  sendWhenFinished: string;
+  stopAndSend: string;
+  /** The list of messages waiting to go out, for screen readers. */
+  pendingMessages: string;
+  pendingAfterStep: string;
+  pendingWhenFinished: string;
+  removePending: string;
   history: string;
   noHistory: string;
   deleteSession: string;
@@ -1273,6 +1285,15 @@ export const englishStrings: UiStrings = {
   close: "Close",
   send: "Send",
   stop: "Stop",
+  sendAfterStep: "Send after this step",
+  sendAfterStepTip: "The assistant finishes its current step, then reads your message (Enter)",
+  sendChoices: "More ways to send",
+  sendWhenFinished: "Send when the answer is finished",
+  stopAndSend: "Stop and send now",
+  pendingMessages: "Messages waiting to be sent",
+  pendingAfterStep: "Goes after this step",
+  pendingWhenFinished: "Goes when the answer is finished",
+  removePending: "Remove this message",
   history: "Chat history",
   noHistory: "No chats yet.",
   deleteSession: "Delete chat",
