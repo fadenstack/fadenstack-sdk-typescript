@@ -155,6 +155,8 @@ export const spanishStrings: UiStrings = {
   usedReferences: (count) => (count === 1 ? "Usó 1 referencia" : `Usó ${count} referencias`),
   part: (n) => `Parte ${n}`,
   source: "Fuente",
+  sourcesTitle: (sites) => (sites === 1 ? "Fuentes · 1 sitio" : `Fuentes · ${sites} sitios`),
+  sourceOpenName: (title, site) => `Abrir ${title} en ${site}`,
   greetingFallback: (agent) => `Pregunte a ${agent} lo que quiera.`,
   newChat: "Nuevo chat",
   yesterday: "Ayer",

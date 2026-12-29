@@ -111,6 +111,7 @@ export {
   type PartContext,
   type ToolCallState,
 } from "./parts.js";
+export type { SourceRow } from "./sources.js";
 export { ApprovalBroker, PendingApproval, PendingGrant } from "./approvalBroker.js";
 export {
   BypassPart,

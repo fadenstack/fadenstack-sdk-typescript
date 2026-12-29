@@ -14,6 +14,7 @@ import {
   TablePart,
   ToolCallPart,
   type ResponsePart,
+  type SourceRow,
   type UiStrings,
 } from "@fadenstack/ui";
 import { MAX_REASON_CHARS } from "@fadenstack/agents";
@@ -197,26 +198,51 @@ export function ReasoningView({ part }: { part: ReasoningPart; strings?: UiStrin
   );
 }
 
+/**
+ * The sources. With an address, a card: "Sources · 3 sites", each row with its number, title and site; a row with an address is a
+ * link that opens as a link in an answer does. Without any address it is "Used 3 references", a plain fold.
+ */
 export function CitationsView({ part }: { part: CitationsPart; strings?: UiStrings }): ReactElement {
   useViewModel(part);
   return (
-    <div className="fdn-collapsible">
+    <div className={part.hasSites ? "fdn-collapsible fdn-sources" : "fdn-collapsible"}>
       <button type="button" className="fdn-collapsible-head" aria-expanded={part.isExpanded} onClick={() => part.toggle()}>
         <Icon name="book" size={14} />
         <span>{part.title}</span>
         <span className={part.isExpanded ? "fdn-chevron fdn-open" : "fdn-chevron"}><Icon name="chevron" size={14} /></span>
       </button>
-      {part.isExpanded && (
+      {part.isExpanded && (part.hasSites ? (
+        <ol className="fdn-source-rows">
+          {part.rows.map((row) => <li key={row.number}><SourceLine row={row} /></li>)}
+        </ol>
+      ) : (
         <ol className="fdn-citations">
-          {part.citations.map((c, i) => (
-            <li key={i} dir="auto">
-              {c.title}
-              {c.detail && <span className="fdn-muted"> · {c.detail}</span>}
+          {part.rows.map((row) => (
+            <li key={row.number} dir="auto">
+              {row.title}
+              {row.detail && <span className="fdn-muted"> · {row.detail}</span>}
             </li>
           ))}
         </ol>
-      )}
+      ))}
     </div>
+  );
+}
+
+function SourceLine({ row }: { row: SourceRow }): ReactElement {
+  const line = (
+    <>
+      <span className="fdn-source-number">{row.number}</span>
+      <span className="fdn-source-text">
+        <span dir="auto">{row.title}</span>
+        {row.secondary && <span className="fdn-source-where" dir="auto">{row.secondary}</span>}
+      </span>
+    </>
+  );
+  return row.address ? (
+    <a className="fdn-source" href={row.address} target="_blank" rel="noopener noreferrer" title={row.address} aria-label={row.accessibleName}>{line}</a>
+  ) : (
+    <div className="fdn-source">{line}</div>
   );
 }
 

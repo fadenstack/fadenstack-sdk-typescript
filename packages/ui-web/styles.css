@@ -1465,6 +1465,53 @@
   color: var(--fdn-text-muted);
 }
 
+/* The sources card: "Sources · 3 sites" with a numbered row per source. A row with an address is a link and answers the pointer.
+   The quiet lines are muted, not faint: muted keeps 4.5:1 on the row's hover colour. The rows are 8 px: concentric with the card. */
+.fdn-sources {
+  max-width: 640px;
+  padding: 4px;
+  border: 1px solid var(--fdn-hairline);
+  border-radius: var(--fdn-radius);
+}
+
+.fdn-source-rows {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fdn-source {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: var(--fdn-text);
+  text-decoration: none;
+}
+
+a.fdn-source:hover {
+  background: var(--fdn-surface-hover);
+}
+
+.fdn-source-number,
+.fdn-source-where {
+  color: var(--fdn-text-muted);
+  font-size: 11.5px;
+}
+
+.fdn-source-number {
+  flex: none;
+  min-width: 18px;
+}
+
+.fdn-source-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .fdn-card {
   padding: 10px 12px;
   border: 1px solid var(--fdn-hairline);

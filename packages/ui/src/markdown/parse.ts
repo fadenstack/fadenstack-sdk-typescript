@@ -14,6 +14,11 @@ export interface PlacedBlock {
 // through the host's openLink, not through Markdown. .NET: the same rule (PanelLinkPolicy.OpensFromAnswer).
 const SAFE_LINK = /^https?:/i;
 
+/** @internal Whether an address from the outside may be a link: the rule for links in an answer, and for the sources card's rows. */
+export function opensFromAnswer(href: string): boolean {
+  return SAFE_LINK.test(href.trim());
+}
+
 /** Markdown (GitHub's flavour) as blocks, with each block's offset in `source`. */
 export function parseBlocks(source: string, keyPrefix = "b"): PlacedBlock[] {
   const tokens = new CappedLexer(0).lex(source);
@@ -170,7 +175,7 @@ function inlines(tokens: Token[] | undefined): Inline[] {
       case "link": {
         const l = token as Tokens.Link;
         const children = inlines(l.tokens);
-        if (SAFE_LINK.test(l.href.trim())) out.push({ kind: "link", href: l.href.trim(), children });
+        if (opensFromAnswer(l.href)) out.push({ kind: "link", href: l.href.trim(), children });
         else out.push(...children);
         break;
       }

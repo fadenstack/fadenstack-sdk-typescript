@@ -11,6 +11,7 @@ import { csvFileName, tableToCsv } from "./csv.js";
 import type { FileToSave, SaveFile } from "./files.js";
 import { Observable } from "./observable.js";
 import { writeClipboard, type Clipboard } from "./services.js";
+import { sourceRow, type SourceRow } from "./sources.js";
 import type { UiStrings } from "./strings.js";
 
 /**
@@ -732,31 +733,73 @@ export class NoticePart extends ResponsePart {
   }
 }
 
+/** One reference an answer used. */
 export interface Citation {
   title: string;
   detail?: string;
   score?: number;
+  /** The page the source came from, when it has one. Only an `http` or `https` address without a user name becomes a link. 0.3.7. */
+  address?: string;
+  /**
+   * The part of a document the source is, when the gateway says: the card writes "Part 3" from it in the panel's language,
+   * so a language switch reaches it (`detail` is that text as it was written when the source came in). 0.3.7.
+   */
+  chunk?: number;
 }
 
-/** "Used 3 references", expandable. */
+/**
+ * "Sources · 3 sites": the pages and documents an answer used, each with its number, title and site. A source with an
+ * address opens in one click. Without any address (a knowledge source of documents) it is "Used 3 references".
+ */
 export class CitationsPart extends ResponsePart {
+  /** The most rows one card shows. 0.3.7. */
+  static readonly maxRows = 100;
+  /** Up to this many sources the card opens by itself; a longer list starts folded, so the answer stays in view. 0.3.7. */
+  static readonly openRows = 5;
+
   readonly kind = "citations";
   readonly #context: PartContext;
   #citations: readonly Citation[];
-  #expanded = false;
+  #expanded: boolean;
+  #openedByPerson = false; // the person opened or closed it: a growing list no longer folds it on its own
+  #rows: { readonly strings: UiStrings; readonly rows: readonly SourceRow[] } | undefined;
 
   constructor(context: PartContext, citations: readonly Citation[]) {
     super();
     this.#context = context;
-    this.#citations = citations;
+    this.#citations = citations.slice(0, CitationsPart.maxRows);
+    this.#expanded = this.hasSites && this.#citations.length <= CitationsPart.openRows;
   }
 
   get citations(): readonly Citation[] {
     return this.#citations;
   }
 
+  /** The same references as lines of the card, numbered from 1, in the panel's language. 0.3.7. */
+  get rows(): readonly SourceRow[] {
+    const strings = this.#context.strings;
+    if (this.#rows?.strings !== strings) {
+      this.#rows = { strings, rows: this.#citations.map((c, i) => sourceRow(i + 1, c, strings)) };
+    }
+    return this.#rows.rows;
+  }
+
+  /**
+   * At least one source has an address: the card is "Sources · 3 sites" with the sites. Otherwise it is "Used 3
+   * references", folded. 0.3.7.
+   */
+  get hasSites(): boolean {
+    return this.rows.some((r) => r.address !== undefined);
+  }
+
+  /** How many different sites the sources are from. 0.3.7. */
+  get siteCount(): number {
+    return new Set(this.rows.flatMap((r) => (r.site === undefined ? [] : [r.site]))).size;
+  }
+
   get title(): string {
-    return this.#context.strings.usedReferences(this.#citations.length);
+    const strings = this.#context.strings;
+    return this.hasSites ? strings.sourcesTitle(this.siteCount) : strings.usedReferences(this.#citations.length);
   }
 
   get isExpanded(): boolean {
@@ -764,13 +807,19 @@ export class CitationsPart extends ResponsePart {
   }
 
   toggle(): void {
+    this.#openedByPerson = true;
     this.#expanded = !this.#expanded;
     this.notify();
   }
 
   /** @internal */
   add(more: readonly Citation[]): void {
-    this.#citations = [...this.#citations, ...more];
+    const hadSites = this.hasSites;
+    this.#citations = [...this.#citations, ...more].slice(0, CitationsPart.maxRows);
+    this.#rows = undefined;
+    const long = this.#citations.length > CitationsPart.openRows;
+    if (!hadSites && this.hasSites && !long) this.#expanded = true;
+    else if (long && !this.#openedByPerson) this.#expanded = false;
     this.notify();
   }
 }

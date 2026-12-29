@@ -1,6 +1,7 @@
 import { RECEIPT_EVENT, eventKind, type FadenstackEvent } from "@fadenstack/client";
 
 import { CitationsPart, NoticePart, type Citation, type PartContext } from "./parts.js";
+import { oneLine, siteOf, sourceAddress } from "./sources.js";
 import { picturesUnchecked, type UiStrings } from "./strings.js";
 import type { TurnViewModel } from "./turn.js";
 
@@ -15,20 +16,33 @@ export interface AgentEventRenderer {
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json | undefined => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : undefined);
+const text = (v: unknown): string | undefined => (typeof v === "string" ? v : typeof v === "number" ? String(v) : undefined);
+
+/** The longest title a source's row shows. */
+const MAX_SOURCE_TITLE_CHARS = 200;
+
+/** One source of a `faden.citations` event as a citation: its title one clean line, its address only where it may open. */
+function citation(source: Json, context: PartContext): Citation {
+  const url = sourceAddress(text(source["url"]) ?? text(source["uri"]));
+  // A source with an address is a page: its title first. One without is a document, as it always was.
+  const name = url ? text(source["title"]) ?? text(source["source"]) ?? text(source["document_id"])
+    : text(source["source"]) ?? text(source["document_id"]) ?? text(source["title"]);
+  const made: Citation = { title: oneLine(name, MAX_SOURCE_TITLE_CHARS) || (url ? siteOf(url) : context.strings.source) };
+  if (url) made.address = url.href;
+  const chunk = source["chunk"];
+  if (typeof chunk === "number" && Number.isInteger(chunk)) {
+    made.chunk = chunk;
+    made.detail = context.strings.part(chunk);
+  }
+  if (typeof source["score"] === "number") made.score = source["score"];
+  return made;
+}
 
 export const citationsRenderer: AgentEventRenderer = {
   render(event, turn, context) {
     if (eventKind(event) !== "faden.citations") return false;
     const sources = obj(event.value)?.["sources"];
-    const citations: Citation[] = (Array.isArray(sources) ? sources : []).map((s: unknown) => {
-      const source = obj(s) ?? {};
-      const citation: Citation = {
-        title: String(source["source"] ?? source["document_id"] ?? context.strings.source),
-      };
-      if (typeof source["chunk"] === "number") citation.detail = context.strings.part(source["chunk"]);
-      if (typeof source["score"] === "number") citation.score = source["score"];
-      return citation;
-    });
+    const citations = (Array.isArray(sources) ? sources : []).slice(0, CitationsPart.maxRows).map((s: unknown) => citation(obj(s) ?? {}, context));
     if (!citations.length) return true;
     const last = turn.parts[turn.parts.length - 1];
     if (last instanceof CitationsPart) last.add(citations);

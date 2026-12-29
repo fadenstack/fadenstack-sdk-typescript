@@ -154,6 +154,8 @@ export const chineseSimplifiedStrings: UiStrings = {
   usedReferences: (count) => `引用了 ${count} 个来源`,
   part: (n) => `第 ${n} 部分`,
   source: "来源",
+  sourcesTitle: (sites) => `来源 · ${sites} 个网站`,
+  sourceOpenName: (title, site) => `在 ${site} 打开 ${title}`,
   greetingFallback: (agent) => `您可以向 ${agent} 提出任何问题。`,
   newChat: "新建聊天",
   yesterday: "昨天",

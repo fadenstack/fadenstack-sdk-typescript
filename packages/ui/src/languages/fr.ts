@@ -156,6 +156,8 @@ export const frenchStrings: UiStrings = {
   usedReferences: (count) => (count <= 1 ? `${count} référence utilisée` : `${count} références utilisées`),
   part: (n) => `Partie ${n}`,
   source: "Source",
+  sourcesTitle: (sites) => (sites <= 1 ? `Sources · ${sites} site` : `Sources · ${sites} sites`),
+  sourceOpenName: (title, site) => `Ouvrir ${title} sur ${site}`,
   greetingFallback: (agent) => `Posez votre question à ${agent}.`,
   newChat: "Nouvelle conversation",
   yesterday: "Hier",

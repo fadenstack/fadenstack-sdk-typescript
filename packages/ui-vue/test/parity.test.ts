@@ -6,7 +6,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createElement } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { ApprovalPart, AttachmentViewModel, MemoryPromptStore, ToolCallPart, germanStrings, withStrings, type AgentChatViewModel, type TurnLease } from "@fadenstack/ui";
+import { ApprovalPart, AttachmentViewModel, CitationsPart, MemoryPromptStore, ToolCallPart, germanStrings, withStrings, type AgentChatViewModel, type TurnLease } from "@fadenstack/ui";
 import { AgentAvatar as ReactAvatar, ChatPanel as ReactPanel } from "@fadenstack/ui-react";
 import { AgentAvatar as VueAvatar, ChatPanel as VuePanel } from "@fadenstack/ui-vue";
 
@@ -49,6 +49,17 @@ describe("the Vue panel draws what the React panel draws", () => {
     await sending;
     await panels.same();
     for (const part of chat.turns[0]!.parts) if ("toggle" in part && typeof part.toggle === "function") (part.toggle as () => void)();
+    await panels.same();
+  });
+
+  it("for the sources card: links and plain rows, open and folded", async () => {
+    const sources = [{ title: "Search results", url: "https://github.com/s" }, { source: "notes.docx", chunk: 2 }];
+    const { chat } = await chatWith(() => ({ text: "Done.", events: [{ type: "CUSTOM", name: "faden.citations", value: { sources } }] }));
+    const panels = both(chat);
+    await chat.send("Search.");
+    await panels.same();
+    expect(document.querySelector(".fdn-sources a.fdn-source")).toBeTruthy();
+    (chat.turns[0]!.parts.find((p) => p instanceof CitationsPart) as CitationsPart).toggle();
     await panels.same();
   });
 

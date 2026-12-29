@@ -149,6 +149,10 @@ export interface UiStrings {
   part(number: number): string;
   /** A reference without a name. */
   source: string;
+  /** The sources card's header, "Sources · 3 sites": how many different sites the sources are from. */
+  sourcesTitle(sites: number): string;
+  /** What a screen reader says for a source with an address: "Open {title} on {site}". */
+  sourceOpenName(title: string, site: string): string;
   // the chat
   greetingFallback(agent: string): string;
   newChat: string;
@@ -1209,6 +1213,8 @@ export const englishStrings: UiStrings = {
   usedReferences: (count) => (count === 1 ? "Used 1 reference" : `Used ${count} references`),
   part: (n) => `Part ${n}`,
   source: "Source",
+  sourcesTitle: (sites) => (sites === 1 ? "Sources · 1 site" : `Sources · ${sites} sites`),
+  sourceOpenName: (title, site) => `Open ${title} on ${site}`,
   greetingFallback: (agent) => `Ask ${agent} anything.`,
   newChat: "New chat",
   yesterday: "Yesterday",
