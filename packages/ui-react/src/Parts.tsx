@@ -18,7 +18,7 @@ import {
   type UiStrings,
 } from "@fadenstack/ui";
 import { MAX_REASON_CHARS } from "@fadenstack/agents";
-import { approvalIcon, diffMarker, noticeIcon, noticeRole, toolBadges, toolClassName, toolDecisionClassName, toolLineName, toolStatusIcon } from "@fadenstack/ui-web";
+import { approvalIcon, diffMarker, noticeIcon, noticeRole, toolBadges, toolClassName, toolDangerBadge, toolDecisionClassName, toolLineName, toolStatusIcon } from "@fadenstack/ui-web";
 
 import { BypassCardView, GrantCardView } from "./Grants.js";
 import { useViewModel } from "./hooks.js";
@@ -61,6 +61,7 @@ export function MarkdownView({ part, strings }: { part: MarkdownPart; strings: U
 export function ToolCallView({ part, strings }: { part: ToolCallPart; strings: UiStrings }): ReactElement {
   useViewModel(part);
   const status = toolStatusIcon(part);
+  const danger = toolDangerBadge(part);
   return (
     <div className={toolClassName(part)}>
       <button type="button" className="fdn-tool-line" aria-expanded={part.isExpanded} disabled={!part.hasDetails}
@@ -74,7 +75,14 @@ export function ToolCallView({ part, strings }: { part: ToolCallPart; strings: U
       </button>
       {part.isExpanded && (
         <div className="fdn-tool-details">
-          {/* What the folded approval card said: why it asked, what the call acts on, the reason given for declining. */}
+          {/* What the folded approval card said: a danger badge and an MCP tool's origin, why it asked, what the call acts on,
+              the reason given for declining, and the arguments where the line has none of its own. */}
+          {(danger || part.sourceLine) && (
+            <div className="fdn-tool-source">
+              {danger && <span className={danger.className}>{danger.text}</span>}
+              {part.sourceLine && <span className="fdn-approval-from"><Icon name="extension" size={14} /><span>{part.sourceLine}</span></span>}
+            </div>
+          )}
           {part.whyAsked && <p className="fdn-tool-why" dir="auto">{part.whyAsked}</p>}
           {part.target && <p className="fdn-tool-target" dir="auto">{part.target}</p>}
           {part.declinedReasonText && <p className="fdn-tool-reason" dir="auto">{part.declinedReasonText}</p>}
@@ -82,6 +90,7 @@ export function ToolCallView({ part, strings }: { part: ToolCallPart; strings: U
             <>
               <div className="fdn-label">{strings.arguments}</div>
               <pre dir="auto">{part.argumentsText}</pre>
+              {part.argumentsNote && <p className="fdn-tool-why fdn-tool-args-note" dir="auto">{part.argumentsNote}</p>}
             </>
           )}
           {part.resultText && (

@@ -136,9 +136,10 @@ Call `chat.dispose()` when you remove the panel. It stops a running turn and sto
   for a tool from a local MCP server, where it comes from ("From Files, an MCP server on this computer") with the
   server's own hint (only reads, may delete or overwrite). Once answered, a card folds into its tool's line, which says the answer in the card's own words ("Allowed",
   "Allowed for this chat", "Denied"). Opened, the line shows why the card asked, the target and the reason for a
-  decline. A card that waits, or one with no tool line, stays a card. In the view model: `ApprovalPart.titleParts`,
-  `sourceLine`, `hasSourceLine`, `reason` and `isFolded`. A host's own `PartRenderer` for approval cards must check
-  `isFolded` itself.
+  decline. It also keeps the card's badge for a destructive or unclassified tool, the MCP server it came from, and a
+  server tool's arguments. A card that waits, or one with no tool line, stays a card. In the view model:
+  `ApprovalPart.titleParts`, `sourceLine`, `hasSourceLine`, `reason` and `isFolded`. A host's own `PartRenderer` for
+  approval cards must check `isFolded` itself.
 - **Refusals and limits are notices.** A refused prompt is marked "Not sent", with Edit and resend.
 - **Reasoning and citations** are collapsible. A PII notice says how many values of which kind were kept from the
   model, in the panel's language ("85 values kept from the model: location (38), person (21)"). `UiStrings.piiTypes` names the

@@ -951,7 +951,16 @@
   font: 12px/1.5 var(--fdn-mono);
 }
 
-/* What the folded card said, above the call's arguments: why it asked, what it acts on, the reason given for declining. */
+/* What the folded card said, above the call's arguments: its danger badge and where an MCP tool comes from, why it asked,
+   what it acts on, the reason given for declining. */
+.fdn-tool-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0 0 8px;
+}
+
 .fdn-tool-why,
 .fdn-tool-target,
 .fdn-tool-reason {
@@ -970,6 +979,7 @@
 }
 
 .fdn-tool-details > p:last-child,
+.fdn-tool-details > .fdn-tool-source:last-child,
 .fdn-tool-details pre:last-child {
   margin-bottom: 0;
 }

@@ -290,6 +290,51 @@ describe("an answered approval card folds into its tool's line", () => {
     expect([allowed.isFolded, declined.isFolded, redrawn]).toEqual([false, true, 1]);
   });
 
+  // A server tool's line has no arguments of its own, and its class is not on it: what the card showed comes with it.
+  const deletesOnServer = (argumentsEvent: Record<string, unknown>): FakeModel => () => ({
+    gatewayTool: { name: "wiki_delete", approval: { message: "Deleting needs your OK.", toolClass: "destructive", argumentsEvent } },
+    text: "Done.",
+  });
+
+  it.each([
+    ["whole", { arguments: '{"page":7}' }, "page: 7", ""],
+    ["shortened", { arguments: '{"page":7', argumentsTruncated: true }, '{"page":7', englishStrings.approvalArgumentsShortened],
+  ])("keeps a server tool's approved arguments (%s) and its danger badge on the opened line", async (_kind, sent, shown, note) => {
+    const { vm, open } = await chat(deletesOnServer(sent));
+    const sending = vm.send("Delete page 7.");
+    const card = await pendingCard(() => vm.turns[0]);
+    const line = () => lineOf(vm.turns[0]!);
+    card.allow();
+    await sending;
+
+    expect([line().hasDetails, line().argumentsText, line().argumentsNote]).toEqual([true, "", ""]); // formatted once opened
+    line().toggle();
+    expect(card.argumentsText).toBe(shown);
+    expect([line().argumentsText, line().argumentsNote, line().dangerLabel, line().sourceLine]).toEqual([shown, note, englishStrings.serverTool, ""]);
+
+    const again = await open(); // the transcript keeps the class, not the arguments, as for the card
+    await again.openSession(vm.currentSessionId!);
+    expect([lineOf(again.turns[0]!).dangerLabel, lineOf(again.turns[0]!).decision]).toEqual([englishStrings.serverTool, "Allowed"]);
+  });
+
+  it("keeps the badge and the origin of an MCP tool's card on the opened line, once answered", () => {
+    const texts = context();
+    const turn = new TurnViewModel(texts, undefined, "Go.", new Date());
+    turn.toolStarted({ ...started("call-1"), source: "mcp", toolClass: "unknown" });
+    const card = new ApprovalPart(texts, { ...request("call-1"), source: "mcp", server: "Files", toolClass: "unknown" }, "pending");
+    turn.addApprovalPart(card);
+    const line = lineOf(turn);
+    expect([line.dangerLabel, line.sourceLine, line.hasDetails]).toEqual(["", "", false]); // the card still shows them itself
+    card.setState("approved");
+    expect([line.dangerLabel, line.sourceLine, line.hasDetails])
+      .toEqual([englishStrings.approvalClass.unknown, "From Files, an MCP server on this computer", true]);
+  });
+
+  it("puts no danger badge on the line for a card that showed none", () => {
+    const { line } = answered("approved");
+    expect([line.dangerLabel, line.sourceLine]).toEqual(["", ""]);
+  });
+
   it("says the answer in the next language too", () => {
     const texts = context();
     const { turn, line } = answered("approved", texts);

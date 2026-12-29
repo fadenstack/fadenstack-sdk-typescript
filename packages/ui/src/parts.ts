@@ -288,8 +288,8 @@ export class ToolCallPart extends ResponsePart {
   }
 
   get hasDetails(): boolean {
-    return Object.keys(this.#arguments ?? {}).length > 0 || !!this.#result
-      || this.whyAsked !== "" || this.target !== "" || this.declinedReasonText !== "";
+    return this.#hasArguments || !!this.#result || !!this.#cardArguments?.argumentsText || this.dangerLabel !== ""
+      || this.sourceLine !== "" || this.whyAsked !== "" || this.target !== "" || this.declinedReasonText !== "";
   }
 
   /**
@@ -313,6 +313,20 @@ export class ToolCallPart extends ResponsePart {
   get isDecisionRefused(): boolean {
     const state = this.#folded?.state;
     return state === "denied" || state === "expired";
+  }
+
+  /**
+   * The folded card's badge words for a destructive or unclassified call (`ApprovalPart.isDangerous`), for the opened line; ""
+   * otherwise. 0.3.7.
+   */
+  get dangerLabel(): string {
+    const card = this.#folded;
+    return card?.isDangerous ? card.classLabel : "";
+  }
+
+  /** "From Files, an MCP server on this computer" of a folded card, for the opened line; "" otherwise. 0.3.7. */
+  get sourceLine(): string {
+    return this.#folded?.sourceLine ?? "";
   }
 
   /** Why the folded card asked (`ApprovalPart.reason`), for the opened line; "" otherwise. .NET: `WhyAsked`. */
@@ -352,10 +366,28 @@ export class ToolCallPart extends ResponsePart {
     return this.#approval?.isFolded ? this.#approval : undefined;
   }
 
-  /** Formatted only when expanded. */
+  /**
+   * Formatted only when expanded. A line with no arguments of its own (a server tool's) shows those its folded card showed
+   * (`ApprovalPart.argumentsText`).
+   */
   get argumentsText(): string {
-    if (!this.#expanded || !this.#arguments || Object.keys(this.#arguments).length === 0) return "";
-    return JSON.stringify(this.#arguments, null, 2);
+    if (!this.#expanded) return "";
+    if (this.#hasArguments) return JSON.stringify(this.#arguments, null, 2);
+    return this.#cardArguments?.argumentsText ?? "";
+  }
+
+  /** "The arguments are shortened." under a folded card's arguments that were, when the line shows them; "" otherwise. 0.3.7. */
+  get argumentsNote(): string {
+    return this.#expanded ? (this.#cardArguments?.argumentsNote ?? "") : "";
+  }
+
+  get #hasArguments(): boolean {
+    return Object.keys(this.#arguments ?? {}).length > 0;
+  }
+
+  // The folded card whose arguments the line shows: one whose call's arguments the line does not have itself.
+  get #cardArguments(): ApprovalPart | undefined {
+    return this.#hasArguments ? undefined : this.#folded;
   }
 
   get resultText(): string {

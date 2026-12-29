@@ -52,6 +52,25 @@ describe("the Vue panel draws what the React panel draws", () => {
     await panels.same();
   });
 
+  it("for an opened server tool line: the danger badge and the arguments its card showed", async () => {
+    const argumentsEvent = { arguments: '{"page":7', argumentsTruncated: true as const };
+    const { chat } = await chatWith(() => ({
+      gatewayTool: { name: "wiki_delete", approval: { message: "Deleting needs your OK.", toolClass: "destructive", argumentsEvent } },
+      text: "Done.",
+    }));
+    const panels = both(chat);
+    const sending = chat.send("Delete page 7.");
+    await waitUntil(() => chat.turns[0]?.parts.some((p) => p instanceof ApprovalPart) ?? false);
+    (chat.turns[0]!.parts.find((p) => p instanceof ApprovalPart) as ApprovalPart).allow();
+    await sending;
+    (chat.turns[0]!.parts.find((p) => p instanceof ToolCallPart) as ToolCallPart).toggle();
+    await panels.same();
+    const details = document.querySelector(".fdn-tool-details")!;
+    expect(details.querySelector(".fdn-tool-source .fdn-badge.fdn-class-destructive")!.textContent).toBe("Server tool");
+    expect(details.querySelector("pre")!.textContent).toBe('{"page":7');
+    expect(details.querySelector(".fdn-tool-args-note")!.textContent).toBe("The arguments are shortened.");
+  });
+
   it("for the sources card: links and plain rows, open and folded", async () => {
     const sources = [{ title: "Search results", url: "https://github.com/s" }, { source: "notes.docx", chunk: 2 }];
     const { chat } = await chatWith(() => ({ text: "Done.", events: [{ type: "CUSTOM", name: "faden.citations", value: { sources } }] }));

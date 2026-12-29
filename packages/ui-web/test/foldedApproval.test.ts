@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import postcss, { type Declaration, type Rule } from "postcss";
 
 import { ApprovalPart, MemoryClipboard, ToolCallPart, TurnViewModel, englishStrings, type ApprovalState, type PartContext } from "@fadenstack/ui";
-import { toolClassName, toolDecisionClassName, toolLineName } from "@fadenstack/ui-web";
+import { toolClassName, toolDangerBadge, toolDecisionClassName, toolLineName } from "@fadenstack/ui-web";
 
 // The web skin of the folded approval card (0.3.7): what the tool line is called and classed, and the colours of the answer on it.
 
@@ -35,6 +35,19 @@ describe("the tool line with a folded approval card", () => {
     expect(toolClassName(denied)).toBe("fdn-tool fdn-tool-denied fdn-tool-decided");
     expect(toolDecisionClassName(denied)).toBe("fdn-tool-decision fdn-tool-decision-refused");
     expect(toolLineName(denied, englishStrings)).toContain("fill_field was not run, Denied");
+  });
+
+  it("gives the opened line the danger badge of a destructive call's card, and none else", () => {
+    const badge = (toolClass: "write" | "destructive" | "unknown", state: ApprovalState) => {
+      const turn = new TurnViewModel(context, undefined, "Go.", new Date());
+      turn.toolStarted({ type: "tool_started", turnId: "t", callId: "c", name: "delete_page", source: "host", toolClass, arguments: {} });
+      const request = { callId: "c", toolName: "delete_page", toolClass, source: "host", reason: "", arguments: {} };
+      turn.addApprovalPart(new ApprovalPart(context, request, state));
+      return toolDangerBadge(turn.parts.find((p): p is ToolCallPart => p instanceof ToolCallPart)!);
+    };
+    expect(badge("destructive", "approved")).toEqual({ text: englishStrings.approvalClass.destructive, className: "fdn-badge fdn-class-destructive" });
+    expect(badge("unknown", "denied")).toEqual({ text: englishStrings.approvalClass.unknown, className: "fdn-badge fdn-class-unknown" });
+    expect([badge("write", "approved"), badge("destructive", "pending")]).toEqual([undefined, undefined]);
   });
 
   it("is as before without a card, and while the card waits", () => {

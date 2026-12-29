@@ -45,6 +45,12 @@ export function toolBadges(part: ToolCallPart, strings: UiStrings): Badge[] {
   return [];
 }
 
+/** The badge of a destructive or unclassified call on its opened line, styled as on the card that folded into it. */
+export function toolDangerBadge(part: ToolCallPart): Badge | undefined {
+  const text = part.dangerLabel;
+  return text ? { text, className: `fdn-badge fdn-class-${part.approval!.request.toolClass}` } : undefined;
+}
+
 export function approvalIcon(part: ApprovalPart): IconName {
   return part.isDangerous ? "warning" : "shield";
 }

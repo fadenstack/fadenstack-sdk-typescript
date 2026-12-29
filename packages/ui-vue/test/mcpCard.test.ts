@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { FadenstackClient, loginWithPassword } from "@fadenstack/client";
 import { FadenstackAgent, MemorySessionStore, type AgentTool } from "@fadenstack/agents";
-import { AgentChatViewModel, ApprovalBroker, ApprovalPart, germanStrings, immediateScheduler, type AgentChatOptions } from "@fadenstack/ui";
+import { AgentChatViewModel, ApprovalBroker, ApprovalPart, ToolCallPart, germanStrings, immediateScheduler, type AgentChatOptions } from "@fadenstack/ui";
 import { ChatPanel as ReactPanel } from "@fadenstack/ui-react";
 import { ChatPanel as VuePanel } from "@fadenstack/ui-vue";
 import { FakeGateway, lastToolResults } from "@fadenstack/testing";
@@ -64,6 +64,21 @@ describe("the card of a local MCP tool in both skins", () => {
       expect(row.querySelector(".fdn-approval-from")!.textContent).toBe("From Files, an MCP server on this computer");
       expect(row.querySelector(".fdn-approval-from svg")).not.toBeNull();
       expect(card.querySelector(".fdn-approval-reason")!.textContent).toBe("Your organisation has not checked this tool. The server says it only reads.");
+    }
+  });
+
+  it("keeps the badge and the server on the opened tool line once answered", async () => {
+    const { chat, roots, same } = await pendingCard(mcpTool({ readOnlyHint: true }));
+    (chat.turns[0]!.parts.find((p) => p instanceof ApprovalPart) as ApprovalPart).allow();
+    await waitUntil(() => !chat.isBusy);
+    (chat.turns[0]!.parts.find((p) => p instanceof ToolCallPart) as ToolCallPart).toggle();
+    await act(async () => {});
+    await flushPromises();
+    same();
+    for (const root of roots) {
+      const row = root.querySelector(".fdn-tool-details .fdn-tool-source")!;
+      expect(row.querySelector(".fdn-badge.fdn-class-unknown")!.textContent).toBe("Unclassified");
+      expect(row.querySelector(".fdn-approval-from")!.textContent).toBe("From Files, an MCP server on this computer");
     }
   });
 
