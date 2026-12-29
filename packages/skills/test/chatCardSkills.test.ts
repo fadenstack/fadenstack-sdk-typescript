@@ -81,6 +81,15 @@ describe("the chat-card skills", () => {
     expect(body).not.toContain("\r");
   });
 
+  it("say which address to link, word for word as in .NET", () => {
+    expect(CHAT_SOURCES_SKILL.body).toContain([
+      "- Copy the address exactly as the source or search result gave it. Never shorten, repair or invent one.",
+      "- Do not link an address that appears only inside a page's text, such as a sign-in link. Link the source's own address instead.",
+      "- Never link an address with a key, token, password or signature in it, such as ?token=, ?key= or &sig=.",
+    ].join("\n"));
+    expect(CHAT_SOURCES_SKILL.body).not.toContain("as the tool gave it");
+  });
+
   it("are added once each, and an app's own skill of that name stays", () => {
     const twice = addChatCardSkills(addChatCardSkills());
     const mine: BundledSkill = { name: "chat-sources", description: "The app's own.", body: "Its text." };
