@@ -197,12 +197,22 @@ describe("ChatPanel", () => {
     const reason = document.querySelector(".fdn-approval-declined")!;
     expect([reason.textContent, reason.getAttribute("dir"), reason.querySelector("b")]).toEqual(["Your reason: Wrong <b>field</b>.", "auto", null]);
 
-    // Its line comes: the card on screen goes, with no element left.
+    // A later line under its id does not take a card that was not allowed: it stays on screen.
     act(() => {
       turn.toolStarted({ type: "tool_started", turnId: "t", callId: "c", name: "fill_field", source: "host", toolClass: "write", arguments: {} });
     });
-    expect(document.body.textContent).toBe("");
-    expect(document.querySelector(".fdn-approval")).toBeNull();
+    expect(document.querySelector(".fdn-approval-state")!.textContent).toBe("Denied");
+
+    // An allowed card's line comes: that card goes, with no element left.
+    const allowed = new ApprovalPart(context, { ...request, callId: "d" }, "approved");
+    turn.addApprovalPart(allowed);
+    const { container } = render(<ApprovalView part={allowed} strings={englishStrings} />);
+    expect(container.querySelector(".fdn-approval")).not.toBeNull();
+    act(() => {
+      turn.toolStarted({ type: "tool_started", turnId: "t", callId: "d", name: "fill_field", source: "host", toolClass: "write", arguments: {} });
+    });
+    expect(container.textContent).toBe("");
+    expect(container.querySelector(".fdn-approval")).toBeNull();
   });
 
   it("lets the user say why they decline: the link opens a box, Esc closes it without deciding, Deny sends the reason", async () => {

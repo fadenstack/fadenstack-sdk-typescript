@@ -156,11 +156,21 @@ describe("ChatPanel (Vue)", () => {
     const reason = wrapper.find(".fdn-approval-declined");
     expect([reason.text(), reason.attributes("dir"), reason.find("b").exists()]).toEqual(["Your reason: Wrong <b>field</b>.", "auto", false]);
 
-    // Its line comes: the card on screen goes, with no element left.
+    // A later line under its id does not take a card that was not allowed: it stays on screen.
     turn.toolStarted({ type: "tool_started", turnId: "t", callId: "c", name: "fill_field", source: "host", toolClass: "write", arguments: {} });
     await flushPromises();
-    expect(wrapper.find(".fdn-approval").exists()).toBe(false);
-    expect(wrapper.text()).toBe("");
+    expect(wrapper.find(".fdn-approval-state").text()).toBe("Denied");
+
+    // An allowed card's line comes: that card goes, with no element left.
+    const allowed = new ApprovalPart(context, { ...request, callId: "d" }, "approved");
+    turn.addApprovalPart(allowed);
+    const folding = mount(ApprovalView, { props: { part: allowed, strings: englishStrings } });
+    wrappers.push(folding);
+    expect(folding.find(".fdn-approval").exists()).toBe(true);
+    turn.toolStarted({ type: "tool_started", turnId: "t", callId: "d", name: "fill_field", source: "host", toolClass: "write", arguments: {} });
+    await flushPromises();
+    expect(folding.find(".fdn-approval").exists()).toBe(false);
+    expect(folding.text()).toBe("");
   });
 
   it("offers Allow for this chat and Allow always for a tool that changes something", async () => {

@@ -346,12 +346,13 @@ export class TurnViewModel extends Observable {
 
   /**
    * A line that comes after its card (a reopened chat, a call the turn had no line for yet) takes the card: the newest one
-   * without a line that was allowed, as a server tool starts only then, else the newest one without a line.
+   * without a line that was allowed, as a server tool starts only then. A card that was not allowed stays a card: a declined
+   * server call has no line (`faden.tool_denied` is a notice), so a later call under the same id must not take its answer.
    */
   #linkCard(tool: ToolCallPart): void {
-    const free = this.#parts.filter((p): p is ApprovalPart =>
-      p instanceof ApprovalPart && p.tool === undefined && p.request.callId === tool.callId && p.toolName === tool.name).reverse();
-    const card = free.find((p) => p.state.startsWith("approved")) ?? free[0];
+    const card = this.#parts.filter((p): p is ApprovalPart =>
+      p instanceof ApprovalPart && p.tool === undefined && p.request.callId === tool.callId && p.toolName === tool.name)
+      .reverse().find((p) => p.state.startsWith("approved"));
     if (card) this.#link(tool, card);
   }
 

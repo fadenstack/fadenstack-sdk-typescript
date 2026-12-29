@@ -222,6 +222,16 @@ describe("an answered approval card folds into its tool's line", () => {
     expect([card.isFolded, lineOf(turn).decision]).toEqual([true, "Allowed"]);
   });
 
+  it.each(["denied", "expired"] as const)("lets no line take a card that was not allowed (%s), so a later call under its id shows no answer", (state) => {
+    const texts = context();
+    const turn = new TurnViewModel(texts, undefined, "Go.", new Date());
+    const declined = new ApprovalPart(texts, request("call-1"), state); // a declined server call has no line of its own
+    turn.addApprovalPart(declined);
+    turn.toolStarted(started("call-1")); // a later round's call under the same id, run with no card ("Allow for this chat")
+
+    expect([lineOf(turn).approval, lineOf(turn).hasDecision, declined.isFolded]).toEqual([undefined, false, false]);
+  });
+
   // A server tool the gateway holds, asked for under one call id in two rounds of a turn.
   const searchesTwice: FakeModel = (r) => {
     const gatewayTool = { callId: "call_0", name: "web_search", approval: { message: "Searching needs your OK.", toolClass: "read" } };
