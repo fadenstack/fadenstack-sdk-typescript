@@ -4,11 +4,25 @@ import type { IconName } from "./icons.js";
 
 /** How the parts look, decided once for every skin: classes, icons and badges the stylesheet expects. */
 
-/** The tool line's classes: failed, or not run (denied, stopped). */
+/** The tool line's classes: failed, or not run (denied, stopped), and whether it says the answer of a folded approval card. */
 export function toolClassName(part: ToolCallPart): string {
   const failed = part.state === "failed";
   const denied = part.state === "denied" || part.state === "cancelled";
-  return `fdn-tool${failed ? " fdn-tool-failed" : ""}${denied ? " fdn-tool-denied" : ""}`;
+  return `fdn-tool${failed ? " fdn-tool-failed" : ""}${denied ? " fdn-tool-denied" : ""}${part.hasDecision ? " fdn-tool-decided" : ""}`;
+}
+
+/** The classes of a folded card's answer on the tool line: the success colour when allowed, the danger colour when not run. */
+export function toolDecisionClassName(part: ToolCallPart): string {
+  return part.isDecisionRefused ? "fdn-tool-decision fdn-tool-decision-refused" : "fdn-tool-decision";
+}
+
+/**
+ * The accessible name of a tool line that says a folded card's answer: `ToolCallPart.accessibleName` ("Ran read_page,
+ * Allowed"), then the badges and the time the line shows, so none of them is lost. Undefined else: the line's text names it.
+ */
+export function toolLineName(part: ToolCallPart, strings: UiStrings): string | undefined {
+  if (!part.hasDecision) return undefined;
+  return [part.accessibleName, ...toolBadges(part, strings).map((badge) => badge.text), part.durationText].filter(Boolean).join(", ");
 }
 
 /** The tool line's status icon; none while it runs (a skin shows its spinner). */

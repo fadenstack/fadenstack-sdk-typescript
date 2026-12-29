@@ -17,7 +17,7 @@ import {
   type UiStrings,
 } from "@fadenstack/ui";
 import { MAX_REASON_CHARS } from "@fadenstack/agents";
-import { approvalIcon, diffMarker, noticeIcon, noticeRole, toolBadges, toolClassName, toolStatusIcon } from "@fadenstack/ui-web";
+import { approvalIcon, diffMarker, noticeIcon, noticeRole, toolBadges, toolClassName, toolDecisionClassName, toolLineName, toolStatusIcon } from "@fadenstack/ui-web";
 
 import { BypassCardView, GrantCardView } from "./Grants.js";
 import { useViewModel } from "./hooks.js";
@@ -63,15 +63,20 @@ export function ToolCallView({ part, strings }: { part: ToolCallPart; strings: U
   return (
     <div className={toolClassName(part)}>
       <button type="button" className="fdn-tool-line" aria-expanded={part.isExpanded} disabled={!part.hasDetails}
-        onClick={() => part.toggle()}>
+        aria-label={toolLineName(part, strings)} onClick={() => part.toggle()}>
         <span className="fdn-tool-status">{status ? <Icon name={status} size={14} /> : <Spinner />}</span>
         <span className="fdn-tool-title">{part.title}</span>
+        {part.hasDecision && <span className={toolDecisionClassName(part)}>{part.decision}</span>}
         {toolBadges(part, strings).map((badge) => <span key={badge.className} className={badge.className}>{badge.text}</span>)}
         <span className="fdn-tool-duration">{part.durationText}</span>
         {part.hasDetails && <span className={part.isExpanded ? "fdn-chevron fdn-open" : "fdn-chevron"}><Icon name="chevron" size={14} /></span>}
       </button>
       {part.isExpanded && (
         <div className="fdn-tool-details">
+          {/* What the folded approval card said: why it asked, what the call acts on, the reason given for declining. */}
+          {part.whyAsked && <p className="fdn-tool-why" dir="auto">{part.whyAsked}</p>}
+          {part.target && <p className="fdn-tool-target" dir="auto">{part.target}</p>}
+          {part.declinedReasonText && <p className="fdn-tool-reason" dir="auto">{part.declinedReasonText}</p>}
           {part.argumentsText && (
             <>
               <div className="fdn-label">{strings.arguments}</div>
@@ -93,6 +98,7 @@ export function ToolCallView({ part, strings }: { part: ToolCallPart; strings: U
 export function ApprovalView({ part, strings }: { part: ApprovalPart; strings: UiStrings }): ReactElement {
   useViewModel(part);
   const why = useRef<HTMLButtonElement>(null);
+  if (part.isFolded) return <></>; // its call's line says the answer (0.3.7); no element, so no gap
   return (
     <div className={`fdn-approval${part.isDangerous ? " fdn-approval-danger" : ""}`} role="group" aria-label={part.title}>
       <div className="fdn-approval-head">

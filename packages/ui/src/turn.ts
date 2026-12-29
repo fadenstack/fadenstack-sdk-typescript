@@ -297,6 +297,7 @@ export class TurnViewModel extends Observable {
     const part = new ToolCallPart(this.#context, e.callId, e.name, e.source, e.toolClass, e.arguments);
     this.#tools.set(key(e.callId, e.name), part);
     this.#parts = [...this.#parts, part];
+    this.#linkCard(part);
     this.notify();
   }
 
@@ -307,6 +308,7 @@ export class TurnViewModel extends Observable {
       part = new ToolCallPart(this.#context, e.callId, e.name, e.source, "unknown", undefined);
       this.#tools.set(key(e.callId, e.name), part);
       this.#parts = [...this.#parts, part];
+      this.#linkCard(part);
       this.notify();
     }
     part.complete(e.outcome, e.result, e.durationMs);
@@ -325,7 +327,24 @@ export class TurnViewModel extends Observable {
     const tool = this.#tools.get(key(card.request.callId, card.toolName));
     const at = tool ? this.#parts.indexOf(tool) : -1;
     this.#parts = at >= 0 ? [...this.#parts.slice(0, at), card, ...this.#parts.slice(at)] : [...this.#parts, card];
+    if (tool && at >= 0) this.#link(tool, card);
     this.notify();
+  }
+
+  /**
+   * One item per tool call (0.3.7): once answered, the card folds into its call's line. The card stays in `parts`, so a
+   * host that reads the cards still finds it; a skin hides it while `isFolded`.
+   */
+  #link(tool: ToolCallPart, card: ApprovalPart): void {
+    card.setTool(tool);
+    tool.setApproval(card);
+  }
+
+  /** A line that comes after its card (a reopened chat, a call the turn had no line for yet) takes the card. */
+  #linkCard(tool: ToolCallPart): void {
+    const card = [...this.#parts].reverse().find((p): p is ApprovalPart =>
+      p instanceof ApprovalPart && p.tool === undefined && p.request.callId === tool.callId && p.toolName === tool.name);
+    if (card) this.#link(tool, card);
   }
 
   /** @internal */
@@ -397,6 +416,7 @@ export class TurnViewModel extends Observable {
     const part = new ToolCallPart(this.#context, callId, name, source, toolClass, undefined);
     this.#tools.set(key(callId, name), part);
     this.#parts = [...this.#parts, part];
+    this.#linkCard(part);
     return part;
   }
 

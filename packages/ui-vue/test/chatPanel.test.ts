@@ -4,8 +4,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { h, nextTick } from "vue";
 
 import { SDK_VERSION } from "@fadenstack/client";
-import { ToolCallPart, majorMinor, stringsFor, type AgentChatOptions, type AgentChatViewModel } from "@fadenstack/ui";
-import { ChatPanel, ToolCallView, type PartRenderer } from "@fadenstack/ui-vue";
+import {
+  ApprovalPart, MemoryClipboard, ToolCallPart, TurnViewModel, englishStrings, majorMinor, stringsFor,
+  type AgentChatOptions, type AgentChatViewModel, type PartContext,
+} from "@fadenstack/ui";
+import { ApprovalView, ChatPanel, ToolCallView, type PartRenderer } from "@fadenstack/ui-vue";
 import { lastToolResults, type FakeModel } from "@fadenstack/testing";
 
 import { chatWith, waitUntil } from "./helpers.js";
@@ -106,8 +109,58 @@ describe("ChatPanel (Vue)", () => {
     await settle(chat);
     expect(wrapper.text()).toContain("Filled in.");
     expect(filled).toEqual(["Jane"]);
-    expect(wrapper.find(".fdn-approval-state").text()).toBe("Allowed");
+    expect(wrapper.find(".fdn-approval").exists()).toBe(false); // the card folded into the tool line
+    expect(wrapper.find(".fdn-tool-decision").text()).toBe("Allowed");
     expect(wrapper.text()).toContain("Ran fill_field");
+  });
+
+  it("folds the answered card into its tool line: no card is left, the line says the answer and opens to what the card said", async () => {
+    const { wrapper, chat } = await panel(fillsThenAnswers);
+    await wrapper.find("textarea").setValue("Fill my name");
+    await button(wrapper, "Send").trigger("click");
+    await waitUntil(() => wrapper.find(".fdn-approval").exists());
+    // While it waits it is a full card, and the line says nothing of an answer.
+    expect(wrapper.find(".fdn-tool-decision").exists()).toBe(false);
+    expect(wrapper.find(".fdn-tool-line").attributes("aria-label")).toBeUndefined();
+
+    await button(wrapper, "Allow").trigger("click");
+    await settle(chat);
+    expect(wrapper.find(".fdn-approval").exists()).toBe(false);
+    expect(wrapper.find(".fdn-answer").element.firstElementChild!.className).toBe("fdn-tool fdn-tool-decided"); // nothing where the card was
+    const line = wrapper.find<HTMLButtonElement>(".fdn-tool-line");
+    expect(line.find(".fdn-tool-decision").text()).toBe("Allowed");
+    expect(line.attributes("aria-label")).toMatch(/^Ran fill_field, Allowed, Write/); // then the badge and the time
+
+    // A button: Enter and Space open it, as before.
+    expect([line.attributes("type"), line.element.disabled, line.attributes("aria-expanded")]).toEqual(["button", false, "false"]);
+    await line.trigger("click");
+    expect(line.attributes("aria-expanded")).toBe("true");
+    const details = wrapper.find(".fdn-tool-details");
+    expect(details.findAll("p").map((p) => [p.classes().join(" "), p.text(), p.attributes("dir")])).toEqual([
+      ["fdn-tool-why", englishStrings.approvalWhy.write, "auto"],
+      ["fdn-tool-target", 'textbox "Name" on example.com', "auto"],
+    ]);
+    expect(details.findAll("pre").map((p) => p.element.textContent)).toEqual(['{\n  "value": "Jane"\n}', "filled"]);
+  });
+
+  it("keeps an answered card that has no tool line, with its reason as plain text; a folded one draws nothing", async () => {
+    const context: PartContext = { strings: englishStrings, clipboard: new MemoryClipboard(), locale: "en-GB", previewLength: 200, now: () => new Date() };
+    const request = { callId: "c", toolName: "fill_field", toolClass: "write" as const, source: "host", reason: "", arguments: {} };
+    const turn = new TurnViewModel(context, undefined, "Go.", new Date());
+    const card = new ApprovalPart(context, request, "denied");
+    card.restoreReason("Wrong <b>field</b>.");
+    turn.addApprovalPart(card);
+    const wrapper = mount(ApprovalView, { props: { part: card, strings: englishStrings } });
+    wrappers.push(wrapper);
+    expect(wrapper.find(".fdn-approval-state").text()).toBe("Denied");
+    const reason = wrapper.find(".fdn-approval-declined");
+    expect([reason.text(), reason.attributes("dir"), reason.find("b").exists()]).toEqual(["Your reason: Wrong <b>field</b>.", "auto", false]);
+
+    // Its line comes: the card on screen goes, with no element left.
+    turn.toolStarted({ type: "tool_started", turnId: "t", callId: "c", name: "fill_field", source: "host", toolClass: "write", arguments: {} });
+    await flushPromises();
+    expect(wrapper.find(".fdn-approval").exists()).toBe(false);
+    expect(wrapper.text()).toBe("");
   });
 
   it("offers Allow for this chat and Allow always for a tool that changes something", async () => {
@@ -118,7 +171,7 @@ describe("ChatPanel (Vue)", () => {
     expect(button(wrapper, "Allow for this chat").exists()).toBe(true);
     await button(wrapper, "Allow always").trigger("click");
     await settle(chat);
-    expect(wrapper.find(".fdn-approval-state").text()).toBe("Allowed always");
+    expect(wrapper.find(".fdn-tool-decision").text()).toBe("Allowed always");
   });
 
   it("offers only Allow and Deny for a tool that cannot be undone", async () => {
@@ -164,7 +217,10 @@ describe("ChatPanel (Vue)", () => {
     await wrapper.find(".fdn-approval-why-box").setValue("Wrong <b>field</b>.");
     await button(wrapper, "Deny").trigger("click");
     await settle(chat);
-    const line = wrapper.find(".fdn-approval-declined");
+    // The declined card folded into its tool line; the line opens to the reason.
+    expect(wrapper.find(".fdn-tool-decision-refused").text()).toBe("Denied");
+    await wrapper.find(".fdn-tool-line").trigger("click");
+    const line = wrapper.find(".fdn-tool-reason");
     expect([line.text(), line.attributes("dir")]).toEqual(["Your reason: Wrong <b>field</b>.", "auto"]); // plain text, never markup
     expect(line.find("b").exists()).toBe(false);
     expect(wrapper.find(".fdn-approval-why-box").exists()).toBe(false);

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ToolCallPart, UiStrings } from "@fadenstack/ui";
-import { toolBadges, toolClassName, toolStatusIcon } from "@fadenstack/ui-web";
+import { toolBadges, toolClassName, toolDecisionClassName, toolLineName, toolStatusIcon } from "@fadenstack/ui-web";
 
 import { useViewModel } from "../composables.js";
 import Icon from "../Icon.vue";
@@ -13,14 +13,20 @@ const part = useViewModel(() => props.part);
 
 <template>
   <div :class="toolClassName(part)">
-    <button type="button" class="fdn-tool-line" :aria-expanded="part.isExpanded" :disabled="!part.hasDetails" @click="part.toggle()">
+    <button type="button" class="fdn-tool-line" :aria-expanded="part.isExpanded" :disabled="!part.hasDetails"
+      :aria-label="toolLineName(part, strings)" @click="part.toggle()">
       <span class="fdn-tool-status"><Icon v-if="toolStatusIcon(part)" :name="toolStatusIcon(part)!" :size="14" /><Spinner v-else /></span>
       <span class="fdn-tool-title">{{ part.title }}</span>
+      <span v-if="part.hasDecision" :class="toolDecisionClassName(part)">{{ part.decision }}</span>
       <span v-for="badge in toolBadges(part, strings)" :key="badge.className" :class="badge.className">{{ badge.text }}</span>
       <span class="fdn-tool-duration">{{ part.durationText }}</span>
       <span v-if="part.hasDetails" :class="part.isExpanded ? 'fdn-chevron fdn-open' : 'fdn-chevron'"><Icon name="chevron" :size="14" /></span>
     </button>
     <div v-if="part.isExpanded" class="fdn-tool-details">
+      <!-- What the folded approval card said: why it asked, what the call acts on, the reason given for declining. -->
+      <p v-if="part.whyAsked" class="fdn-tool-why" dir="auto">{{ part.whyAsked }}</p>
+      <p v-if="part.target" class="fdn-tool-target" dir="auto">{{ part.target }}</p>
+      <p v-if="part.declinedReasonText" class="fdn-tool-reason" dir="auto">{{ part.declinedReasonText }}</p>
       <template v-if="part.argumentsText">
         <div class="fdn-label">{{ strings.arguments }}</div>
         <pre dir="auto">{{ part.argumentsText }}</pre>

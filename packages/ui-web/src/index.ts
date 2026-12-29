@@ -25,6 +25,8 @@ export {
   noticeRole,
   toolBadges,
   toolClassName,
+  toolDecisionClassName,
+  toolLineName,
   toolStatusIcon,
   turnMeta,
   type Badge,

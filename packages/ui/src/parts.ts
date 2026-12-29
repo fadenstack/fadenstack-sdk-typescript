@@ -233,6 +233,8 @@ export class ToolCallPart extends ResponsePart {
   #durationMs: number | undefined;
   #result: string | undefined;
   #expanded = false;
+  #approval: ApprovalPart | undefined;
+  #unwatchApproval: (() => void) | undefined;
 
   constructor(context: PartContext, callId: string, name: string, source: string, toolClass: ToolClass,
     args: Readonly<Record<string, unknown>> | undefined) {
@@ -285,7 +287,66 @@ export class ToolCallPart extends ResponsePart {
   }
 
   get hasDetails(): boolean {
-    return Object.keys(this.#arguments ?? {}).length > 0 || !!this.#result;
+    return Object.keys(this.#arguments ?? {}).length > 0 || !!this.#result
+      || this.whyAsked !== "" || this.target !== "" || this.declinedReasonText !== "";
+  }
+
+  /**
+   * The approval card asked for this call, if any (0.3.7). Once answered, the card folds into this line
+   * (`ApprovalPart.isFolded`): the line says the decision, and opened it shows what the card said. .NET: `Approval`.
+   */
+  get approval(): ApprovalPart | undefined {
+    return this.#approval;
+  }
+
+  /** The folded card's answer, in its words ("Allowed", "Allowed for this chat", "Denied", "No answer"); "" otherwise. .NET: `Decision`. */
+  get decision(): string {
+    return this.#folded?.stateText ?? "";
+  }
+
+  get hasDecision(): boolean {
+    return this.decision !== "";
+  }
+
+  /** The answer kept the call from running (denied, no answer in time, stopped): a skin shows it as a warning. .NET: `IsDecisionRefused`. */
+  get isDecisionRefused(): boolean {
+    const state = this.#folded?.state;
+    return state === "denied" || state === "expired";
+  }
+
+  /** Why the folded card asked (`ApprovalPart.reason`), for the opened line; "" otherwise. .NET: `WhyAsked`. */
+  get whyAsked(): string {
+    return this.#folded?.reason ?? "";
+  }
+
+  /** What the call acted on, as the folded card said it (`ApprovalPart.target`); "" otherwise. .NET: `Target`. */
+  get target(): string {
+    return this.#folded?.target ?? "";
+  }
+
+  /** "Your reason: ..." of a declined, folded card; "" otherwise. .NET: `DeclinedReasonText`. */
+  get declinedReasonText(): string {
+    return this.#folded?.declinedReasonText ?? "";
+  }
+
+  /** What a screen reader says for the line: its title, then the decision when a card folded into it. .NET: `AccessibleName`. */
+  get accessibleName(): string {
+    return this.hasDecision ? `${this.title}, ${this.decision}` : this.title;
+  }
+
+  /** @internal The call's approval card. The line watches it, so it says the answer as soon as the card has one. */
+  setApproval(card: ApprovalPart): void {
+    if (this.#approval === card) return;
+    this.#unwatchApproval?.();
+    this.#approval = card;
+    this.#unwatchApproval = card.subscribe(() => {
+      if (card.isFolded) this.notify(); // a waiting card shows nothing on the line (typing a reason redraws the card only)
+    });
+    this.notify();
+  }
+
+  get #folded(): ApprovalPart | undefined {
+    return this.#approval?.isFolded ? this.#approval : undefined;
   }
 
   /** Formatted only when expanded. */
@@ -337,6 +398,7 @@ export class ApprovalPart extends ResponsePart {
   #denyReason = "";
   #isReasonOpen = false;
   #declinedReason: string | undefined;
+  #tool: ToolCallPart | undefined;
 
   constructor(context: PartContext, request: ApprovalRequest, state: ApprovalState, pending?: PendingApproval) {
     super();
@@ -460,6 +522,23 @@ export class ApprovalPart extends ResponsePart {
   }
 
   get isUnsettled(): boolean { return this.isPending || this.#state === "confirming"; }
+
+  /**
+   * Answered, and its call has a line: a skin hides the card, and the line says the decision (`ToolCallPart.decision`) and,
+   * opened, what the card said (0.3.7). A card that waits, or one without a line, stays a card. The card stays in
+   * `TurnViewModel.parts`, so a host that reads the cards still finds it. .NET: `IsFolded`.
+   */
+  get isFolded(): boolean { return this.#tool !== undefined && !this.isUnsettled; }
+
+  /** @internal The line of the call this card asks about, when the turn shows one. */
+  get tool(): ToolCallPart | undefined { return this.#tool; }
+
+  /** @internal */
+  setTool(tool: ToolCallPart): void {
+    if (this.#tool === tool) return;
+    this.#tool = tool;
+    this.notify();
+  }
 
   get stateText(): string {
     const s = this.#context.strings;

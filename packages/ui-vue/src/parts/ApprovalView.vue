@@ -26,7 +26,8 @@ function closeReason(): void {
 </script>
 
 <template>
-  <div :class="part.isDangerous ? 'fdn-approval fdn-approval-danger' : 'fdn-approval'" role="group" :aria-label="part.title">
+  <!-- Folded, its call's line says the answer (0.3.7): no element, so no gap. -->
+  <div v-if="!part.isFolded" :class="part.isDangerous ? 'fdn-approval fdn-approval-danger' : 'fdn-approval'" role="group" :aria-label="part.title">
     <div class="fdn-approval-head">
       <Icon :name="approvalIcon(part)" />
       <strong><template v-for="(p, i) in part.titleParts" :key="i"><code v-if="p.code">{{ p.text }}</code><template v-else>{{ p.text }}</template></template></strong>

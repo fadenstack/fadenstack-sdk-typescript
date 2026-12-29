@@ -5,9 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { FadenstackClient, SDK_VERSION, loginWithPassword } from "@fadenstack/client";
 import { FadenstackAgent, MemorySessionStore, defineTool } from "@fadenstack/agents";
 import {
-  AgentChatViewModel, ApprovalBroker, MemoryClipboard, immediateScheduler, majorMinor, type AgentChatOptions,
+  AgentChatViewModel, ApprovalBroker, ApprovalPart, MemoryClipboard, TurnViewModel, englishStrings, immediateScheduler, majorMinor,
+  type AgentChatOptions, type PartContext,
 } from "@fadenstack/ui";
-import { ChatPanel, type ChatPanelProps } from "@fadenstack/ui-react";
+import { ApprovalView, ChatPanel, type ChatPanelProps } from "@fadenstack/ui-react";
 import { browserOpenLink } from "@fadenstack/ui-web";
 import { FakeGateway, lastToolResults, type FakeModel } from "@fadenstack/testing";
 import { testServices } from "./services.js";
@@ -142,8 +143,66 @@ describe("ChatPanel", () => {
     });
     await waitFor(() => expect(screen.getByText("Filled in.")).toBeTruthy());
     expect(filled).toEqual(["Jane"]);
-    expect(screen.getByText("Allowed")).toBeTruthy();
+    expect(screen.getByText("Allowed").className).toBe("fdn-tool-decision"); // the card folded into the tool line
+    expect(document.querySelector(".fdn-approval")).toBeNull();
     expect(screen.getByText("Ran fill_field")).toBeTruthy();
+  });
+
+  it("folds the answered card into its tool line: no card is left, the line says the answer and opens to what the card said", async () => {
+    await panel((r) => (lastToolResults(r).size ? { text: "Filled in." }
+      : { toolCalls: [{ name: "fill_field", arguments: { value: "Jane" } }] }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Fill my name" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+    const allow = await screen.findByRole("button", { name: "Allow" });
+    const line = () => document.querySelector<HTMLButtonElement>(".fdn-tool-line")!;
+    // While it waits it is a full card, and the line says nothing of an answer.
+    expect(document.querySelector(".fdn-approval")).toBeTruthy();
+    expect(line().querySelector(".fdn-tool-decision")).toBeNull();
+    expect(line().getAttribute("aria-label")).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(allow);
+    });
+    await waitFor(() => expect(screen.getByText("Filled in.")).toBeTruthy());
+    expect(document.querySelector(".fdn-approval")).toBeNull();
+    expect(document.querySelector(".fdn-answer")!.firstElementChild!.className).toBe("fdn-tool fdn-tool-decided"); // nothing where the card was
+    expect(line().querySelector(".fdn-tool-decision")!.textContent).toBe("Allowed");
+    expect(screen.getByRole("button", { name: /^Ran fill_field, Allowed, Write/ })).toBe(line()); // then the badge and the time
+
+    // A button: Enter and Space open it, as before.
+    expect([line().type, line().disabled, line().getAttribute("aria-expanded")]).toEqual(["button", false, "false"]);
+    await act(async () => {
+      fireEvent.click(line());
+    });
+    const details = document.querySelector(".fdn-tool-details")!;
+    expect(line().getAttribute("aria-expanded")).toBe("true");
+    expect([...details.querySelectorAll("p")].map((p) => [p.className, p.textContent, p.getAttribute("dir")])).toEqual([
+      ["fdn-tool-why", englishStrings.approvalWhy.write, "auto"],
+      ["fdn-tool-target", 'textbox "Name" on example.com', "auto"],
+    ]);
+    expect([...details.querySelectorAll("pre")].map((p) => p.textContent)).toEqual(['{\n  "value": "Jane"\n}', "filled"]);
+  });
+
+  it("keeps an answered card that has no tool line, with its reason as plain text; a folded one draws nothing", () => {
+    const context: PartContext = { strings: englishStrings, clipboard: new MemoryClipboard(), locale: "en-GB", previewLength: 200, now: () => new Date() };
+    const request = { callId: "c", toolName: "fill_field", toolClass: "write" as const, source: "host", reason: "", arguments: {} };
+    const turn = new TurnViewModel(context, undefined, "Go.", new Date());
+    const card = new ApprovalPart(context, request, "denied");
+    card.restoreReason("Wrong <b>field</b>.");
+    turn.addApprovalPart(card);
+    render(<ApprovalView part={card} strings={englishStrings} />);
+    expect(document.querySelector(".fdn-approval-state")!.textContent).toBe("Denied");
+    const reason = document.querySelector(".fdn-approval-declined")!;
+    expect([reason.textContent, reason.getAttribute("dir"), reason.querySelector("b")]).toEqual(["Your reason: Wrong <b>field</b>.", "auto", null]);
+
+    // Its line comes: the card on screen goes, with no element left.
+    act(() => {
+      turn.toolStarted({ type: "tool_started", turnId: "t", callId: "c", name: "fill_field", source: "host", toolClass: "write", arguments: {} });
+    });
+    expect(document.body.textContent).toBe("");
+    expect(document.querySelector(".fdn-approval")).toBeNull();
   });
 
   it("lets the user say why they decline: the link opens a box, Esc closes it without deciding, Deny sends the reason", async () => {
@@ -187,8 +246,13 @@ describe("ChatPanel", () => {
       fireEvent.click(screen.getByRole("button", { name: "Deny" }));
     });
     await waitFor(() => expect(chat.isBusy).toBe(false));
+    // The declined card folded into its tool line; the line opens to the reason.
+    expect(screen.getByText("Denied").className).toContain("fdn-tool-decision-refused");
+    await act(async () => {
+      fireEvent.click(document.querySelector(".fdn-tool-line")!);
+    });
     expect(screen.getByText("Your reason: Wrong <b>field</b>.").getAttribute("dir")).toBe("auto"); // plain text, never markup
-    expect(document.querySelector(".fdn-approval-declined b")).toBeNull();
+    expect(document.querySelector(".fdn-tool-reason b")).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Your reason for declining" })).toBeNull();
     expect(results.join("\n")).toContain("Their reason: Wrong <b>field</b>.");
   });

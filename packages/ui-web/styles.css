@@ -903,6 +903,26 @@
   white-space: nowrap;
 }
 
+/* The answer of the approval card folded into the line: allowed in the success colour, not run in the danger colour. */
+.fdn-tool-decision {
+  color: var(--fdn-success);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.fdn-tool-decision-refused {
+  color: var(--fdn-danger);
+}
+
+/* A line with an answer wraps in a narrow panel, so the tool's name keeps its room. */
+.fdn-tool-decided .fdn-tool-line {
+  flex-wrap: wrap;
+}
+
+.fdn-tool-decided .fdn-tool-title {
+  flex-basis: 10em;
+}
+
 .fdn-chevron {
   display: grid;
   transition: transform 0.15s;
@@ -931,6 +951,25 @@
   font: 12px/1.5 var(--fdn-mono);
 }
 
+/* What the folded card said, above the call's arguments: why it asked, what it acts on, the reason given for declining. */
+.fdn-tool-why,
+.fdn-tool-target,
+.fdn-tool-reason {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.fdn-tool-why,
+.fdn-tool-reason {
+  color: var(--fdn-text-muted);
+}
+
+.fdn-tool-target {
+  font-weight: 600;
+}
+
+.fdn-tool-details > p:last-child,
 .fdn-tool-details pre:last-child {
   margin-bottom: 0;
 }
