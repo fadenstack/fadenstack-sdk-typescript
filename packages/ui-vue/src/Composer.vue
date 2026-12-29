@@ -2,7 +2,9 @@
 /**
  * The message box: context chips, the text, and the bottom row (the host's controls, the tool mode, the thinking pill, send or stop). Enter sends, Shift+Enter is a new line, Esc stops. `$`
  * opens the skills to pick for the message; a pasted or dropped picture goes with it, for a model that sees
- * pictures. The default slot holds the host's controls under the text (attach the page, the selection).
+ * pictures. The default slot holds the host's controls under the text (attach the page, the selection). While a turn
+ * runs, Enter sends the message after its current step (steering): "Send after this step" and its menu are beside Stop, and the
+ * messages waiting to go are above the text.
  */
 import { computed, onMounted, useId, useTemplateRef, watch } from "vue";
 
@@ -13,7 +15,9 @@ import AttachmentChip from "./AttachmentChip.vue";
 import { useViewModel } from "./composables.js";
 import Icon from "./Icon.vue";
 import ModeMenu from "./ModeMenu.vue";
+import PendingList from "./PendingList.vue";
 import ReasoningMenu from "./ReasoningMenu.vue";
+import SendChoices from "./SendChoices.vue";
 import SkillPicker from "./SkillPicker.vue";
 
 const props = defineProps<{ chat: AgentChatViewModel; placeholder?: string | undefined }>();
@@ -44,7 +48,12 @@ onMounted(() => {
 });
 
 function send(): void {
-  if (chat.value.canSend) void chat.value.send();
+  void chat.value.submit();
+}
+
+function steer(): void {
+  chat.value.steer();
+  chat.value.requestComposerFocus(); // the composer is empty again: that button is off
 }
 
 function onKey(e: KeyboardEvent): void {
@@ -98,6 +107,7 @@ function onDrop(e: DragEvent): void {
       </span>
       <AttachmentChip v-for="a in chat.attachments" :key="a.key" :attachment="a" :chat="chat" :strings="chat.strings" />
     </div>
+    <PendingList v-if="chat.isBusy || chat.hasPending" :chat="chat" />
     <textarea
       ref="box"
       rows="1"
@@ -119,16 +129,18 @@ function onDrop(e: DragEvent): void {
       <ModeMenu :chat="chat" />
       <div class="fdn-composer-end">
       <ReasoningMenu v-if="chat.offersReasoning" :chat="chat" />
-      <button
-        v-if="chat.isBusy"
-        type="button"
-        class="fdn-send fdn-stop"
-        :aria-label="chat.strings.stop"
-        :title="`${chat.strings.stop} (Esc)`"
-        @click="chat.stop()"
-      >
-        <Icon name="stop" />
-      </button>
+      <template v-if="chat.isBusy">
+        <div class="fdn-send-group">
+          <button type="button" class="fdn-icon-button fdn-steer" :aria-label="chat.strings.sendAfterStep" :title="chat.strings.sendAfterStepTip"
+            :disabled="!chat.canSteer" @click="steer">
+            <Icon name="send" />
+          </button>
+          <SendChoices :chat="chat" />
+        </div>
+        <button type="button" class="fdn-send fdn-stop" :aria-label="chat.strings.stop" :title="`${chat.strings.stop} (Esc)`" @click="chat.stop()">
+          <Icon name="stop" />
+        </button>
+      </template>
       <button v-else type="button" class="fdn-send" :aria-label="chat.strings.send" :title="chat.strings.send" :disabled="!chat.canSend" @click="send">
         <Icon name="send" />
       </button>

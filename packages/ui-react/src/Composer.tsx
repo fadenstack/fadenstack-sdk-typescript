@@ -7,10 +7,13 @@ import { ModeMenu } from "./Header.js";
 import { useViewModel } from "./hooks.js";
 import { Icon } from "./icons.js";
 import { ReasoningMenu } from "./ReasoningMenu.js";
+import { PendingList, SendChoices } from "./Steering.js";
 
 /**
  * The message box: context chips, the text, and the bottom row: the host's controls, the tool mode, the thinking pill, send or stop. Enter sends, Shift+Enter is a new line, Esc stops. `$`
- * opens the skills to pick for the message; a pasted or dropped picture goes with it, for a model that sees pictures.
+ * opens the skills to pick for the message; a pasted or dropped picture goes with it, for a model that sees pictures. While a turn
+ * runs, Enter sends the message after its current step (steering): "Send after this step" and its menu are beside Stop, and the
+ * messages waiting to go are above the text.
  */
 export function Composer({ chat, accessory, placeholder }: {
   chat: AgentChatViewModel;
@@ -38,7 +41,7 @@ export function Composer({ chat, accessory, placeholder }: {
   }, [chat.input]);
 
   const send = () => {
-    if (chat.canSend) void chat.send();
+    void chat.submit();
   };
 
   const addPictures = (files: readonly File[], pasted: boolean) => {
@@ -85,6 +88,7 @@ export function Composer({ chat, accessory, placeholder }: {
           {chat.attachments.map((a) => <AttachmentChipView key={a.key} attachment={a} chat={chat} strings={strings} />)}
         </div>
       )}
+      {(chat.isBusy || chat.hasPending) && <PendingList chat={chat} />}
       <textarea
         ref={box}
         rows={1}
@@ -117,9 +121,22 @@ export function Composer({ chat, accessory, placeholder }: {
         <div className="fdn-composer-end">
         {chat.offersReasoning && <ReasoningMenu chat={chat} />}
         {chat.isBusy ? (
-          <button type="button" className="fdn-send fdn-stop" aria-label={strings.stop} title={`${strings.stop} (Esc)`} onClick={() => chat.stop()}>
-            <Icon name="stop" />
-          </button>
+          <>
+            <div className="fdn-send-group">
+              <button type="button" className="fdn-icon-button fdn-steer" aria-label={strings.sendAfterStep} title={strings.sendAfterStepTip}
+                disabled={!chat.canSteer}
+                onClick={() => {
+                  chat.steer();
+                  chat.requestComposerFocus(); // the composer is empty again: this button is off
+                }}>
+                <Icon name="send" />
+              </button>
+              <SendChoices chat={chat} />
+            </div>
+            <button type="button" className="fdn-send fdn-stop" aria-label={strings.stop} title={`${strings.stop} (Esc)`} onClick={() => chat.stop()}>
+              <Icon name="stop" />
+            </button>
+          </>
         ) : (
           <button type="button" className="fdn-send" aria-label={strings.send} title={strings.send} disabled={!chat.canSend} onClick={send}>
             <Icon name="send" />

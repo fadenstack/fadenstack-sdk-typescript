@@ -2107,6 +2107,88 @@ a.fdn-source:hover {
   color: var(--fdn-accent);
 }
 
+/* Steering (sdk 0.3.7): the messages waiting to go, each a block of its own with when it goes and a remove button. The list is
+   there while a turn runs, so a screen reader hears what is added to it; empty, it takes no room. */
+.fdn-pending {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fdn-pending:not(:empty) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 30vh;
+  margin-bottom: 6px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.fdn-pending-message {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 6px;
+  padding-block: 4px;
+  padding-inline: 10px 2px;
+  border: 1px solid var(--fdn-hairline);
+  border-radius: var(--fdn-radius);
+  background: var(--fdn-surface);
+}
+
+.fdn-pending-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Two lines of the message; all of it in its tooltip. */
+.fdn-pending-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.fdn-pending-hint {
+  color: var(--fdn-text-muted);
+  font-size: 12px;
+}
+
+.fdn-pending-message .fdn-icon-button {
+  flex: none;
+}
+
+/* While a turn runs: "Send after this step" and the menu with the other ways to send, before Stop. */
+.fdn-send-group {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.fdn-composer-bar .fdn-steer {
+  width: 30px;
+  height: 30px;
+}
+
+.fdn-steer .fdn-icon:dir(rtl) {
+  transform: scaleX(-1);
+}
+
+.fdn-composer-bar .fdn-send-more {
+  width: 24px;
+  height: 30px;
+  border-radius: var(--fdn-radius);
+}
+
 /* The skills `$` lists: above the composer, as wide as it, the active one marked as the pointer marks one. */
 .fdn-skill-picker {
   top: auto;
