@@ -162,6 +162,10 @@ This table is for SDK 0.3.6, against Fadenstack server 0.7.1 and 0.7.2. TypeScri
 | The chat view model | `Fadenstack.UI`: `AgentChatViewModel` | `@fadenstack/ui`: `AgentChatViewModel` | |
 | The skins | `Fadenstack.UI.Wpf`, `Fadenstack.UI.Avalonia` | `@fadenstack/ui-react`, `@fadenstack/ui-vue`, with `@fadenstack/ui-web` | |
 | The approval broker | `ApprovalBroker` | `ApprovalBroker` | |
+| Answered approval cards fold into the tool's line | A folded card stays in the turn's parts, marked `IsFolded`; `ToolCallPart.Decision`, `WhyAsked`, `Target`, `DeclinedReasonText`; Avalonia: `FoldedCards.Hide` | `ApprovalPart.isFolded`; `ToolCallPart.decision`, `whyAsked`, `target`, `declinedReasonText` | A custom `PartRenderer` for approval cards checks `isFolded` itself. |
+| Steering: a message written during a turn waits | `ChatSession.RequestYield()`, `YieldRequested`, `AgentResult.Yielded`, `ended_by` `"yield"`; `AgentChatViewModel`: `SteerCommand`, `QueueCommand`, `StopAndSendCommand`, `RemovePendingCommand`, `Pending` | `ChatSession.requestYield()`, `yieldRequested`, `AgentResult.yielded`; `steer`, `queue`, `stopAndSend`, `removePending`, `pending` | No `ended_by` field, so no `"yield"` value. |
+| The Sources card | Avalonia, WPF: `Citation.Address`, `Citation.Chunk`, `CitationsPart.Rows`, `HasSites`, `SiteCount` | `Citation.address`, `Citation.chunk`, `CitationsPart.rows`, `hasSites`, `siteCount`, `SourceRow` | |
+| The skill `chat-sources` | `Fadenstack.Skills`: `skills.AddChatCardSkills()` | `@fadenstack/skills`: `addChatCardSkills()`, `CHAT_SOURCES_SKILL`, `CHAT_SOURCES_SKILL_NAME` | |
 | A gate on running turns | `AgentChatOptions.TurnGate`, `IsWaitingForSlot` | `turnGate`, `isWaitingForSlot` | The gate returns a lease: a function or `{ dispose() }`. |
 | Host commands in the panel | `AgentChatViewModel.InvokeToolAsync`, `BeforeCommand`, `AfterCommand` | `invokeTool`, `beforeCommand`, `afterCommand` | |
 | Answers without an AI mark | `TellUnmarked`, preference `tell-unmarked`; off by default | `showUnmarkedNotice`, preference `unmarkedNotice`; off by default | The preference is in `localStorage`. |

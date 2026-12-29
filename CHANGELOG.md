@@ -4,6 +4,33 @@ All notable changes to the Fadenstack TypeScript SDK (every `@fadenstack/*` pack
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the packages follow [Semantic Versioning](https://semver.org/):
 before 1.0, a minor version may break the API, and this file says where it does.
 
+## [0.3.7] - 2026-12-29
+
+### New
+
+- **Steering** (`agents`, `ui`, `ui-web`, `ui-react`, `ui-vue`). A message written during a turn now waits. Enter sends
+  it after the current step: the turn ends there, and the message goes next.
+- The person can also send a waiting message when the answer is finished, or stop the turn and send it at once. A
+  plain Stop puts waiting messages back into the composer, with the draft.
+- New API: `ChatSession.requestYield()`, `yieldRequested`, `AgentResult.yielded`. In `ui`: `submit`, `steer`, `queue`,
+  `stopAndSend`, `removePending`, `canSteer`, `pending`, `hasPending`, and the types `PendingMessageViewModel` and
+  `PendingKind`. Nothing is sent after `dispose()`.
+- **Answered approval cards fold into their tool's line** (`ui`, `ui-web`, `ui-react`, `ui-vue`). The line shows the
+  answer in the card's own words, such as "Allowed" or "Denied". Cards that still wait stay full.
+- For hosts: a folded card stays in the turn's parts, marked `ApprovalPart.isFolded`. A custom `PartRenderer` for
+  approval cards must check `isFolded` itself. `ToolCallPart` gains `approval`, `decision`, `hasDecision`,
+  `isDecisionRefused`, `whyAsked`, `target`, `declinedReasonText` and `accessibleName`.
+- **Sources card** (`ui`, `ui-web`, `ui-react`, `ui-vue`). Sources with web addresses show as one card. Each row opens
+  its page under the same rule as links in answers. Hosts: `Citation.address`, `Citation.chunk`, `CitationsPart.rows`,
+  `hasSites`, `siteCount`, `SourceRow`.
+- The skill `chat-sources` in `skills` teaches a model to cite so the answer and the Sources card agree.
+  `addChatCardSkills()` adds it. A message asking for sources (English, German, French, Spanish) brings it into that
+  turn.
+
+### Fixed
+
+- In `agents`, a Stop during the last tool step at the round limit no longer starts one more model call.
+
 ## [0.3.6] - 2026-12-29
 
 ### New
