@@ -412,6 +412,28 @@ describe("refusals are outcomes", () => {
     expect(result.notices[0]).toMatchObject({ message: "Writing is blocked by a rule." });
     expect(s.pages.pages.get(8)).toBe("Figure F2");
   });
+
+  it("hears once per session of a tool the server took out of the offer, and the turn does not end as tool_denied", async () => {
+    // core 0.7.5 screens an app's tool that a rule denies on every request: a faden.tool_denied with no call id.
+    const s = await setup({ model: () => ({ deniedTool: { name: "add_task", message: "'add_task' is blocked by a rule." }, text: "ok" }) });
+    const session = await s.agent.startSession("auto");
+    const first = await session.send("hello");
+    const second = await session.send("again");
+    expect([first.outcome, second.outcome]).toEqual(["completed", "completed"]);
+    expect([first.notices.map((n) => n.message), second.notices.length]).toEqual([["'add_task' is blocked by a rule."], 0]);
+  });
+
+  it("still refuses a call the model makes to a tool the server took out of the offer", async () => {
+    const s = await setup({
+      model: (r) => (lastToolResults(r).size ? { text: "ok" }
+        : { deniedTool: { name: "write_page", message: "Writing is blocked by a rule." },
+            toolCalls: [{ id: "call_y", name: "write_page", arguments: { page: 8, text: "q" } }] }),
+    });
+    const session = await s.agent.startSession("auto");
+    const result = await session.send("write");
+    expect(result.outcome).toBe("tool_denied");
+    expect(s.pages.pages.get(8)).toBe("Figure F2");
+  });
 });
 
 describe("the gateway's own tools", () => {

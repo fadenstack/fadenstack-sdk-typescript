@@ -346,6 +346,12 @@ export class ChatSession {
   readBackDenied = false;
 
   /**
+   * @internal Tools the server's governance took out of this session's offer (a `faden.tool_denied` with no call id): the
+   * person hears of each once per session, not in every round.
+   */
+  readonly screenedTools = new Set<string>();
+
+  /**
    * @internal The last request of this session that reached the transport carried read_result past every stage (rc.4, the Nextcloud
    * kit's finding): only then does the history shorten earlier results to previews and point to it. False until one did.
    */
@@ -1245,7 +1251,12 @@ class Turn {
     const model = calls.map((call, i) => ({ call, modelId: call.id, index: call.index ?? i }));
     const denied = model.map(() => false);
     const marks: (GatewayMark | undefined)[] = model.map(() => undefined);
-    for (const aim of this.#denials) for (const i of aimed(aim, model).places) denied[i] = true;
+    for (const aim of this.#denials) {
+      for (const i of aimed(aim, model).places) {
+        denied[i] = true;
+        this.#toolDenied = true; // a call of this round is refused
+      }
+    }
     for (const { aim, mark } of this.#marks) {
       const { places, byName } = aimed(aim, model);
       for (const i of places) {
@@ -1286,8 +1297,17 @@ class Turn {
         // The server's governance took read_result out of the request (core 0.7.2: an admin's rule, a class rule): from the next
         // request on, the session neither offers nor names it (rc.4). .NET: the same.
         if (str(value, "toolCallName") === READ_RESULT_NAME) this.#session.readBackDenied = true;
-        this.#toolDenied = true;
-        this.#denials.push(aimOf(value));
+        const aim = aimOf(value);
+        this.#denials.push(aim); // with no call named, every call of that tool in this round is refused (#plan)
+        if (!aim.callId && aim.index === undefined) {
+          // No call: the server took a tool out of what this request offers (core 0.7.5 screens an app's tools that a rule
+          // denies, on every request). The turn ends as tool_denied only if the model calls it anyway (#plan), and the person
+          // hears of each tool once per session, not in every round.
+          if (this.#session.screenedTools.has(aim.toolName)) break;
+          this.#session.screenedTools.add(aim.toolName);
+        } else {
+          this.#toolDenied = true;
+        }
         const notice: GovernanceNotice = {
           outcome: "tool_denied",
           stage: "tool",
