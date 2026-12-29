@@ -7,6 +7,7 @@ export {
   type BundledSkill,
   type SkillsOptions,
 } from "./module.js";
+export { CHAT_CARD_SKILLS, CHAT_SOURCES_SKILL, CHAT_SOURCES_SKILL_NAME, addChatCardSkills } from "./chatCardSkills.js";
 export { coreLocalSkillsPolicy, type LocalSkillsDecision, type LocalSkillsPolicy } from "./policy.js";
 export {
   COMPATIBILITY_MAX,
