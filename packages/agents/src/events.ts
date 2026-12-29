@@ -59,4 +59,9 @@ export interface AgentResult {
   usage: Usage | undefined;
   /** The receipts of the turn's answers, in order: what the server said made them (none from a server that sends none). */
   receipts: readonly ReceiptNote[];
+  /**
+   * The turn ended after a step because the person sent a new message (`ChatSession.requestYield`, sdk 0.3.7): its calls ran and
+   * their results are kept, and the model was not asked again. The app sends the new message next. Left out otherwise.
+   */
+  yielded?: boolean;
 }

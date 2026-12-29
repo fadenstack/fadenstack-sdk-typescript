@@ -276,6 +276,7 @@ export class ChatSession {
   // The running turn's stop (the controller of its stream), while one runs.
   #stopper: AbortController | undefined;
   #stopRequested = false;
+  #yieldRequested = false;
 
   constructor(agent: FadenstackAgent, id: string, entries: TranscriptEntry[], toolMode: ToolMode) {
     this.agent = agent;
@@ -404,6 +405,25 @@ export class ChatSession {
   /** @internal Whether the running turn was stopped by `stop()` (not by the app's own signal): its pending approval is answered no. */
   get stopRequested(): boolean {
     return this.#stopRequested;
+  }
+
+  /** Whether the running turn was asked to end after its current step (`requestYield`). */
+  get yieldRequested(): boolean {
+    return this.#yieldRequested;
+  }
+
+  /**
+   * Steering (sdk 0.3.7, after VS Code Copilot's "Steer with message"): asks the running turn to end after its current step, so
+   * that the person's new message can follow at once as the next turn. The model's answer and every tool call it made finish first.
+   * Nothing is cancelled, and an approval the turn waits for still needs its answer. Then the turn ends instead of asking the model
+   * again (`AgentResult.yielded`). It keeps its calls and results, so the model sees what was done before the new message. A turn
+   * whose answer was already final ends as it would have. A stop wins over this. Returns false when no turn runs: send the message
+   * now. The SDK's chat view model does this for its "steer" choice and then sends the message. .NET: `ChatSession.RequestYield()`.
+   */
+  requestYield(): boolean {
+    if (!this.#stopper) return false;
+    this.#yieldRequested = true;
+    return true;
   }
 
   #stoppedForOff = false;
@@ -627,6 +647,7 @@ export class ChatSession {
     this.#stopper = stop;
     this.#stopRequested = false;
     this.#stoppedForOff = false;
+    this.#yieldRequested = false;
     const onAbort = () => stop.abort(options.signal?.reason);
     if (options.signal?.aborted) onAbort();
     options.signal?.addEventListener("abort", onAbort, { once: true });
@@ -646,6 +667,7 @@ export class ChatSession {
       await run;
       options.signal?.removeEventListener("abort", onAbort);
       this.#stopper = undefined;
+      this.#yieldRequested = false; // a steer belongs to the turn it was asked for
       this.#run = undefined;
       this.#running = false;
     }
@@ -662,6 +684,7 @@ export class ChatSession {
     this.#stopper = stop;
     this.#stopRequested = false;
     this.#stoppedForOff = false;
+    this.#yieldRequested = false;
     const onAbort = () => stop.abort(options.signal?.reason);
     if (options.signal?.aborted) onAbort();
     options.signal?.addEventListener("abort", onAbort, { once: true });
@@ -685,6 +708,7 @@ export class ChatSession {
       await run;
       options.signal?.removeEventListener("abort", onAbort);
       this.#stopper = undefined;
+      this.#yieldRequested = false; // a steer belongs to the turn it was asked for
       this.#run = undefined;
       this.#running = false;
     }
@@ -831,6 +855,8 @@ class Turn {
   #usage: Usage | undefined;
   #blocked: GovernanceNotice | undefined;
   #toolDenied = false;
+  /** Ended after a step for the person's new message (`requestYield`). */
+  #yielded = false;
   #imagesNoticed = false;
   #mode: ToolMode = "ask";
   #skills: string[] = [];
@@ -925,6 +951,17 @@ class Turn {
       this.#throwIfOff(); // an agent the organisation turned off: no request at all
       for (let round = 0; ; round++) {
         this.#throwIfOff();
+        if (round > 0) {
+          // A stop during the step ends the turn here: the model is not asked again, not even for the closing account (and the stop wins
+          // over a steer).
+          signal.throwIfAborted();
+          if (this.#session.yieldRequested) {
+            // Steering: the step before is complete (the model's answer and all its calls). The turn ends here, before the model is asked
+            // again or for a closing account, and the person's new message goes next.
+            this.#yielded = true;
+            break;
+          }
+        }
         if (round === this.#agent.settings.maxRounds) {
           if (round > 0 && this.#blocked === undefined) {
             // An honest end (sdk 0.3.1, doc 55 S-A): asked once more, without tools, for a short account of what it did, so the person gets
@@ -2068,6 +2105,7 @@ class Turn {
         turnId: this.#id,
         result: {
           turnId: this.#id, outcome, text: this.#text, notices: [...this.#notices], usage: this.#usage, receipts: [...this.#receipts],
+          ...(this.#yielded && status === TurnStatus.ok ? { yielded: true } : {}),
         },
       });
     }
