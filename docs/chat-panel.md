@@ -212,7 +212,7 @@ While `beforeSend` runs, the chat is busy and the composer shows Stop, which abo
 is sent: the text stays in the composer and `chat.error` shows the message. Add what belongs to this message with
 `message.attach`. If the message waited during a turn, a chip that `chat.attach` adds after an `await` stays in the
 composer. `afterSend` runs once after every send, however it ended: its turn finished, failed or was stopped, or
-`beforeSend` threw.
+`beforeSend` threw. If `afterSend` sends a message, the waiting messages go after it.
 
 ## View model options
 

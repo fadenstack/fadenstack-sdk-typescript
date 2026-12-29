@@ -362,6 +362,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
   #stoppedByPerson = false;
   #sendAfterStop = false;
   #beforeSendFailed = false;
+  readonly #keptBack = new WeakSet<PendingMessageViewModel>(); // waiting messages that go back into the composer, not out
   /** Until the composer's own text is taken (after `beforeSend`), a second Enter must not keep the same text as a waiting message. */
   #composerHeld = false;
   /** Counts the chats shown here: a new or opened chat is another one. */
@@ -1288,6 +1289,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
       this.#stop = undefined;
       this.#composerHeld = false;
       this.#busy = false;
+      this.#endSteering(); // before the host's `afterSend`: a send from it starts its own
       if (turn) this.#touchSession(message);
       this.#runAfterSend(outgoing);
       this.#afterTurn();
@@ -1344,6 +1346,7 @@ export class AgentChatViewModel extends Observable implements TurnHost {
       this.#held = false;
       this.#stop = undefined;
       this.#busy = false;
+      this.#endSteering();
       if (turn) this.#touchSession(command.label ?? name);
       try { this.#afterCommand?.(command); } catch (error) { this.#error = hostErrorText(this.strings, error); }
       this.#afterTurn(); // a message sent while the command ran goes now
@@ -1388,20 +1391,26 @@ export class AgentChatViewModel extends Observable implements TurnHost {
     return true;
   }
 
-  // After a send or command ended: the waiting messages go now, the steers first and as one message (joined by a blank line, as
-  // VS Code joins them), then one queued message per turn. After a plain Stop, or when the chat cannot send, they go back into the
-  // composer.
-  #afterTurn(): void {
-    const stopped = this.#stoppedByPerson && !this.#sendAfterStop;
-    const failed = this.#beforeSendFailed;
+  // A send or command has ended. After a plain Stop, or after the host refused the message, what waits now is to go back.
+  #endSteering(): void {
+    if ((this.#stoppedByPerson && !this.#sendAfterStop) || this.#beforeSendFailed) for (const p of this.#pending) this.#keptBack.add(p);
     this.#resetSteering();
+  }
+
+  // Then the waiting messages go, the steers first and as one message (joined by a blank line, as VS Code joins them), then one
+  // queued message per turn. What is to go back, or when the chat cannot send, goes into the composer.
+  #afterTurn(): void {
+    if (this.#busy) return; // the host's `afterSend` or `afterCommand` sent at once: what waits stays until that has ended
+    // A stop here came from the host's own callback ("Stop everything"). Never into another chat (that callback may open one).
+    const noneGo = this.#stoppedByPerson || this.#disposed || !this.#ready || this.isAgentOff || !!this.#opening
+      || this.#pending.some((p) => p.took.chat !== this.#chat);
+    const back = this.#pending.filter((p) => noneGo || this.#keptBack.has(p));
+    if (back.length > 0) {
+      this.#pending = this.#pending.filter((p) => !back.includes(p));
+      this.#restore(back);
+    }
     const waiting = this.#pending;
     if (waiting.length === 0) return;
-    if (stopped || failed || this.#disposed || !this.#ready || this.isAgentOff || this.#opening
-      || waiting.some((p) => p.took.chat !== this.#chat)) {
-      this.#returnPending(); // never into another chat (a host's `afterSend` may open one)
-      return;
-    }
     let steers = 0;
     while (waiting[steers]?.kind === "steer") steers++;
     const taken = waiting.slice(0, Math.max(1, steers));

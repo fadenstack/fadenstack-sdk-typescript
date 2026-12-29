@@ -456,6 +456,65 @@ describe("steering in the chat", () => {
     expect(rig.chat.attachments).toEqual([chip]);
   });
 
+  it("keeps what waits when the host's afterSend sends at once", async () => {
+    let follow: (() => unknown) | undefined;
+    const rig = await chatWith(readsFirst(says("Followed up."), says("Sheet 3."), says("Saved.")), { afterSend: () => once() });
+    const once = () => { const now = follow; follow = undefined; void now?.(); };
+    follow = () => rig.chat.send("Host follow-up.");
+    const running = await startAndHold(rig, "Sum up every sheet.");
+    type(rig.chat, "Only sheet 3.", () => void rig.chat.submit());
+    rig.chat.addAttachment(sheet());
+    type(rig.chat, "Then save the workbook.", () => rig.chat.queue());
+    rig.release();
+    await running.done;
+    await settled(rig.chat, 4);
+
+    expect(rig.chat.turns.map((t) => t.userText)).toEqual(["Sum up every sheet.", "Host follow-up.", "Only sheet 3.", "Then save the workbook."]);
+    expect(rig.chat.turns.map((t) => t.attachments.length)).toEqual([0, 0, 0, 1]);
+    expect(sent(rig, 3)).toContain("whole sheet two");
+    expect([rig.chat.input, rig.chat.hasPending, rig.chat.attachments.length]).toEqual(["", false, 0]);
+  });
+
+  it("gives back what waits after a stop from outside, when the host's afterSend sends at once", async () => {
+    let follow: (() => unknown) | undefined;
+    const rig = await chatWith(readsFirst(says("Followed up.")), {
+      beforeSend: async () => { await Promise.resolve(); },
+      afterSend: () => { const now = follow; follow = undefined; void now?.(); },
+    });
+    follow = () => rig.chat.send("Host follow-up.");
+    const running = await startAndHold(rig, "Sum up every sheet.");
+    const chip = sheet();
+    rig.chat.addAttachment(chip);
+    type(rig.chat, "Only sheet 3.", () => void rig.chat.submit());
+
+    expect(rig.chat.session!.stop()).toBe(true);
+    rig.release();
+    await running.done;
+    await settled(rig.chat, 2);
+
+    expect(rig.chat.turns.map((t) => [t.userText, t.attachments.length])).toEqual([["Sum up every sheet.", 0], ["Host follow-up.", 0]]);
+    expect([rig.chat.input, rig.chat.hasPending]).toEqual(["Only sheet 3.", false]);
+    expect(rig.chat.attachments).toEqual([chip]);
+    expect(rig.gateway.modelCalls).toHaveLength(2);
+  });
+
+  it("sends what waits after the host's afterCommand sends at once", async () => {
+    let follow: (() => unknown) | undefined;
+    const rig = await chatWith(script(says("Followed up."), says("The summary.")), {
+      afterCommand: () => { const now = follow; follow = undefined; void now?.(); },
+    }, true);
+    follow = () => rig.chat.send("Host follow-up.");
+    const command = rig.chat.invokeTool("read_sheet", { sheet: 2 });
+    await rig.reached;
+    type(rig.chat, "Now the summary.", () => void rig.chat.submit());
+    rig.release();
+    await command;
+    await settled(rig.chat, 3);
+
+    expect(rig.chat.turns.map((t) => t.userText)).toEqual(["read_sheet", "Host follow-up.", "Now the summary."]);
+    expect(rig.chat.hasPending).toBe(false);
+  });
+
   it("puts a message the host refuses back, with its chips and what else waits", async () => {
     const rig = await chatWith(readsFirst(says("Done."), says("Saved.")), {
       beforeSend: (message) => {
