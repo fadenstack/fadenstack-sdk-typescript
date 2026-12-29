@@ -200,7 +200,7 @@ const chat = new AgentChatViewModel(agent, approvals, {
     await session.assertStillSignedIn(signal);
     activeFile = picker.current();
     if (!activeFile) throw new Error("Select a file first.");
-    chat.attach({ title: activeFile.name, kind: "document", content: await activeFile.read(signal) });
+    message.attach({ title: activeFile.name, kind: "document", content: await activeFile.read(signal) });
   },
   afterSend: () => {
     activeFile = undefined;
@@ -209,9 +209,10 @@ const chat = new AgentChatViewModel(agent, approvals, {
 ```
 
 While `beforeSend` runs, the chat is busy and the composer shows Stop, which aborts `signal`. If it throws, nothing
-is sent: the text stays in the composer and `chat.error` shows the message. Attachments it adds go with this message.
-`afterSend` runs once after every send, however it ended: its turn finished, failed or was stopped, or `beforeSend`
-threw.
+is sent: the text stays in the composer and `chat.error` shows the message. Add what belongs to this message with
+`message.attach`. If the message waited during a turn, a chip that `chat.attach` adds after an `await` stays in the
+composer. `afterSend` runs once after every send, however it ended: its turn finished, failed or was stopped, or
+`beforeSend` threw.
 
 ## View model options
 

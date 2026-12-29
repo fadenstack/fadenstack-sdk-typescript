@@ -320,6 +320,70 @@ describe("steering in the chat", () => {
     expect(rig.chat.attachments).toEqual([live, later]);
   });
 
+  it("leaves a chip attached while the host prepares a waiting message for the next message", async () => {
+    let prepare!: () => void;
+    let preparing = false;
+    const rig = await chatWith(readsFirst(says("Done."), says("Saved.")), {
+      beforeSend: async (message) => {
+        if (message.text !== "Then save the workbook.") return;
+        await new Promise<void>((r) => { prepare = r; preparing = true; });
+        message.attach({ title: "Host", content: "read after an await", kind: "document" });
+      },
+    });
+    const running = await startAndHold(rig, "Sum up every sheet.");
+    rig.chat.addAttachment(sheet());
+    type(rig.chat, "Then save the workbook.", () => rig.chat.queue());
+    rig.release();
+    await until(() => preparing);
+    const later = sheet("ForLater", "attached meanwhile");
+    rig.chat.addAttachment(later);
+    const pasted = rig.chat.attach({ title: "Pasted", content: "pasted meanwhile", kind: "document" });
+    prepare();
+    await running.done;
+    await settled(rig.chat, 2);
+
+    expect(rig.chat.turns[1]!.attachments.map((a) => a.title)).toEqual(["Sheet2", "Host"]);
+    expect(sent(rig, 2)).toContain("read after an await");
+    expect(sent(rig, 2)).not.toContain("meanwhile");
+    expect(rig.chat.attachments).toEqual([later, pasted]);
+  });
+
+  it("sends what the host adds before its first await with the waiting message it prepares", async () => {
+    const rig = await chatWith(readsFirst(says("Done."), says("Saved.")), {
+      beforeSend: async (message) => {
+        if (message.text === "Then save the workbook.") rig.chat.attach({ title: "Host", content: "added at once", kind: "document" });
+        await Promise.resolve();
+      },
+    });
+    const running = await startAndHold(rig, "Sum up every sheet.");
+    type(rig.chat, "Then save the workbook.", () => rig.chat.queue());
+    rig.release();
+    await running.done;
+    await settled(rig.chat, 2);
+
+    expect(rig.chat.turns[1]!.attachments.map((a) => a.title)).toEqual(["Host"]);
+    expect(sent(rig, 2)).toContain("added at once");
+    expect(rig.chat.attachments).toEqual([]);
+  });
+
+  it("sends what beforeSend adds to a message that did not wait, and adds it once", async () => {
+    const chip = sheet("Both", "once only");
+    const rig = await chatWith(script(says("Ok.")), {
+      beforeSend: async (message) => {
+        await Promise.resolve();
+        rig.chat.addAttachment(chip);
+        message.attach(chip);
+        message.attach({ title: "Host", content: "for this message", kind: "document" });
+      },
+    });
+    await rig.chat.send("Summarise.");
+
+    expect(rig.chat.turns[0]!.attachments.map((a) => a.title)).toEqual(["Both", "Host"]);
+    expect(sent(rig, 0).split("once only")).toHaveLength(2);
+    expect(sent(rig, 0)).toContain("for this message");
+    expect(rig.chat.attachments).toEqual([]);
+  });
+
   it("takes a kept item once", async () => {
     const rig = await chatWith(readsFirst(says("Sheet 3 then.")));
     const running = await startAndHold(rig, "Sum up every sheet.");

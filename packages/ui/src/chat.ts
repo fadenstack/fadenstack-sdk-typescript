@@ -112,9 +112,9 @@ export interface AgentChatOptions extends ChatHostServices {
   now?: () => Date;
   /**
    * Runs before every message goes -- from the composer, a suggestion, Retry, or Edit and resend -- for what the
-   * host does first: check it may still send, take the context its tools read, add attachments (they go with this
-   * message). The chat is busy meanwhile and Stop aborts `signal`. When it throws, nothing is sent: the text stays
-   * in the composer and `error` says why.
+   * host does first: check it may still send, take the context its tools read, add attachments (`message.attach`:
+   * they go with this message). The chat is busy meanwhile and Stop aborts `signal`. When it throws, nothing is sent:
+   * the text stays in the composer and `error` says why.
    */
   beforeSend?: (message: OutgoingMessage, signal: AbortSignal) => void | Promise<void>;
   /** Runs once after every send, however it ended: its turn finished, failed or was stopped, or `beforeSend` threw. */
@@ -178,6 +178,12 @@ function releaseLease(lease: TurnLease | undefined): void {
 export interface OutgoingMessage {
   /** What the user sent, trimmed. */
   readonly text: string;
+  /**
+   * While `beforeSend` runs: adds a chip to this message alone, and returns it. A message that waited (written while a turn
+   * ran) takes what the composer held when it was sent, this, and what `chat.attach` adds before `beforeSend`'s first
+   * `await`. A chip added to the composer later stays there for the next message, as the person's own do. 0.3.7.
+   */
+  attach(content: MessageAttachment | AttachmentViewModel): AttachmentViewModel;
 }
 
 /** An explicit UI action. Its arguments remain in the governed tool path, separate from a model message. */
@@ -1186,12 +1192,20 @@ export class AgentChatViewModel extends Observable implements TurnHost {
   async #send(text: string, taken?: PendingMessageViewModel): Promise<void> {
     const message = text.trim();
     if (!message || !this.#ready || this.#busy || this.#opening) return;
-    const outgoing: OutgoingMessage = { text: message };
+    const own: AttachmentViewModel[] = []; // what `beforeSend` adds to this message alone
+    const outgoing: OutgoingMessage = {
+      text: message,
+      attach: (content) => {
+        const chip = content instanceof AttachmentViewModel ? content : AttachmentViewModel.fromContent(content);
+        own.push(chip);
+        return chip;
+      },
+    };
     const stop = new AbortController();
     this.#stop = stop;
     this.#resetSteering();
     this.#composerHeld = !taken && message === this.#input.trim();
-    const before = taken ? new Set(this.#attachments) : undefined;
+    let atOnce: readonly AttachmentViewModel[] = []; // added to the composer by `beforeSend` itself
     this.#held = true;
     this.#busy = true;
     this.#error = undefined;
@@ -1201,7 +1215,11 @@ export class AgentChatViewModel extends Observable implements TurnHost {
       if (this.#beforeSend) {
         this.notify();
         try {
-          await this.#beforeSend(outgoing, stop.signal);
+          const held = new Set(this.#attachments);
+          const preparing = this.#beforeSend(outgoing, stop.signal);
+          // Before its first await the host alone can have added: nobody else acts in between.
+          atOnce = this.#attachments.filter((a) => !a.implicit && !held.has(a));
+          await preparing;
           stop.signal.throwIfAborted();
         } catch (error) {
           if (!stop.signal.aborted) {
@@ -1226,12 +1244,14 @@ export class AgentChatViewModel extends Observable implements TurnHost {
         skills = this.#skills;
         this.#skills = [];
       } else {
-        // What the host's `beforeSend` attached goes with this message, as documented; the rest of the composer stays.
-        const added = this.#attachments.filter((a) => !a.implicit && !before!.has(a));
+        // A waiting message takes what it took when it was sent, and what `beforeSend` added for it; the composer's other
+        // chips, added meanwhile, stay for the next message.
+        const added = atOnce.filter((a) => this.#attachments.includes(a));
         this.#attachments = this.#attachments.filter((a) => !added.includes(a));
         attached = [...taken.took.attachments, ...added, ...taken.took.context];
         skills = taken.took.skills;
       }
+      attached = [...attached, ...own.filter((a) => a.sends && !attached.includes(a))];
       this.#composerHeld = false;
       const chips: AttachmentChip[] = [
         ...skills.map((s): AttachmentChip => ({ title: s.name, subtitle: undefined, skill: true })),
